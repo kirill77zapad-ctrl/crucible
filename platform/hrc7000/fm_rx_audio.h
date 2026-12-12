@@ -23,8 +23,8 @@ uint16_t hrc_fm_rx_read(int16_t *buf, uint16_t max);
 // Halves taken and halves dropped because the ring was full
 void hrc_fm_rx_stats(uint32_t *halves, uint32_t *dropped);
 
-// The receive half of hal_afsk_t: start and stop with the board's listen hook (task level; may be NULL) around them,
-// which keeps the receiver's audio on the HR_C7000's input while APRS listens
+// The receive half of hal_afsk_t: start and stop with the board's listen hook (task level; may be NULL) after each,
+// which keeps the receiver's audio on the HR_C7000's input while APRS listens; a failed start leaves the hook alone
 void hrc_fm_rx_listen_hook(void (*listen)(bool on));
 // For a listen hook on a board whose RF chip demodulates FM into the modem's audio input: the modem's FM receive copy
 // on (wide: 25 kHz) with FM playback off, so the speaker keeps the RF chip's own route; off leaves playback off too

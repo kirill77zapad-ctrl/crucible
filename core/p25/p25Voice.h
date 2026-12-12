@@ -99,6 +99,7 @@ typedef struct {
 	uint32_t tx_gain_q16;	// final software gain of the latest transmit block
 	uint32_t tx_limited_blocks;	// blocks peak limited in the latest transmission
 	uint32_t tx_mic_muted;	// blocks of it sent as silence: the mic gate was on (a beep, p25VoiceSetMicGate)
+	uint32_t tx_lead_peak;	// largest sample of its key-up block, as the board gave it; the block went out as silence
 } p25_voice_stats_t;
 
 // The board's PCM audio (NULL: frames are counted, nothing plays). Once, at start-up

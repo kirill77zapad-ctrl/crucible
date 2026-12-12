@@ -394,7 +394,7 @@ memory: P25's voice runs in the DMR codec's working memory (`hal_vocoder_t.lend`
 The home path is the one the channel transmits on: IMBE on a VW channel, AMBE on a DN or V/D mode 1 channel. It starts
 with the engine and runs between calls; a call heard in the other kind switches away for its length (below), and a
 change of the channel's voice mode switches at the next poll. VW transmit takes P25's encoder at P25's TX level
-(`tx_level_p25`, ADR 005 4), and the mic gain P25 uses.
+(`tx_level_p25`, ADR 005 4), and the mic gain P25 uses. Its first mic block goes out as silence and the second fades in, as on P25 ([p25.md](p25.md) 5.2).
 
 | Step | Who | What |
 |---|---|---|

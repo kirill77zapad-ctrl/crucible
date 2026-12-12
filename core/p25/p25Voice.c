@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // P25 voice: engine frames <-> full-rate decoder <-> PCM blocks (p25Voice.h)
 #include "config.h"
 #include "dsp/mic_gain.h"
@@ -72,6 +73,12 @@ static uint16_t mic_gain_q8 = 256;	// p25VoiceSetMicGain: the mic samples times 
 
 // Audio callback state
 static uint8_t cb_tx_gen;		// the transmission the encoder runs for (even: none)
+// Key-up (from lyra XE1POC's fork, CREDITS.md): the PCM mic's switch-on transient is in a transmission's first block. It
+// goes out as silence and never reaches the leveling (DC blocker, rumble filter, gain), whose state it would set from a
+// burst at full scale; the next block fades in after the leveling, so the encoder doesn't start on a step. Every
+// transmission on this path: P25, YSF VW and D-STAR
+#define P25_TX_LEAD_BLOCKS	2u	// the muted block and the faded one
+static uint8_t cb_tx_lead;		// lead-in blocks left in this transmission
 static uint16_t cb_call;
 static bool cb_live, cb_primed, cb_playing, cb_speaker, cb_mixing;
 // The stream just (re)started: the speaker route is what its last user left, which may be a beep's own stream that
@@ -415,6 +422,30 @@ static uint16_t input_block(const int16_t *mic, int16_t *scaled, uint16_t gain, 
 	return peak;
 }
 
+// The largest sample of a block, as the board delivered it
+static uint16_t raw_peak(const int16_t *pcm)
+{
+	uint16_t peak = 0;
+	for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		uint16_t a = (uint16_t)(pcm[i] < 0 ? -(int32_t)pcm[i] : pcm[i]);
+		if (a > peak) peak = a;
+	}
+	return peak;
+}
+
+// The key-up block that follows the muted one, after the leveling: from silence to the block's level over the block.
+// Returns the new peak
+static uint16_t lead_fade(int16_t *pcm)
+{
+	uint16_t peak = 0;
+	for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		int32_t v = (int32_t)pcm[i] * (int32_t)i / (int32_t)(AUDIO_BLOCK_SAMPLES - 1u);
+		uint32_t a = (uint32_t)(v < 0 ? -v : v);
+		if (a > peak) peak = (uint16_t)a;
+		pcm[i] = (int16_t)v;
+	}
+	return peak;
+}
 
 #if CONFIG_P25_PARROT
 #define PARROT_FRAMES 500u
@@ -715,6 +746,7 @@ static void parrot_block(const int16_t *mic, int16_t *spk)
 		parrot_count = parrot_played = 0;
 		imbe_enc_init(&enc);
 		input_reset(parrot_agc && parrot_view.mode == CODEC_DIAG_P25 ? TX_LEVEL_UNITY : manual);
+		cb_tx_lead = P25_TX_LEAD_BLOCKS;	// the capture starts as a transmission does, so it encodes the same bits
 		STORE(parrot_command, 0);
 	}
 	if (calibrating) {
@@ -736,9 +768,21 @@ static void parrot_block(const int16_t *mic, int16_t *spk)
 		tx_level_meter_t raw, conditioned;
 		speaker(false);
 		// The driver consumes this buffer after the callback. Use it as scratch and return silence.
-		input_block(mic, spk, parrot_gain_q8,
-			parrot_agc && parrot_view.mode == CODEC_DIAG_P25 ? parrot_target : 0,
-			&raw, parrot_view.dc_block, &conditioned);
+		uint8_t lead = cb_tx_lead;
+		cb_tx_lead = (uint8_t)(lead - (lead != 0));
+		if (lead == P25_TX_LEAD_BLOCKS) {
+			// The key-up block, as in a transmission: silence, the leveling not run; the input meter still reads it
+			raw = tx_level_measure(mic, AUDIO_BLOCK_SAMPLES, true);
+			memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof spk[0]);
+			conditioned = tx_level_measure(spk, AUDIO_BLOCK_SAMPLES, true);
+		} else {
+			input_block(mic, spk, parrot_gain_q8,
+				parrot_agc && parrot_view.mode == CODEC_DIAG_P25 ? parrot_target : 0,
+				&raw, parrot_view.dc_block, &conditioned);
+			if (lead != 0) {
+				(void)lead_fade(spk);
+			}
+		}
 		imbe_enc_frame(&enc, spk, parrot_frame(parrot_count));
 		parrot_count++;
 		parrot_conditioned_power += conditioned.power;
@@ -772,9 +816,10 @@ static void parrot_block(const int16_t *mic, int16_t *spk)
 }
 #endif
 
-// One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate);
-// the leveling (gain, limiter, DC blocker) is not run, so it holds its state for the speech after it
-static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
+// One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate,
+// the key-up block); the leveling (gain, limiter, DC blocker) is not run, so it holds its state for the speech after
+// it. fade: the key-up's faded block (lead_fade)
+static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled, bool fade)
 {
 	if (mic == NULL) {
 		memset(scaled, 0, AUDIO_BLOCK_SAMPLES * sizeof scaled[0]);
@@ -783,6 +828,9 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 		uint32_t limited = input_level.limited_blocks;
 		uint16_t target = CONFIG_P25_TX_AGC ? LOAD(tx_target) : 0;
 		uint16_t peak = input_block(mic, scaled, LOAD(mic_gain_q8), target, NULL, true, NULL);
+		if (fade) {
+			peak = lead_fade(scaled);
+		}
 		stats.tx_gain_q16 = input_level.gain_q16;
 		stats.tx_limited_blocks += input_level.limited_blocks - limited;
 		if (peak > stats.tx_mic_peak) {
@@ -832,6 +880,8 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			stats.tx_mic_peak = 0;
 			stats.tx_limited_blocks = 0;
 			stats.tx_mic_muted = 0;
+			stats.tx_lead_peak = 0;
+			cb_tx_lead = P25_TX_LEAD_BLOCKS;
 			mic_auto_begin();
 			enc_init();
 			uint32_t initial = p25VoiceAgc() ? TX_LEVEL_UNITY : (uint32_t)LOAD(mic_gain_q8) << 8;
@@ -843,8 +893,19 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
 			stats.tx_mic_muted++;
 		}
+		bool fade = false;
+		if (cb_tx_lead != 0) {
+			if (cb_tx_lead-- == P25_TX_LEAD_BLOCKS) {
+				if (mic != NULL) {
+					stats.tx_lead_peak = raw_peak(mic);	// what the key-up block held (the debug link)
+				}
+				mic = NULL;
+			} else {
+				fade = true;
+			}
+		}
 		// The speaker block doubles as the encoder input scratch while transmitting.
-		tx_block(g, mic, spk);
+		tx_block(g, mic, spk, fade);
 		silence(spk);
 	} else {
 		if ((cb_tx_gen & 1u) != 0) {

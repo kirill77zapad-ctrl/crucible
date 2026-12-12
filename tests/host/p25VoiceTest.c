@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // The P25 voice path (core/p25/p25Voice.c) on a made-up PCM stream: the engine's hooks feed frames a LDU at a time,
 // the audio callback is driven block by block. Playback waits for a whole LDU and its lead-in, plays every frame in
 // order, conceals a late LDU through the decoder and mutes; bad frames, overflow, a call that ends early, the speaker
@@ -381,21 +382,22 @@ static void testTransmit(void)
 	CHECK(!hk->tx_voice(f, NULL), "a frame after the end");
 	p25VoiceTx(true);
 	CHECK(!hk->tx_voice(f, NULL), "a frame of the last transmission in a new one");
-	// An all-zero mic (the route off) gives silence frames
-	{
+	// An all-zero mic (the route off) gives silence frames: the key-up's two blocks and one after them. The first
+	// transmission's key-up block was one already (testKeyUpLeadIn)
+	for (int i = 0; i < 3; i++) {
 		int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 }, spk[AUDIO_BLOCK_SAMPLES];
 		p25VoiceAudioBlock(mic, spk, NULL);
+		CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) == 0, "zero block %d is not a silence frame", i);
 	}
-	CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) == 0, "a zero block is not a silence frame");
 	p25VoiceGetStats(&s);
-	CHECK(s.tx_silent == 1, "silent frames %u", (unsigned)s.tx_silent);
+	CHECK(s.tx_silent == 4, "silent frames %u", (unsigned)s.tx_silent);
 	// The mic gate on (a beep on the speaker): the mic's block goes out as a silence frame, and is counted
 	p25VoiceSetMicGate(gate_on);
 	tx_blocks(1, 6000);
 	p25VoiceSetMicGate(NULL);
 	CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) == 0, "a gated block is not a silence frame");
 	p25VoiceGetStats(&s);
-	CHECK(s.tx_silent == 2 && s.tx_mic_muted == 1, "gated: silent %u, muted %u", (unsigned)s.tx_silent,
+	CHECK(s.tx_silent == 5 && s.tx_mic_muted == 1, "gated: silent %u, muted %u", (unsigned)s.tx_silent,
 	      (unsigned)s.tx_mic_muted);
 	tx_blocks(1, 6000);
 	CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) != 0, "the gate held after it went off");
@@ -548,10 +550,11 @@ static void testTxManualCeiling(void)
 		p25VoiceSetMicGain(step);
 		p25VoiceTx(true);
 		for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++) mic[i] = i & 1u ? INT16_MAX : INT16_MIN;
-		p25VoiceAudioBlock(mic, out, NULL);
+		for (unsigned k = 0; k < 3; k++)	// the key-up's muted and faded blocks, then a whole one
+			p25VoiceAudioBlock(mic, out, NULL);
 		p25VoiceGetStats(&s);
 #if CONFIG_TX_MIC_LIMITER
-		CHECK(s.tx_mic_peak == TX_LEVEL_CEILING && s.tx_limited_blocks == 1 && s.tx_gain_q16 < TX_LEVEL_UNITY,
+		CHECK(s.tx_mic_peak == TX_LEVEL_CEILING && s.tx_limited_blocks == 2 && s.tx_gain_q16 < TX_LEVEL_UNITY,
 		      "manual peak protection %u/%u/%u", s.tx_mic_peak, s.tx_limited_blocks, s.tx_gain_q16);
 #else
 		CHECK(s.tx_mic_peak == 32768 && s.tx_limited_blocks == 0,
@@ -561,7 +564,8 @@ static void testTxManualCeiling(void)
 	}
 	p25VoiceTx(true);
 	for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++) mic[i] = 1000;
-	p25VoiceAudioBlock(mic, out, NULL);
+	for (unsigned k = 0; k < 3; k++)
+		p25VoiceAudioBlock(mic, out, NULL);
 	p25VoiceGetStats(&s);
 	CHECK(s.tx_mic_peak == (CONFIG_TX_DC_BLOCK ? 0 : 1000 * 810 / 256) && s.tx_gain_q16 == 810u << 8 && s.tx_limited_blocks == 0,
 	      "manual gain did not reset on new TX (%u/%u/%u)", s.tx_mic_peak, s.tx_limited_blocks, s.tx_gain_q16);
@@ -1049,6 +1053,97 @@ static void testMicGateHoldsLeveling(void)
 }
 #endif
 
+// Key-up (from lyra XE1POC's fork, CREDITS.md): the PCM mic's switch-on transient is in the first block of a
+// transmission. That block goes out as a silence frame and no leveling sees it (DC blocker, rumble filter, gain,
+// limiter), so a full-scale transient changes nothing after it: the transmission encodes the same bits as one that
+// started on a silent block. The next block fades in after the leveling, so speech at the start of it doesn't step in
+#define KEYUP_BLOCKS 12
+static void keyup_run(bool transient, uint8_t frames[KEYUP_BLOCKS][P25_IMBE_BYTES], p25_voice_stats_t *s)
+{
+	int16_t mic[AUDIO_BLOCK_SAMPLES], spk[AUDIO_BLOCK_SAMPLES];
+	begin();
+	p25VoiceTx(true);
+	for (unsigned b = 0; b < KEYUP_BLOCKS; b++) {
+		for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			if (b == 0)
+				mic[i] = transient ? (i & 1u ? 32767 : -32768) : 0;
+			else	// speech-like 200 Hz over a mic's DC bias
+				mic[i] = (int16_t)(1180 + (i % 40u < 20u ? 3000 : -3000));
+		}
+		p25VoiceAudioBlock(mic, spk, NULL);
+		CHECK(hk->tx_voice(frames[b], NULL), "key-up: no frame for block %u", b);
+	}
+	p25VoiceGetStats(s);
+	p25VoiceTx(false);
+	p25VoiceEnd();
+}
+
+static void testKeyUpLeadIn(void)
+{
+	static uint8_t quiet[KEYUP_BLOCKS][P25_IMBE_BYTES], loud[KEYUP_BLOCKS][P25_IMBE_BYTES];
+	p25_voice_stats_t a, b;
+	keyup_run(false, quiet, &a);
+	keyup_run(true, loud, &b);
+	CHECK(memcmp(loud[0], imbe_silence, P25_IMBE_BYTES) == 0, "key-up: the transient block was not a silence frame");
+	CHECK(memcmp(quiet, loud, sizeof quiet) == 0, "key-up: the transient changed the frames after it");
+	CHECK(a.tx_gain_q16 == b.tx_gain_q16 && a.tx_limited_blocks == b.tx_limited_blocks && a.tx_mic_peak == b.tx_mic_peak,
+	      "key-up: the transient reached the leveling: gain %u vs %u, limited %u vs %u, peak %u vs %u",
+	      (unsigned)b.tx_gain_q16, (unsigned)a.tx_gain_q16, (unsigned)b.tx_limited_blocks,
+	      (unsigned)a.tx_limited_blocks, (unsigned)b.tx_mic_peak, (unsigned)a.tx_mic_peak);
+
+	// The fade: a burst at the start of the second block is near silent, the same burst a block later is not
+	int16_t mic[AUDIO_BLOCK_SAMPLES], spk[AUDIO_BLOCK_SAMPLES];
+	uint8_t f[P25_IMBE_BYTES];
+	p25_voice_stats_t s;
+	begin();
+	p25VoiceSetMicGain(5);
+	p25VoiceTx(true);
+	for (unsigned blk = 0; blk < 3; blk++) {
+		for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+			mic[i] = (int16_t)(i < 8u ? (i & 1u ? 6000 : -6000) : 0);
+		p25VoiceAudioBlock(mic, spk, NULL);
+		CHECK(hk->tx_voice(f, NULL), "fade: no frame for block %u", blk);
+		p25VoiceGetStats(&s);
+		if (blk == 1)
+			CHECK(s.tx_mic_peak < 600, "fade: the second block's start passed at %u", (unsigned)s.tx_mic_peak);
+	}
+	CHECK(s.tx_mic_peak > 3000, "fade: the third block came in at %u", (unsigned)s.tx_mic_peak);
+	p25VoiceTx(false);
+	p25VoiceEnd();
+}
+
+#if CONFIG_DSTAR_TX
+// D-STAR transmit (the 2400 bit/s encoder) has the same key-up: a transient in the first block changes no frame
+static void keyup_run2400(bool transient, uint8_t frames[KEYUP_BLOCKS][P25_IMBE_BYTES])
+{
+	int16_t mic[AUDIO_BLOCK_SAMPLES], spk[AUDIO_BLOCK_SAMPLES];
+	p25VoiceEnd();
+	running = spk_on = false;
+	p25VoiceBegin2400(&vmem, 5, RX_AGC_P25);
+	p25VoiceTx(true);
+	for (unsigned b = 0; b < KEYUP_BLOCKS; b++) {
+		for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			if (b == 0)
+				mic[i] = transient ? (i & 1u ? 32767 : -32768) : 0;
+			else
+				mic[i] = (int16_t)(1180 + (i % 40u < 20u ? 3000 : -3000));
+		}
+		p25VoiceAudioBlock(mic, spk, NULL);
+		CHECK(hk->tx_voice(frames[b], NULL), "2400 key-up: no frame for block %u", b);
+	}
+	p25VoiceTx(false);
+	p25VoiceEnd();
+}
+
+static void testKeyUpLeadIn2400(void)
+{
+	static uint8_t quiet[KEYUP_BLOCKS][P25_IMBE_BYTES], loud[KEYUP_BLOCKS][P25_IMBE_BYTES];
+	keyup_run2400(false, quiet);
+	keyup_run2400(true, loud);
+	CHECK(memcmp(quiet, loud, sizeof quiet) == 0, "2400 key-up: the transient changed the frames");
+}
+#endif
+
 #if CONFIG_MBE2400
 // D-STAR's voice (p25VoiceBegin2400): 2400 bit/s frames in the queue's buffers, played the same way; a frame whose first
 // Golay word fails counts bad, a corrected bit counts as a bit error, and P25 after it decodes full rate again
@@ -1150,6 +1245,10 @@ int main(void)
 	testCallSequenceWrap();
 	testMixerAndTx();
 	testTransmit();
+	testKeyUpLeadIn();
+#if CONFIG_DSTAR_TX
+	testKeyUpLeadIn2400();
+#endif
 	testRouteTakeover();
 	testFiveFramePriming();
 #if CONFIG_MBE2400

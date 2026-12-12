@@ -38,7 +38,8 @@ framer and call layer, built for the host) decodes it. Pass criteria:
 - no voice frame bad and the corrected bits at most MAX_CORRECTED of the voice bits. More than FAIL_BAD of the frames
   bad or FAIL_CORRECTED of the bits corrected fails; between the two the test skips as inconclusive, since a bench
   receiver's own noise gives that much (test_p25_stored_channel_tx judges its over the same way).
-The carrier offset the soft modem measures is printed, not judged: it includes the bench board's own error.
+The carrier offset the soft modem measures is printed, not judged: it includes the bench board's own error. So is
+p25v.tx_lead_peak, the raw peak of the over's key-up block, which went out as silence (the mic's switch-on transient).
 
 test_p25_tx_refused_no_codec (opt-in: --allow-rf --p25-mhz MHz, in case a regression keys): on a build without the
 P25 voice codec (p25v.built=0, a board with no microphone path to the MCU), PTT on the VFO in P25 on --p25-mhz must be
@@ -367,6 +368,10 @@ def test_p25_tx_off_air(radio, sdr_bench, pytestconfig):
             src = as_int(radio.view(["dmr"]).get("dmr.own_id")) or 0
         group = v.get("p25.unit_call") != "1"
         job, grew = key_over(radio, sdr_bench, mhz, v)
+        # The key-up block went out as silence (p25.md 5.2); its raw peak is the mic's switch-on transient, recorded
+        lead = radio.view(["p25_voice"]).get("p25v.tx_lead_peak")
+        print(f"key-up block's raw peak, sent as silence: {lead}")
+        assert lead is not None, "no p25v.tx_lead_peak in the p25_voice section"
     check_over(p25_decode(job), nac, tg, src, group, grew)
 
 

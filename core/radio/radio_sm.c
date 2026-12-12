@@ -2827,7 +2827,10 @@ static void dmr_configure(radio_sm_t *sm)
 	cfg.talk_target.id = sm->one_shot ? sm->one_shot_id : sm->manual ? sm->manual_id : sm->talk_id;
 	cfg.talk_target.private_call = sm->one_shot ? sm->one_shot_private : sm->manual ? sm->manual_private :
 		sm->talk_private;
-	cfg.listen.hear_all = sm->view.monitor || hear_all_on(sm) || mode_searching(sm);
+	// Digital monitor is the hear all latch alone, as on P25, NXDN and YSF. The FM monitor latch (the squelch held open,
+	// Quick > Monitor on an FM channel) outlives a change to a DMR channel: taken as hear all there, it played every
+	// talkgroup while digital monitor read Off (from lyra XE1POC's fork, CREDITS.md)
+	cfg.listen.hear_all = hear_all_on(sm) || mode_searching(sm);
 	// Digital monitor hears everything on the frequency: any color code, either timeslot (dmr-voice.md 1)
 	cfg.listen.any_cc = cfg.listen.both_ts = cfg.listen.hear_all;
 	cfg.listen.groups = sm->listen;
@@ -3245,7 +3248,7 @@ static void dmr_end(radio_sm_t *sm)
 		sm->hear_all_latch = false;	// and so does the hear all latch
 		sm->view.dmr.hear_all_latch = false;
 	}
-	sm->view.dmr.hear_all = sm->view.monitor;
+	sm->view.dmr.hear_all = false;
 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
 	sm->view.dmr.active = false;
 	sm->view.dmr.state = RDMR_IDLE;
@@ -6612,7 +6615,12 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 		sc->phase_ms = sm->dual_wait_ms;
 		return true;
 	}
-	if (sc->phase != SCAN_PH_RESUME || sm->view.monitor || now_ms - sc->tuned_ms < dwell ||
+	// An FM reply whose squelch opened on the last poll hasn't reached scan_poll yet: it takes the hold there before a
+	// look can retune away from it. At squelch 0 it needs a carrier, as scan_service's own test does, so open noise
+	// doesn't stop the looks (from lyra XE1POC's fork, CREDITS.md)
+	bool fm_reply = sm->view.ch.mode == RADIO_MODE_FM && sm->view.state == RS_RX &&
+			(sm->view.squelch != 0 || carrier_heard(sm->view.squelch, st->noise));
+	if (sc->phase != SCAN_PH_RESUME || sm->view.monitor || fm_reply || now_ms - sc->tuned_ms < dwell ||
 	    now_ms - sc->phase_ms < dwell) {
 		return false;
 	}
@@ -11383,11 +11391,6 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 #endif
 	if (sm->view.monitor != (req->arg == 1)) {
 		sm->view.monitor = req->arg == 1;
-#if CONFIG_DMR
-		if (sm->dmr_running) {
-			dmr_configure(sm);	// DMR: hear all while held
-		}
-#endif
 		outputs(sm);
 		changed(sm);
 	}

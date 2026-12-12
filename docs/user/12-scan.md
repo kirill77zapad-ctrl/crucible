@@ -178,7 +178,8 @@ By default a call on the other channel never moves **PTT**. You choose.
 The radio has one receiver, so it switches between A and B. When a call ends, it stays on that channel for 1 s so it
 hears the reply. While it waits, it takes short looks at the other channel. A call there shows **Busy** but doesn't
 interrupt: when the wait ends, the radio goes to it. Change the wait with **Settings > Talk > Dual watch delay**
-(0.5 s to 5 s). Shorter finds the other channel sooner; longer keeps more of a reply that starts late.
+(0.5 s to 5 s). Shorter finds the other channel sooner; longer keeps more of a reply that starts late. An FM reply
+is held as soon as its squelch opens, even when a look was about to start (at squelch 0 only with a carrier).
 
 ### Talk back
 

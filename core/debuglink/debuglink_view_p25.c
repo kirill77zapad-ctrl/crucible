@@ -183,6 +183,7 @@ void debuglink_view_p25_voice(dl_text_t *t)
 	dl_text(t, "p25v.tx_encoded=%u\np25v.tx_dropped=%u\np25v.tx_silent=%u\np25v.tx_mic_peak=%u\np25v.tx_mic_muted=%u\n",
 		(unsigned)vs.tx_encoded, (unsigned)vs.tx_dropped, (unsigned)vs.tx_silent, (unsigned)vs.tx_mic_peak,
 		(unsigned)vs.tx_mic_muted);
+	dl_text(t, "p25v.tx_lead_peak=%u\n", (unsigned)vs.tx_lead_peak);
 #else
 	dl_text(t, "p25v.built=0\n");
 #endif
