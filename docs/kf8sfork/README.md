@@ -64,7 +64,8 @@ transmit test. The transmit limits keep the split guard's values; there is no du
 - Volume: 32 steps. A stored volume keeps its loudness. On the DM-36, step 1 is for quiet rooms and the middle is
   quieter than before.
 - Talk permit and call end tones in DMR, P25, NXDN, YSF and M17: heard on the speaker, never on air.
-- DB25-D PRO: FM receive level (Settings > Sound), and Speaker: Radio or Both (the speaker microphone plays only together with the radio).
+- DB25-D PRO: FM receive level (Settings > Sound), and Speaker: Radio or Both (the speaker microphone plays only
+  together with the radio).
 - Tools > Tone search on an FM signal with a known tone or code.
 - Satellite: Track from a digital channel; the channel comes back after the pass.
 

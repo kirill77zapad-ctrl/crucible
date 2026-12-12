@@ -138,8 +138,9 @@ transmit and when audio stops. A change while the amplifier is on moves the enab
 (`radio-features.md` 4.6); `io_init` still starts PTA15 high. A set with the mic speaker always holds the body speaker
 (`speaker_mic_needs_radio`, from RadioFoundry's measurement that PTA24 gates both), so the choices are Radio and
 Both; both are host-tested, and the gated set is not yet checked on a radio.
-u58 checked the three choices of the time on the owner's radio (each was kept over a power cycle; whether the mic
-speaker alone was heard was not recorded), and PTA15 low at full and 50 %
+u58 (check 5) recorded all three choices of the time as working on the owner's radio after a power cycle, Mic
+speaker alone (PTA24 high, PTA15 low) included. That disagrees with RadioFoundry's measurement above (PTA15 low with
+PTA24 high silent) and is not resolved: one listen to the mic speaker alone settles it. And PTA15 low at full and 50 %
 brightness left the light unchanged, so the darkening seen once was not reproduced.
 
 **PTA15 and the backlight (open).** Why PTA15 low darkens the light is not found. From the code (2026-12-02, not
