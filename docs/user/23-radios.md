@@ -662,11 +662,10 @@ something else and its hold is left at Default, hold P2 on Home for the actions 
 
 ### DB25-D PRO speakers
 
-Settings > Sound > Speaker picks where sound plays: **Radio** (the radio's own speaker) or **Both** (the radio's
-speaker and the speaker in a speaker microphone), the default ([Settings](17-settings.md)). The microphone's speaker
-plays only together with the radio's own, so there is no choice for it alone; a **Mic speaker** chosen in an older
-release plays both. Each firmware update sets **Both** again. This is untested on a radio. Both once darkened the
-display's light on one radio, which a later check did not repeat; if it happens, choose **Radio** to get the light back.
+Settings > Sound > Speaker picks where sound plays: **Radio** (the radio's own speaker), **Mic speaker** (the speaker
+in a speaker microphone) or **Both**, the default ([Settings](17-settings.md)). Each firmware update sets **Both**
+again. Mic speaker and Both are untested on a radio, and on the radio checked so far they darken the display's light.
+Choose **Radio** to get the light back.
 
 FM receive plays through the same output stage as DMR voice. The volume follows one curve for FM and digital voice:
 a quiet step 1, the middle step at the usual level, and 12 dB more at the top. Settings > Sound > FM receive level

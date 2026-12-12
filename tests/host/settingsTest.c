@@ -2148,12 +2148,6 @@ static void test_settings_speaker(void)
 	CHECK(hal_speaker_set(&two, 0) == SPEAKER_RADIO && hal_speaker_set(&two, SPEAKER_MIC) == SPEAKER_MIC);
 	CHECK(hal_speaker_set(&two, SPEAKER_ALL) == SPEAKER_ALL);
 	CHECK(hal_speaker_set(&mic_first, 0) == SPEAKER_MIC && hal_speaker_set(&mic_first, SPEAKER_RADIO) == SPEAKER_RADIO);
-	// A board whose mic speaker plays only beside its own (speaker_mic_needs_radio): a stored Mic speaker, or a default
-	// of it, plays both, never the mic speaker alone (silent there); Radio and Both stay as they are
-	static const hal_audio_t gated = { .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_MIC,
-					   .speaker_mic_needs_radio = true };
-	CHECK(hal_speaker_set(&gated, SPEAKER_MIC) == SPEAKER_ALL && hal_speaker_set(&gated, 0) == SPEAKER_ALL);
-	CHECK(hal_speaker_set(&gated, SPEAKER_RADIO) == SPEAKER_RADIO && hal_speaker_set(&gated, SPEAKER_ALL) == SPEAKER_ALL);
 	CHECK(sim_flash_violations() == 0);
 }
 

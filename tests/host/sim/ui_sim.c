@@ -645,9 +645,6 @@ static uint8_t sim_speakers;
 static void s_speaker_route(uint8_t set) { sim_speakers = set; }
 static const hal_audio_t sim_speaker_audio = { .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_RADIO,
 					       .speaker_route = s_speaker_route };
-// ... whose mic speaker plays only beside the radio's own (token speakers:gated, hal_audio_t.speaker_mic_needs_radio)
-static const hal_audio_t sim_gated_speaker_audio = { .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_RADIO,
-						     .speaker_route = s_speaker_route, .speaker_mic_needs_radio = true };
 
 board_t board = {
 	.name = "Simulator", .bands = bands, .band_count = 3, .power_count = 9, .power_names = power_names,
@@ -5710,7 +5707,7 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 	if (strcmp(t, "speakers") == 0) {
-		board.audio = arg != NULL && strcmp(arg, "gated") == 0 ? &sim_gated_speaker_audio : &sim_speaker_audio;
+		board.audio = &sim_speaker_audio;
 		ui_svc_apply(UI_SET_SPEAKER, ui_svc_setting_get(UI_SET_SPEAKER));	// as at start-up
 		return true;
 	}

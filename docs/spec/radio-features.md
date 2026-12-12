@@ -1237,7 +1237,7 @@ Some radios can play on more than one speaker: their own and a speaker microphon
 
 | Item | What |
 |---|---|
-| Setting | Settings > Sound > Speaker: Radio, Mic speaker, Both. Shown only on a board with both speakers and the hook. A board whose mic speaker plays only beside its own (`speaker_mic_needs_radio`) offers Radio and Both: `hal_speaker_set()` adds `SPEAKER_RADIO` to any set with `SPEAKER_MIC`, so a stored Mic speaker plays both and no choice is silent |
+| Setting | Settings > Sound > Speaker: Radio, Mic speaker, Both. Shown only on a board with both speakers and the hook |
 | Default | The board's `speaker_default` |
 | Stored | `trim_flags` bits 4-5 (`SETTINGS_SPEAKER_*`), a `SPEAKER_*` set; 0, as in an older record, reads as the board's default ([settings-store.md](settings-store.md)) |
 | Firmware change | Crucible (`CONFIG_AUDIO_AGC_ON_UPDATE`): the first start after a firmware change clears the bits, so the board's default is in force again (`settings_fw_build_check`, with the AGC switches) |

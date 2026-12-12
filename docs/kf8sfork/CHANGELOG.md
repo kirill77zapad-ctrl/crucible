@@ -20,9 +20,6 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   The status line read the battery itself, under the transmitter's load. It now shows the radio's battery reading,
   which is taken once a second but not while transmitting or for 3 s after, as the low battery warning already was.
   The same holds on every radio. Not yet checked on a radio.
-- **DB25-D PRO: Settings > Sound > Speaker is Radio or Both.** The microphone's speaker plays only together with the
-  radio's own (RadioFoundry measured one enable gating both), so **Mic speaker** alone was silent. That choice is
-  gone; one stored by an older release plays both. Not yet checked on a radio.
 - **DB25-D PRO: scan keeps its 150 ms listen per channel.** RadioFoundry's bench timing for this radio came in with the
   upstream merge, but its 110 ms listen is not used: the v0.13.2 scan fix was confirmed on a PRO at 150 ms.
 
