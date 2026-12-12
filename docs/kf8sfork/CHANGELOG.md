@@ -11,7 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-Nothing yet.
+- **Battery percentage holds while you transmit.** On the MD-UV380, MD-UV390 (the Plus 10 W too) and DM-1701, the
+  percentage counted down while PTT was held, to 0 on a long transmission at high power, and climbed back slowly after.
+  The status line read the battery itself, under the transmitter's load. It now shows the radio's battery reading,
+  which is taken once a second but not while transmitting or for 3 s after, as the low battery warning already was.
+  The same holds on every radio. Not yet checked on a radio.
 
 ## v0.13.2, December 12, 2026
 

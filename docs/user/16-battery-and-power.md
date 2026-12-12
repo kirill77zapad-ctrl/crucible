@@ -14,7 +14,7 @@ status line, so the battery shows on Home and on the larger screens' pages. The 
 battery warning level and below. The level is set in **Settings > Power saving > Low battery warning** (15 % by default).
 
 The radio reads the battery once a second. It doesn't read it while transmitting or for 3 s after, because the
-voltage sags under transmit.
+voltage sags under transmit. The percentage stays where it was while you transmit.
 
 ## Low and critical battery
 

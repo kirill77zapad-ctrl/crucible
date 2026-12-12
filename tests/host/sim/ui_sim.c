@@ -87,6 +87,8 @@
 //   scanhold:<s>        the scan's hold in time mode is s seconds, as the debug link sets it (any value in range)
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
 //   battery-mv:<mv>     the battery reads mv (Tools > Diagnostics shows it)
+//   battery-load:<pct>  the board's own reading (board.power->battery_pct) is pct, as a transmitter's load pulls it
+//                       down; the radio core's (radio_view_t.battery_pct), taken away from a transmission, stays
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
@@ -566,7 +568,8 @@ static hal_display_t disp = { .width = 160, .height = 120, .bpp = 16, .init = d_
 			      .backlight_raw = d_backlight_raw_get, .backlight_rates = 3, .backlight_rate_std = 1,
 			      .set_backlight_rate = d_backlight_rate };
 static uint8_t battery = 84;
-static uint8_t p_battery(void) { return battery; }
+static int16_t battery_load = -1;	// the board's reading under load, -1 = none (battery-load:<pct>)
+static uint8_t p_battery(void) { return battery_load >= 0 ? (uint8_t)battery_load : battery; }
 static uint16_t p_supply(void) { return 13800; }	// the sim's view carries the reading (supply:<mv>)
 static hal_power_t power = { .battery_pct = p_battery };
 
@@ -3883,6 +3886,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	check_due = 0;
 	ptt_up_at = 0;
 	battery = 84;
+	battery_load = -1;
+	view.battery_pct = battery;	// the radio core's first reading, as battery_poll publishes it
 	now_ms = 1000;
 	ui_svc_setting_set(UI_SET_MASTER_POWER, -1);
 	load_channel();
@@ -4454,6 +4459,7 @@ static bool check(const char *kv, char *err, size_t len)
 			if (strstr(live[i].s, want) != NULL)
 				snprintf(got, sizeof got, "shown in \"%s\"", live[i].s);
 	}
+	else if (strcmp(key, "battery") == 0) snprintf(got, sizeof got, "%u", s.battery_pct);	// the strip's percent
 	else if (strcmp(key, "volbar_at") == 0) snprintf(got, sizeof got, "%s", s.volbar_top ? "top" : "bottom");
 	else if (strcmp(key, "volbar") == 0) snprintf(got, sizeof got, "%d", s.volbar);	// the knob's bar, -1 = none
 	else if (strcmp(key, "volbar_b") == 0) snprintf(got, sizeof got, "%d", s.volbar_b);	// side B's, stacked; -1 = one bar
@@ -5737,6 +5743,11 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "battery-mv") == 0 && arg != NULL) {	// the battery reads mv (radio_view_t.battery_mv)
 		view.battery_mv = (uint16_t)atoi(arg);
 		view.battery_pct = battery;	// published with it, as the radio core's battery_poll does
+		advance(1100);
+		return true;
+	}
+	if (strcmp(t, "battery-load") == 0 && arg != NULL) {	// only the board's own reading; the core's stays
+		battery_load = (int16_t)atoi(arg);
 		advance(1100);
 		return true;
 	}

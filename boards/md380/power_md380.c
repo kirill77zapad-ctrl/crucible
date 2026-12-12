@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-380 power latch, battery, LEDs and the ADC (docs/spec/hardware-md380.md section 10).
 // ADC1 scans the volume knob position, battery, mic level, RSSI, the noise level and the temperature sensor
 // continuously; DMA2 Stream4 keeps the last SCANS results in a circular buffer, so a reading is a short average with
@@ -12,6 +13,7 @@
 #include "radio/power_switch.h"
 #include "radio/volume_pot.h"
 #include "audio/miclevel/miclevel.h"
+#include "power/battery/battery.h"
 #include "config.h"
 
 enum { CH_VOLUME = MD380_ADC_VOLUME, CH_BATTERY = MD380_ADC_BATTERY, CH_MIC = MD380_ADC_MIC, CH_RSSI = MD380_ADC_RSSI,
@@ -28,7 +30,6 @@ enum { CH_VOLUME = MD380_ADC_VOLUME, CH_BATTERY = MD380_ADC_BATTERY, CH_MIC = MD
 #endif
 
 #define SETTLE_MS		1500		// readings settle after power-up (experience on the other STM32 radios)
-#define FILTER_MS		10000		// time constant of the displayed battery voltage
 
 // Battery divider (hardware-md380.md 10.2, ?): raw counts per 0.1 V, x 10
 #ifndef MD380_BATT_COUNTS_X10
@@ -38,7 +39,7 @@ enum { CH_VOLUME = MD380_ADC_VOLUME, CH_BATTERY = MD380_ADC_BATTERY, CH_MIC = MD
 static volatile uint16_t samples[SCANS * CH_COUNT];
 static bool started;
 static uint32_t start_ms;
-static uint32_t filtered_mv, filter_ms;
+static battery_avg_t bat;
 static pwrsw_t pwrsw;
 static volume_pot_t vol_pot;
 static int8_t vol_pct = -1;	// no position read yet
@@ -139,26 +140,15 @@ static void latch(bool on)
 	PIN_WRITE(PIN_POWER_LATCH, on);
 }
 
-// Smoothed for display (TX load and noise would make it jump); first value once the readings have settled
+// Smoothed for display (noise would make it jump): the average the radios share (drivers/power/battery), first value
+// once the readings have settled. A reading goes into it only when asked, so the radio core, which asks only away
+// from a transmission, keeps the transmitter's load out of it (radio_sm.c battery_poll)
 static uint16_t battery_mv(void)
 {
-	uint32_t now_mv = battery_now_mv();
 	if (!settled()) {
-		return (uint16_t)now_mv;
+		return (uint16_t)battery_now_mv();
 	}
-	uint32_t now = hal_millis();
-	if (filter_ms == 0) {
-		filtered_mv = now_mv;
-	} else {
-		uint32_t dt = now - filter_ms;
-		if (dt > FILTER_MS) {
-			dt = FILTER_MS;
-		}
-		int32_t diff = (int32_t)now_mv - (int32_t)filtered_mv;
-		filtered_mv = (uint32_t)((int32_t)filtered_mv + diff * (int32_t)dt / FILTER_MS);
-	}
-	filter_ms = now ? now : 1;
-	return (uint16_t)filtered_mv;
+	return battery_avg_mv(&bat, hal_millis(), battery_now_mv);
 }
 
 // 2S Li-ion, resting voltage to charge (per cell 4.10 V full .. 3.20 V empty, doubled)

@@ -5288,6 +5288,11 @@ static void no_battery_checks(void)
 		{ "strip with a battery", "", "shows=84%" },
 		{ "strip", "nobattery", "hides=%" },
 		{ "no warning", "nobattery battery:14", "banner=none" },
+		// The strip shows the radio core's reading, taken away from a transmission, not the board's own: a transmitter
+		// pulls the board's reading down, and the percentage counted down to 0 while the PTT was held
+		{ "strip while transmitting", "battery-load:0 pttdown", "battery=84" },
+		{ "strip after transmitting", "battery-load:0 pttdown pttup", "battery=84 shows=84%" },
+		{ "no warning from a transmitter's load", "battery-load:5 pttdown pttup", "banner=none" },
 		{ "Tools keep their numbers", "nobattery " MK_DIAG, "screen=diag" },
 		// The board's hardware version warning: shown on the diagnostics page, and only when the board raises it
 		{ "Diagnostics: no version warning", MK_DIAG, "screen=diag hides=This_firmware" },
