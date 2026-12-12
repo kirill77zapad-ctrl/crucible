@@ -51,7 +51,8 @@ default. Each firmware update sets **Both** again.
 The speaker microphone does not give sound alone. If you selected **Mic speaker** in an older release, the radio
 uses **Both**. <!-- unsure: does the speaker microphone give sound with Both on this radio? -->
 
-On one radio, **Both** made the display darker. If this occurs, select **Radio** again.
+On one radio, **Both** made the display darker one time. A later check did not show this again. If this occurs,
+select **Radio** again.
 
 On {{boards/db25d}}, you can set the FM receive level. Go to Settings > Sound > FM receive level. Select a level from
 **0 dB** to **+12 dB**. **0 dB** is the default. A higher level makes FM louder. Use it to make FM as loud as DMR.
