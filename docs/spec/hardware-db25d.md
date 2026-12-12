@@ -124,7 +124,7 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 | PTA17 (17) | Unused, set high at init |
 | PTB0, PTB1 (32, 33) | Status LEDs, high = on: PTB0 green, PTB1 red (measured) |
 | PTB14, PTB15 (46, 47) | Audio path selects: audio on = PTB14 high, PTB15 low; off = PTB14 low, PTB15 high |
-| PTA15, PTA24 (15, 24) | Speaker enables, low = on: PTA24 the body speaker, PTA15 the hand mic speaker (RJ-45 pin 8). Both high when audio is off. IO_DIPLEX1 bits 11 and 12 set (GPIO) for PTA24; PTA15 is also PWM0's pad, so `io_init` sets IO_DIPLEX0 bit 17 to keep it a GPIO whatever the loader left. **PTA24 low is needed for either speaker**: PTA15 low alone, with PTA24 high, is silent, so the body speaker's enable gates both. The bring-up (#57) recorded PTA15 low darkening the backlight; re-measured 2026-12-10 on the owner's radio it does not, at any brightness (measured, 3.3a). Settings > Sound > Speaker picks Radio (PTA24), Mic speaker (PTA15) or Both (`hal_audio_t.speaker_route`, [radio-features.md](radio-features.md) 4.6; the speaker route below). Crucible's default is Both, set again after each firmware change (the owner's decision, 2026-12-03). With PTA24 gating both, Mic speaker alone (PTA24 high) would be silent: not yet checked on a radio |
+| PTA15, PTA24 (15, 24) | Speaker enables, low = on: PTA24 the body speaker, PTA15 the hand mic speaker (RJ-45 pin 8). Both high when audio is off. IO_DIPLEX1 bits 11 and 12 set (GPIO) for PTA24; PTA15 is also PWM0's pad, so `io_init` sets IO_DIPLEX0 bit 17 to keep it a GPIO whatever the loader left. **PTA24 low is needed for either speaker**: PTA15 low alone, with PTA24 high, is silent, so the body speaker's enable gates both. The bring-up (#57) recorded PTA15 low darkening the backlight; re-measured 2026-12-10 on the owner's radio it does not, at any brightness (measured, 3.3a). Settings > Sound > Speaker picks Radio (PTA24), Mic speaker (PTA15) or Both (`hal_audio_t.speaker_route`, [radio-features.md](radio-features.md) 4.6; the speaker route below). Crucible's default is Both, set again after each firmware change (the owner's decision, 2026-12-03). With PTA24 gating both, Mic speaker alone (PTA24 high) would be silent, so Crucible offers Radio and Both only (`speaker_mic_needs_radio`): a stored Mic speaker plays both. Not yet checked on a Crucible radio |
 | PTC18 (82) | Speaker source: high next to every main-chip AF on and side tone (analog squelch open, tone burst), low for the modem's audio (DMR call start, beeps, call end). Taken to select the main chip's AF (high) or the modem's line out (low) for the amplifier. Crucible drives it low in DMR and FM receive alike (FM receive through the line out, below); `DB25D_FM_LINE_OUT=0` gives RadioFoundry's high in FM |
 | PTA19 (19) | FM broadcast audio enable |
 | ADC 2 | Board ID: display bus mode |
@@ -135,7 +135,9 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 alone before: an open squelch, the PCM stream (DMR voice, beeps), the amplifier hang (`speaker_warm`) and, off, at
 transmit and when audio stops. A change while the amplifier is on moves the enables at once. Crucible's default is Both
 (`speaker_default`, the owner's decision of 2026-12-03), and the first start after a firmware change sets it again
-(`radio-features.md` 4.6); `io_init` still starts PTA15 high. The Mic speaker and Both choices are host-tested.
+(`radio-features.md` 4.6); `io_init` still starts PTA15 high. A set with the mic speaker always holds the body speaker
+(`speaker_mic_needs_radio`, from RadioFoundry's measurement that PTA24 gates both), so the choices are Radio and
+Both; both are host-tested, and the gated set is not yet checked on a radio.
 u58 checked them on the owner's radio: all three worked after a power cycle, and PTA15 low at full and 50 %
 brightness left the light unchanged, so the darkening seen once was not reproduced.
 

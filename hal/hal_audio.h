@@ -94,6 +94,10 @@ typedef struct {
 	uint8_t speakers;
 	uint8_t speaker_default;
 	void (*speaker_route)(uint8_t set);
+	// The mic speaker plays only while the radio's own does (one enable gates both): a set with SPEAKER_MIC always
+	// holds SPEAKER_RADIO too (hal_speaker_set), so no choice is silent, and Settings > Sound > Speaker offers Radio
+	// and Both only
+	bool speaker_mic_needs_radio;
 	// The stream's first block comes tens of milliseconds after start (a modem chip set up over its host link): a voice
 	// path that starts it only for a call keeps it running for the whole session instead, so a transmission's first
 	// frames are encoded in time
@@ -114,6 +118,8 @@ static inline uint8_t hal_speaker_set(const hal_audio_t *a, uint8_t chosen)
 	uint8_t s = (uint8_t)(chosen & have);
 	if (s == 0)
 		s = (uint8_t)(a != NULL && a->speaker_default != 0 ? a->speaker_default & SPEAKER_ALL : SPEAKER_RADIO);
+	if (a != NULL && a->speaker_mic_needs_radio && (s & SPEAKER_MIC) != 0)
+		s |= SPEAKER_RADIO;	// a stored Mic speaker plays both: the mic speaker alone would be silent
 	return s;
 }
 

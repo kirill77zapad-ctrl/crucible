@@ -309,7 +309,9 @@ static volatile bool warm_on;	// the core's amplifier hang (hal_audio_t.speaker_
 // Settings > Sound > Speaker (hal_audio_t.speaker_route): the enables the amplifier drives, PTA24 the body speaker,
 // PTA15 the mic speaker. Both until a person picks another set, and again after each firmware change (the owner's
 // decision, 2026-12-03; settings_fw_build_check). PTA15 low was once seen to darken the backlight; u58's check on the
-// owner's radio, at full and half brightness, didn't reproduce it (hardware-db25d.md 3.3)
+// owner's radio, at full and half brightness, didn't reproduce it (hardware-db25d.md 3.3). PTA24 gates both speakers
+// (RadioFoundry's measurement, 2026-12-10): the mic speaker is never on without it, so the choices are Radio and Both
+// (speaker_mic_needs_radio). Not yet checked on a Crucible radio
 static volatile uint8_t spk_set = SPEAKER_ALL;
 
 // The enables on (low) for the set in force, or both off (high)
@@ -414,6 +416,9 @@ static void speaker_warm(bool on)
 static void speaker_route(uint8_t set)
 {
 	set &= SPEAKER_ALL;
+	if ((set & SPEAKER_MIC) != 0) {
+		set |= SPEAKER_RADIO;	// the mic speaker plays only with the body speaker's enable (hal_speaker_set does it too)
+	}
 	if (set == 0 || set == spk_set) {
 		return;
 	}
@@ -422,7 +427,8 @@ static void speaker_route(uint8_t set)
 }
 
 const hal_audio_t db25d_audio = { HRC_AUDIO_PCM_OPS, .speaker_warm = speaker_warm, .speaker_hang_s = DB25D_SPEAKER_HANG_S,
-				  .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_ALL, .speaker_route = speaker_route };
+				  .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_ALL, .speaker_route = speaker_route,
+				  .speaker_mic_needs_radio = true };	// PTA24 gates the mic speaker too (spk_set)
 #endif
 
 static void set_mode(radio_mode_t m)

@@ -5342,6 +5342,11 @@ static void no_battery_checks(void)
 		{ "Sound: Speaker to Both", "speakers " MK_SOUND " up up ok ok", "shows=Both speakers=3" },
 		{ "Sound: Speaker back to Radio", "speakers " MK_SOUND " up up ok ok ok", "shows=Radio speakers=1" },
 		{ "Sound: Speaker kept over a power-off", "speakers " MK_SOUND " up up ok reboot", "screen=home speakers=2" },
+		// A board whose mic speaker plays only beside the radio's own (hal_audio_t.speaker_mic_needs_radio): Radio,
+		// then Both, no Mic speaker, so no choice is silent; a Mic speaker stored before reads and plays Both
+		{ "Sound: gated Speaker skips Mic speaker", "speakers:gated " MK_SOUND " up up ok", "focus=Speaker shows=Both speakers=3" },
+		{ "Sound: gated Speaker back to Radio", "speakers:gated " MK_SOUND " up up ok ok", "shows=Radio speakers=1" },
+		{ "Sound: gated stored Mic speaker plays Both", "speakers " MK_SOUND " up up ok speakers:gated", "speakers=3" },
 		// Settings > Sound > FM receive level (radio-features.md 4.7): only on a board with the hook; the top first,
 		// then only the levels the board offers (0 and +12 here), kept over a power-off
 		{ "Sound: no FM receive level row", MK_SOUND " up up", "screen=group hides=FM_receive_level" },

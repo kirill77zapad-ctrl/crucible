@@ -43,7 +43,10 @@ BOARD_PA_TUNE := y
 # 7.3 stops/s against 4.3 at the defaults on this radio. The DMR probe's 700 is the default, so it isn't set here;
 # the P25 / NXDN probe is unmeasured and keeps its default. The run also recommends squelch 2 (the loosest shut on
 # the band's noise), left to the core's default as on the other radios
-MCU_DEFS   += -DSCAN_SETTLE_MS=35 -DRADIO_SCAN_DWELL_MS=110 -DRADIO_SCAN_FM_PROBE_MS=675
+# Crucible keeps the dwell at 150 ms, not the bench's 110: on a PRO (two BK4819s) the chip's carrier bit lags a retune,
+# and a stop still waiting on it (radio_status_t.pending) holds the dwell. The v0.13.2 fix for PRO scan stops was
+# confirmed on a PRO at 150 ms (KF8S, 2026-12-12). The settle and FM probe are the bench's: neither shortens that wait
+MCU_DEFS   += -DSCAN_SETTLE_MS=35 -DRADIO_SCAN_DWELL_MS=150 -DRADIO_SCAN_FM_PROBE_MS=675
 # The hand mic's held * and # are Quick and Context, and the radio has no key lock (board.no_key_lock in board.c):
 # the UI builds those paths only for a board with this trait (hal/hal_traits.h)
 BOARD_HELD_STAR_QUICK := y

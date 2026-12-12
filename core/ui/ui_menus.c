@@ -10612,7 +10612,7 @@ static bool set_list_edits(const set_item_t *s)
 
 // Whether a list row offers value v on this radio: a key's slot skips what it can't hold (a home key: Monitor, Tone
 // burst); Knob skips Volume where a volume knob sets the volume; the FM receive level skips the levels this radio
-// doesn't offer
+// doesn't offer; Speaker skips Mic speaker where the mic speaker can't play alone
 static bool set_value_offered(const set_item_t *s, int32_t v)
 {
 	if (s->id == UI_SET_FM_RX_LEVEL)
@@ -10623,6 +10623,9 @@ static bool set_value_offered(const set_item_t *s, int32_t v)
 #endif
 	if (s->id == UI_SET_KNOB_HOME && v == UI_KNOB_VOLUME)
 		return (feats() & UI_FEAT_VOLUME) != 0;
+	// Speaker: no Mic speaker where it plays only beside the radio's own (hal_audio_t.speaker_mic_needs_radio)
+	if (s->id == UI_SET_SPEAKER && v == SPEAKER_MIC)
+		return board.audio == NULL || !board.audio->speaker_mic_needs_radio;
 	return true;
 }
 
