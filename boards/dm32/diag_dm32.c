@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DM-32UV diagnostics page lines: raw readings for bench checks (cached values only, no bus traffic)
 #include <stddef.h>
 #include "dm32.h"
@@ -59,7 +60,7 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "bat ");
 		put_u(&o, hrc_adc_last(2));
 		put(&o, " ");
-		put_u(&o, board.power->battery_mv());
+		put_u(&o, dm32_battery_now_mv());
 		put(&o, "mV");
 		break;
 	case 1:

@@ -194,6 +194,13 @@ const hal_power_t uvf_power = {
 	.mic_level = mic_level,
 };
 
+// The battery now, unaveraged, for Tools > Diagnostics: it leaves the displayed average alone, which only the radio
+// core feeds (hal_power.h)
+uint16_t uvf_battery_now_mv(void)
+{
+	return (uint16_t)battery_now_mv();
+}
+
 uint16_t uvf_adc_raw(uint8_t ch)
 {
 	return ch < CH_COUNT ? adc_read(ch) : 0;

@@ -1248,7 +1248,8 @@ below a threshold lower the level; it goes back up 200 mV above it.
 The core is the only reader of `battery_mv` and `battery_pct`. The UI shows the core's `radio_view_t.battery_pct`
 and never calls the board, so the status line holds its percentage while the radio transmits and for 3 s after. A
 board that smooths its reading (`drivers/power/battery`, `battery_avg_mv`) averages only the readings it is asked for,
-so the core's timing also keeps the transmitter's load out of the average. A reading taken under the transmitter's
+so the core's timing also keeps the transmitter's load out of the average. A board's Tools > Diagnostics line shows its own reading of the moment, unaveraged, and leaves the
+average alone. A reading taken under the transmitter's
 load once counted the percentage down to 0 during a long transmission; it then took tens of seconds to climb back.
 
 A board with `CAP_NO_BATTERY` (a mobile on a fixed supply) has no battery monitor. The core never reads

@@ -145,6 +145,7 @@ uint8_t uvf_display_panel_type(void);
 // How the clock started (system_uvf.c): the HSE as an external clock, as a crystal, or neither (HSI)
 enum { UVF_HSE_NONE, UVF_HSE_BYPASS, UVF_HSE_CRYSTAL };
 uint8_t uvf_hse_mode(void);
+uint16_t uvf_battery_now_mv(void);	// the battery now, unaveraged (Tools > Diagnostics)
 uint16_t uvf_adc_raw(uint8_t ch);	// 0 volume, 1 battery, 2 mic, 3 temperature
 const char *uvf_cal_source(void);	// "working", "factory", "mixed" (one band each) or "none"
 void uvf_cal_why(char *out, uint8_t len, uint8_t marker[8]);

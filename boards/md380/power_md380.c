@@ -279,3 +279,10 @@ void DMA2_Stream4_IRQHandler(void)
 	}
 }
 #endif
+
+// The battery now, unaveraged, for Tools > Diagnostics: it leaves the displayed average alone, which only the radio
+// core feeds (hal_power.h)
+uint16_t md380_battery_now_mv(void)
+{
+	return (uint16_t)battery_now_mv();
+}
