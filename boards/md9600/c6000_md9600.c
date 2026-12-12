@@ -516,7 +516,7 @@ static bool rf_switch(bool tx)
 #endif
 }
 
-#if CONFIG_AIR
+#if CONFIG_DMR && CONFIG_AIR
 // The FM copy: flat to about 3.15 kHz, and to 3.4 kHz with this measured inverse
 static const int16_t copy_eq[8] = { -603, 2233, -8301, 27283, -6570, 3729, -2076, 689 };
 const hal_baseband_t md9600_copy = STM32_HRC_BASEBAND(3400u, copy_eq, 8, 3);
@@ -532,7 +532,7 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 	.tx_done = md9600_rf_dmr_done,
 	.tx_end = md9600_dmr_tx_end,
 #endif
-#if CONFIG_AIR
+#if CONFIG_DMR && CONFIG_AIR
 	// the chip demodulates the IF itself, so its FM copy is the discriminator (hardware-md9600.md 19.11)
 	.air_tap = &md9600_copy,
 #endif
