@@ -51,6 +51,7 @@ void dm32_bcast_audio(bool on);	// the broadcast receiver's audio path (CONFIG_B
 // Who keeps the speaker amplifier on: 0x01 receive audio, 0x02 speaker PCM, 0x04 the broadcast receiver, 0x40 the
 // TX tone's sidetone (radio_dm32.c amp())
 uint8_t dm32_amp_users(void);
+uint16_t dm32_battery_now_mv(void);	// the battery now, unaveraged (Tools > Diagnostics)
 
 // --- Diagnostics (diag_dm32.c) ---
 typedef struct {

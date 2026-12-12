@@ -4032,7 +4032,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		dirty = true;
 	}
 	bool has_batt = board_has_battery();
-	uint8_t bat = has_batt && board.power != NULL && board.power->battery_pct != NULL ? board.power->battery_pct() : 0;
+	// The radio core's reading (radio_view_t.battery_pct), never the board's own: the core takes none while the radio
+	// transmits or for RADIO_BATT_TX_QUIET_MS after, so the transmitter's load doesn't count the percentage down
+	uint8_t bat = has_batt ? v->battery_pct : 0;
 	ui_st.no_battery = !has_batt;
 	if (bat != battery_seen) {
 		battery_seen = bat;
@@ -4265,6 +4267,7 @@ void ui_app_status(ui_app_status_t *s)
 	s->count = (d->flags & SF_LIST) && d->count != NULL ? d->count() : 0;
 	s->locked = ui_st.locked;
 	s->gps = ui_st.gps;
+	s->battery_pct = ui_st.battery_pct;
 	s->unlock_key = has_quick_key ? "quick" : has_unlock_key ? "back" : "none";
 	s->field_use = (d->flags & SF_FIELD) != 0;
 	s->banner = ui_st.banner.kind != UI_BANNER_NONE ? ui_st.banner.title : "";

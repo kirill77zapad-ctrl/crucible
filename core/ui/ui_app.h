@@ -52,6 +52,7 @@ typedef struct {
 	uint16_t count;		// rows on a list screen
 	bool locked;
 	uint8_t gps;		// UI_GPS_*: the status strip's GPS icon
+	uint8_t battery_pct;	// the status strip's battery percent (radio_view_t.battery_pct)
 	const char *unlock_key;	// the key held to unlock: "quick", "back", or "none" (auto lock never locks then)
 	bool field_use;		// the screen is tagged "field use" (depth rule, usability-tests.md 2)
 	const char *banner;	// banner title, "" = none

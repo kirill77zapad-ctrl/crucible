@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Internal interfaces between the GD-88 SoC A board files (the shared ones are in common/gd88_rf.h)
 #ifndef GD88_H
 #define GD88_H
@@ -19,6 +20,7 @@ const char *gd88_panel_source(void);
 uint16_t gd88_panel_id(void);
 extern const hal_input_t gd88_input;
 extern const hal_power_t gd88_power;
+uint16_t gd88_battery_now_mv(void);	// the battery now, unaveraged (Tools > Diagnostics)
 
 // Physical key bits returned by gd88_input.scan(), named by the key as the front panel shows it: the two blank soft
 // keys under the display, green and red, the up/down rocker; SK1 and SK2 the left side keys above and below PTT (SK1 the IAP key, P2 in the manual), SOS the orange top key (P3). Which matrix code

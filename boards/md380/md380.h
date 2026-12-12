@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Internal interfaces between the MD-380 board files (docs/spec/hardware-md380.md)
 #ifndef MD380_H
 #define MD380_H
@@ -58,6 +59,7 @@ bool md380_adc_peek(uint8_t ch, uint16_t *raw);
 // Called from the ADC DMA interrupt (power_md380.c) with each raw QT_DQT_IN sample, at md380_adc_scan_rate_hz()
 void md380_subtone_sample(uint16_t raw);
 uint32_t md380_adc_scan_rate_hz(void);
+uint16_t md380_battery_now_mv(void);	// the battery now, unaveraged (Tools > Diagnostics)
 // Receive: the tone or code to detect (a change or retune restarts the detector), and whether it is heard now (true
 // for none)
 void md380_subtone_rx_set(const subtone_t *tone);

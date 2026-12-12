@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Power, battery, volume knob and status LEDs
 #ifndef HAL_POWER_H
 #define HAL_POWER_H
@@ -15,7 +16,9 @@ typedef struct {
 	void (*init)(void);
 	// Keep the radio powered (true) or let it turn off (false)
 	void (*latch)(bool on);
-	// battery_mv and battery_pct are read only when the board has a battery (board_has_battery(), CAP_NO_BATTERY unset)
+	// battery_mv and battery_pct are read only when the board has a battery (board_has_battery(), CAP_NO_BATTERY unset),
+	// and only by the radio core, never during a transmission or just after (radio_sm.c battery_poll): a board that
+	// averages its readings takes one when asked, so the transmitter's load stays out of the average
 	uint16_t (*battery_mv)(void);
 	// Battery percentage 0..100 from the board's own curve
 	uint8_t (*battery_pct)(void);

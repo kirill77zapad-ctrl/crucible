@@ -39,6 +39,13 @@ static uint32_t battery_read_mv(void)
 	return (uint32_t)hrc_adc_read(2) * 10000u / BAT_RAW_PER_10V;
 }
 
+// The battery now, unaveraged, for Tools > Diagnostics: it leaves the displayed average alone, which only the radio
+// core feeds (hal_power.h)
+uint16_t dm32_battery_now_mv(void)
+{
+	return (uint16_t)battery_read_mv();
+}
+
 static uint16_t battery_mv(void)
 {
 	return battery_avg_mv(&bat, hal_millis(), battery_read_mv);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // GD-88 SoC A diagnostics page lines: what the bring-up needs to see: the RF chips' IDs, the raw key scan (to name
 // the keys), the ADC channels, the serial chain's outputs, the host UART's overruns, the calibration page and the PA
 // values it gives, the NAND, the link to SoC B, the storage and the settings, the GPS and the DMR modem
@@ -115,7 +116,7 @@ bool gd88_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "bat ");			// raw then mV, as the other radios (the HIL voltage test reads both)
 		put_u(&o, hrc_adc_read(GD88_ADC_BATTERY));
 		put(&o, " ");
-		put_u(&o, gd88_power.battery_mv());
+		put_u(&o, gd88_battery_now_mv());
 		put(&o, "mV vol ");
 		put_u(&o, (uint32_t)gd88_power.volume());
 		break;

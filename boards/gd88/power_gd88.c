@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // GD-88 SoC A power key and latch, battery and volume knob on the ADC, status LEDs.
 //
 // PTB12 reads high while the power key is pressed; the latch (PTB13) keeps the radio on. The radio is switched on with
@@ -81,6 +82,13 @@ static void init(void)
 static void latch(bool on)
 {
 	hrc_pin_write(PIN_POWER_LATCH, on);
+}
+
+// The battery now, unaveraged, for Tools > Diagnostics: it leaves the displayed average alone, which only the radio
+// core feeds (hal_power.h)
+uint16_t gd88_battery_now_mv(void)
+{
+	return (uint16_t)read_mv();
 }
 
 static uint16_t battery_mv(void)
