@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The radio's MIB (docs/spec/snmp.md 4, docs/spec/RFOUNDRY-MIB.txt): the system group (RFC 3418), the snmp group, and the RadioFoundry enterprise objects, read from a snapshot (snmpData_t) the
 // firmware glue fills (snmp_agent.c), so that this file, like snmp.c, runs unchanged in the host tests. SETs change
 // an snmpConfig_t and the system name in the context and flag them for the glue to store.
@@ -102,7 +103,15 @@ typedef struct {
 #define SNMP_CFG_USB_TRAPS_OFF	0x08u	// no notifications to the host
 #define SNMP_CFG_AUTH_TRAPS	0x10u	// authenticationFailure notifications (snmpEnableAuthenTraps)
 #define SNMP_CFG_RF_CALL_TRAPS	0x20u	// call start / end also over RF (else only the host gets them)
+#define SNMP_CFG_RF_ON		0x40u	// Crucible: answers over RF at all (off unless set, so the zeroed default and
+					// older settings answer nothing from the air; SNMP_CFG_RF_OFF still wins)
 #define SNMP_RF_TRAP_GAP_DEFAULT	60u
+
+// Requests over the air are answered (rfoundryAgentRfAnswers)
+static inline bool snmpRfAnswers(const snmpConfig_t *cfg)
+{
+	return (cfg->flags & (SNMP_CFG_RF_ON | SNMP_CFG_RF_OFF)) == SNMP_CFG_RF_ON;
+}
 
 // The MIB's context (snmpMib_t.ctx)
 typedef struct {

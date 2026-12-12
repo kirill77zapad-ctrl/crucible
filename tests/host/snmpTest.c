@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The SNMP agent's pure parts: the BER codec (core/snmp/snmpBer.c) against encodings worked out by hand from ITU-T
 // X.690, the SNMPv2c processing (core/snmp/snmp.c) with requests built byte by byte here (RFC 3416 / RFC 1901), the
 // radio's MIB (core/snmp/snmpMib.c) on a filled snapshot, and the notifications (detection, queue, RF rate limit,
@@ -625,6 +626,15 @@ static void test_set(void)
 	n = process(false, q, qn, out, sizeof(out), &auth);
 	CHECK(n > 0 && decode(out, n, &r, SNMP_PDU_RESPONSE) && r.status == 0);
 	CHECK((cfg.flags & SNMP_CFG_AUTH_TRAPS) && (cfg.flags & SNMP_CFG_RF_OFF));
+	CHECK(!(cfg.flags & SNMP_CFG_RF_ON) && !snmpRfAnswers(&cfg));
+	// Crucible: rfoundryAgentRfAnswers true sets SNMP_CFG_RF_ON and clears SNMP_CFG_RF_OFF
+	const uint8_t *o6[] = { rfAnsOid };
+	const int l6[] = { sizeof(rfAnsOid) };
+	const uint8_t *v6[] = { one };
+	qn = setRequest(q, "private", o6, l6, t5, v6, vl5, 1);
+	n = process(false, q, qn, out, sizeof(out), &auth);
+	CHECK(n > 0 && decode(out, n, &r, SNMP_PDU_RESPONSE) && r.status == 0);
+	CHECK((cfg.flags & SNMP_CFG_RF_ON) && !(cfg.flags & SNMP_CFG_RF_OFF) && snmpRfAnswers(&cfg));
 }
 
 // ---- notifications ----

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The SNMP agent's firmware glue (core/snmp/snmp_agent.c) on fakes of the radio, the settings, the IP gateway and the
 // USB network interface: requests from the host answered at once (and retried while the IN endpoint is busy), requests
-// over the air through the one-request mailbox (size limit, busy, the answer gap, RF write access, the air side busy
-// until the give-up time), settings saved on SET and from the debug link, authentication-failure notifications to the
+// over the air only once the user allows them (Crucible's SNMP_CFG_RF_ON), then through the one-request mailbox (size
+// limit, busy, the answer gap, RF write access, the air side busy until the give-up time), settings saved on SET and from the debug link, authentication-failure notifications to the
 // host, the agent switched off; then mutated requests from both sides (fuzz.h; RFOUNDRY_FUZZ_ITERS).
 #include <stdio.h>
 #include <stdlib.h>
@@ -158,6 +159,7 @@ static int request(uint8_t *out, const char *community, uint8_t pdu, int f2, int
 static const uint8_t SYS_NAME[] = { 0x2B, 6, 1, 2, 1, 1, 5, 0 };
 static const uint8_t SYS_DESCR[] = { 0x2B, 6, 1, 2, 1, 1, 1, 0 };
 static const uint8_t START[] = { 0x2B };
+static const uint8_t AG_RF_ANSWERS[] = { 0x2B, 6, 1, 4, 1, 0x81, 0xFD, 0x59, 2, 1, 7, 3, 0 };	// rfoundryAgentRfAnswers.0
 
 static bool any_id;	// the fuzz loop's requests have any ID
 
@@ -220,6 +222,12 @@ static void reset_io(void)
 	usb_busy = 0;
 	air_busy = false;
 	link_up = true;
+}
+
+// The value of an answer whose last binding is a one-byte INTEGER (a TruthValue), -1 otherwise
+static int last_int(const uint8_t *p, int n)
+{
+	return ((n >= 3) && (p[n - 3] == 0x02) && (p[n - 2] == 0x01)) ? p[n - 1] : -1;
 }
 
 // ---- tests ----
@@ -331,6 +339,92 @@ static void test_set_and_config(void)
 	CHECK(snmp_agent_trap_port() == 162);
 	c.rfManager = 0;
 	snmp_agent_set_config(&c);
+}
+
+// Crucible: requests over the air are answered only once the user turns that on (SNMP_CFG_RF_ON). The zeroed
+// default, and settings stored before the bit existed, answer nothing from the air; the host is answered as before.
+// Leaves RF answers on for the tests after.
+static void test_rf_opt_in(void)
+{
+	uint8_t q[700];
+	uint8_t v;
+	snmp_agent_stats_t s0, s1;
+
+	CHECK(stored.snmp_flags == 0 && stored.snmp_read_hash == 0);	// the defaults: read community "public"
+	int qn = request(q, "public", 0xA0, 0, 0, SYS_DESCR, sizeof(SYS_DESCR), 1, 0x05, NULL, 0);
+	reset_io();
+	now_ms += 5000;
+	snmp_agent_stats(&s0);
+	from_air(9990009, q, qn);
+	air_poll();
+	now_ms += 1100;
+	air_poll();
+	snmp_agent_stats(&s1);
+	CHECK(air_sent == 0 && s1.rf_requests == s0.rf_requests + 1 && s1.rf_dropped == s0.rf_dropped + 1 &&
+	      s1.rf_answers == s0.rf_answers);
+	// The host: answered, and rfoundryAgentRfAnswers reads false
+	from_host(q, qn);
+	CHECK(usb_sent == 1 && answer(usb_buf, usb_len, NULL, NULL) == 0);
+	int gq = request(q, "public", 0xA0, 0, 0, AG_RF_ANSWERS, sizeof(AG_RF_ANSWERS), 1, 0x05, NULL, 0);
+	reset_io();
+	from_host(q, gq);
+	CHECK(usb_sent == 1 && answer(usb_buf, usb_len, NULL, NULL) == 0 && last_int(usb_buf, usb_len) == 2);
+	// Over the air, not even the write community gets through
+	v = 1;
+	int sq = request(q, "private", 0xA3, 0, 0, AG_RF_ANSWERS, sizeof(AG_RF_ANSWERS), 1, 0x02, &v, 1);
+	now_ms += 1100;
+	from_air(9990009, q, sq);
+	air_poll();
+	CHECK(air_sent == 0 && stored.snmp_flags == 0);
+	// Turned on from the host (SET true with the write community): stored, then the air is answered
+	reset_io();
+	from_host(q, sq);
+	CHECK(usb_sent == 1 && answer(usb_buf, usb_len, NULL, NULL) == 0 && stored.snmp_flags == SNMP_CFG_RF_ON);
+	qn = request(q, "public", 0xA0, 0, 0, SYS_DESCR, sizeof(SYS_DESCR), 1, 0x05, NULL, 0);
+	now_ms += 1100;
+	from_air(9990009, q, qn);
+	air_poll();
+	CHECK(air_sent == 1 && air_dst == 9990009 && answer(air_buf + 8, air_len - 8, NULL, NULL) == 0);
+	// SET false turns it off again (and the bit that already meant off); the 0x02 bit alone keeps it off
+	v = 2;
+	sq = request(q, "private", 0xA3, 0, 0, AG_RF_ANSWERS, sizeof(AG_RF_ANSWERS), 1, 0x02, &v, 1);
+	from_host(q, sq);
+	CHECK(stored.snmp_flags == SNMP_CFG_RF_OFF);
+	qn = request(q, "public", 0xA0, 0, 0, SYS_DESCR, sizeof(SYS_DESCR), 1, 0x05, NULL, 0);
+	now_ms += 1100;
+	from_air(9990009, q, qn);
+	air_poll();
+	CHECK(air_sent == 1);
+	snmpConfig_t c;
+	snmp_agent_get_config(&c);
+	c.flags = SNMP_CFG_RF_ON | SNMP_CFG_RF_OFF;
+	snmp_agent_set_config(&c);
+	now_ms += 1100;
+	from_air(9990009, q, qn);
+	air_poll();
+	CHECK(air_sent == 1);
+	// On through the debug link's path (snmp set flags rf_on)
+	c.flags = SNMP_CFG_RF_ON;
+	snmp_agent_set_config(&c);
+	now_ms += 1100;
+	from_air(9990009, q, qn);
+	air_poll();
+	CHECK(air_sent == 2 && stored.snmp_flags == SNMP_CFG_RF_ON);
+	// A request taken while on, then answers turned off before the host link task's pass: dropped, not answered
+	now_ms += 1100;
+	from_air(9990009, q, qn);
+	c.flags = 0;
+	snmp_agent_set_config(&c);
+	snmp_agent_stats(&s0);
+	air_poll();
+	snmp_agent_stats(&s1);
+	CHECK(air_sent == 2 && s1.rf_dropped == s0.rf_dropped + 1);
+	c.flags = SNMP_CFG_RF_ON;
+	snmp_agent_set_config(&c);
+	now_ms += 1100;
+	from_air(9990009, q, qn);
+	air_poll();
+	CHECK(air_sent == 3);
 }
 
 static void test_rf(void)
@@ -548,6 +642,7 @@ int main(void)
 	snmp_agent_poll(now_ms);
 	test_usb();
 	test_set_and_config();
+	test_rf_opt_in();
 	test_rf();
 	test_traps_and_off();
 	test_fuzz();
