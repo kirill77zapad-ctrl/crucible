@@ -5,17 +5,18 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.13.2.
+v0.13.3.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## Unreleased
+## v0.13.3, December 12, 2026
 
 - **Battery percentage holds while you transmit.** On the MD-UV380, MD-UV390 (the Plus 10 W too) and DM-1701, the
   percentage counted down while PTT was held, to 0 on a long transmission at high power, and climbed back slowly after.
   The status line read the battery itself, under the transmitter's load. It now shows the radio's battery reading,
   which is taken once a second but not while transmitting or for 3 s after, as the low battery warning already was.
-  The same holds on every radio. Not yet checked on a radio.
+  The same holds on every radio. KF8S confirmed on an MD-UV380/390 that the percentage holds; no DM-1701 result yet.
+  Published first as a test release, then as the latest release the same day.
 
 ## v0.13.2, December 12, 2026
 
