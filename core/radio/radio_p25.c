@@ -439,14 +439,16 @@ static void params(const channel_t *ch, uint16_t number, uint32_t own_id, p25_en
 		cfg->talkaround = cc.talkaround;
 		return;
 	}
-	const radio_p25_settings_t *p = number == 0 && vfo_memory != NULL ? &vfo_active : &set;
-	cfg->rx_nac = p->rx_nac;
-	cfg->tx_nac = p->tx_nac;
-	cfg->rx_tgid = p->rx_tgid;
-	cfg->unit_id = (p->unit_id != 0 ? p->unit_id : p25_radio_unit_id(own_id)) & 0xFFFFFFu;
-	talk_lc(&cfg->tx_lc, p->unit_call, p->tx_dst);
-	cfg->talkaround = p->talkaround == RADIO_P25_TA_ON ||
-			  (p->talkaround == RADIO_P25_TA_AUTO && (ch->tx_hz == ch->rx_hz || ch->tx_hz == 0));
+	// Not p: tools/stack_check.py takes a file's locals of one name as one variable, and the Phase 2 receiver's p
+	// carries its ctx, so a p here made every ctx callback reachable from the UI task in the stack check
+	const radio_p25_settings_t *s = number == 0 && vfo_memory != NULL ? &vfo_active : &set;
+	cfg->rx_nac = s->rx_nac;
+	cfg->tx_nac = s->tx_nac;
+	cfg->rx_tgid = s->rx_tgid;
+	cfg->unit_id = (s->unit_id != 0 ? s->unit_id : p25_radio_unit_id(own_id)) & 0xFFFFFFu;
+	talk_lc(&cfg->tx_lc, s->unit_call, s->tx_dst);
+	cfg->talkaround = s->talkaround == RADIO_P25_TA_ON ||
+			  (s->talkaround == RADIO_P25_TA_AUTO && (ch->tx_hz == ch->rx_hz || ch->tx_hz == 0));
 }
 
 void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25_engine_cfg_t *cfg)

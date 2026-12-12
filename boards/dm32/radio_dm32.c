@@ -461,7 +461,7 @@ static const hrc_rfburst_board_t rf_board = { .on = burst_on, .off = burst_off, 
 static void dmr_tx_end(void);
 
 // burst_off() puts the FD6818 back on the RX frequency: the slots between our bursts hear a repeater's outbound
-#if CONFIG_AIR
+#if CONFIG_DMR && CONFIG_AIR
 // The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
 static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -442 };
 const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
@@ -470,7 +470,7 @@ const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
 static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
 	.air_verified = true,
-#if CONFIG_AIR
+#if CONFIG_DMR && CONFIG_AIR
 	.copy = &dm32_copy,
 #endif
 };
