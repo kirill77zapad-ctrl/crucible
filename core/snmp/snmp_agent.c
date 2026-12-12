@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The SNMP agent's firmware glue (see snmp_agent.h)
 #include "config.h"
 #if CONFIG_SNMP	// the whole file
@@ -277,7 +278,7 @@ static void udp_in(bool from_air, uint32_t src, uint16_t src_port, uint32_t dst,
 	}
 	if (from_air) {
 		counts.rf_requests++;
-		if ((cfg.flags & SNMP_CFG_RF_OFF) || rf_req.full || (len <= 0) || (len > SNMP_RF_REQ_MAX)) {
+		if (!snmpRfAnswers(&cfg) || rf_req.full || (len <= 0) || (len > SNMP_RF_REQ_MAX)) {
 			counts.rf_dropped++;
 			return;
 		}
@@ -328,6 +329,11 @@ static void rf_poll(uint32_t now)
 	}
 	if (rf_req.full) {
 		__sync_synchronize();
+		if (!snmpRfAnswers(&cfg)) {	// turned off since it arrived: not answered
+			counts.rf_dropped++;
+			rf_req.full = 0;
+			return;
+		}
 		bool gap = (last_rf_answer != 0) && ((now - last_rf_answer) < SNMP_RF_ANSWER_GAP_MS);
 		int n = gap ? 0 : process(true, rf_req.data, rf_req.len, rf_out.data + 8, SNMP_RF_MAX);
 

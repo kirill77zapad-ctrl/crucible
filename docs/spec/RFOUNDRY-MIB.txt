@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 -- Copyright (c) 2026 The RadioFoundry Authors
+-- Copyright (c) 2026 David Behnke
 --
 -- The RadioFoundry enterprise MIB (docs/spec/snmp.md). The enterprise number 32473 is the one IANA reserves for
 -- documentation (RFC 5612): a placeholder until the project has its own Private Enterprise Number. When it is
@@ -381,7 +382,7 @@ rfoundryAgentRfAnswers OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-write
     STATUS      current
-    DESCRIPTION "The agent answers requests received over the air (default true)."
+    DESCRIPTION "The agent answers requests received over the air (default false in Crucible)."
     ::= { rfoundryAgent 3 }
 
 rfoundryAgentRfWrite OBJECT-TYPE

@@ -197,7 +197,7 @@ SNMP_OP_SET, SNMP_OP_COMMUNITY, SNMP_OP_TEST_TRAP = range(3)
 SNMP_FIELDS = {"flags": 0, "rf_manager": 1, "rf_gap_s": 2, "trap_port": 3}
 # SNMP_CFG_* bits (core/snmp/snmpMib.h)
 SNMP_FLAGS = {"off": 0x01, "rf_off": 0x02, "rf_write": 0x04, "usb_traps_off": 0x08, "auth_traps": 0x10,
-              "rf_call_traps": 0x20}
+              "rf_call_traps": 0x20, "rf_on": 0x40}
 # DL_APRS_OP_SET fields (core/debuglink/debuglink_proto.h)
 APRS_FIELDS = {name: i for i, name in enumerate(
     ["tx", "region", "freq_hz", "ssid", "lat", "lon", "pos_src", "interval_s", "smart", "via", "dmr_dst", "level",

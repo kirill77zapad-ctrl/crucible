@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # SNMP agent
 
@@ -34,6 +35,7 @@ Both use UDP port 161 at an address of the radio; the IP gateway's local port ta
 | Answered | at once, up to 548 bytes, waiting up to 50 ms for the USB IN endpoint | by `snmp_agent_poll`, up to 300 bytes, as an IPv4/UDP packet (SAP 4, rate 1/2, 2 preamble CSBKs) through the gateway's air side, which does the listen before talk; given up after 2 s |
 | Limits | GetBulk max-repetitions capped at 32 | capped at 8; at most one answer per second (requests in between are dropped and counted); a second request while one waits is dropped |
 | SET | with the write community | refused (noAccess) unless `rfoundryAgentRfWrite` is true |
+| Default | answered | dropped (counted in `snmp.rf_requests` and `snmp.rf_dropped`) until `rfoundryAgentRfAnswers` is set true (Crucible, section 6) |
 
 The RF path transmits only when the data service may (a DMR channel we may transmit on, not receive only, not a
 hotspot, the channel clear; [dmr-data.md](dmr-data.md) 8). Answers go to the requester's ID and source port.
@@ -123,7 +125,7 @@ link (section 7). There is no menu on the radio yet.
 | read community | "public" | none (write-only through the debug link) | `snmp read TEXT` |
 | write community | none: SET refused | none | `snmp write TEXT` |
 | agent off | no | none | flags bit 0x01 |
-| answers over RF | yes | rfoundryAgentRfAnswers | flags bit 0x02 (set = off) |
+| answers over RF | no (Crucible) | rfoundryAgentRfAnswers | flags bit 0x40 (set = on); bit 0x02 (set = off) wins over it |
 | SET over RF | no | rfoundryAgentRfWrite | flags bit 0x04 |
 | notifications to the host | yes | rfoundryAgentUsbTraps | flags bit 0x08 (set = off) |
 | authenticationFailure | disabled | snmpEnableAuthenTraps | flags bit 0x10 |
@@ -132,7 +134,16 @@ link (section 7). There is no menu on the radio yet.
 | RF notification interval | 60 s (10-3600) | rfoundryAgentRfTrapInterval | `snmp set rf_gap_s S` |
 
 Defaults follow the amateur rules and [principles](../ux/principles.md): nothing transmits unless asked (no RF
-manager), management over the air is read-only, no encryption anywhere.
+manager, no answers over RF), management over the air is read-only, no encryption anywhere.
+
+Answers over RF are Crucible's opt-in: RadioFoundry answers the air by default, with the read community "public",
+so any station could read the radio and make it transmit an answer. Crucible answers the air only while bit 0x40
+(`SNMP_CFG_RF_ON`) is set and bit 0x02 is clear (`snmpRfAnswers`). The zeroed default and settings stored before the
+bit existed have it clear, so no settings migration or version change is needed: after the update the radio stops
+answering the air until the user sets `rfoundryAgentRfAnswers` true (SNMP SET over USB with the write community) or
+`rfoundry_debug.py snmp set flags rf_on`. Setting it true sets 0x40 and clears 0x02; false clears 0x40 and sets
+0x02. SET over RF still needs `rfoundryAgentRfWrite` as well. Notifications to an RF manager are not affected: they
+go only to the manager the user names, and are outbound.
 
 ## 7. Debug link
 
@@ -173,6 +184,8 @@ Needs a second station that can send IP over DMR to the radio: another RadioFoun
 "manager radio"), or the SDR bench as a DMR data source. All steps transmit: `--allow-rf`, a dummy load or the
 bench's attenuated path, an amateur DMR simplex channel, both radios on the same color code and slot.
 
+0. Allow answers over the air on the target: `rfoundry_debug.py snmp set flags rf_on` (off by default). Before it, a
+   request is counted in `snmp.rf_requests` and `snmp.rf_dropped`, and nothing is transmitted.
 1. Read over the air: from the manager radio's host, `rfoundry_snmp.py -t 10 get 12.<target ID> sysName.0 rfoundryRssi.0`.
    Expect an answer within a few seconds; on the target `snmp.rf_requests` and `snmp.rf_answers` go up by one,
    `net.air_sent` by one. The SDR bench's capture shows one data header with SAP 4 and its rate 1/2 blocks.
@@ -180,8 +193,9 @@ bench's attenuated path, an amateur DMR simplex channel, both radios on the same
    bytes). Every enterprise instance arrives; no answer comes sooner than 1 s after the last.
 3. Rate limit: two requests 0.3 s apart: the second is dropped (`snmp.rf_dropped`), the manager's retry gets it.
 4. SET refused: `rfoundry_snmp.py -c <write community> set ... rfoundryAgentRfTrapInterval.0 u:30` over the air answers
-   noAccess; after `rfoundry_debug.py snmp set flags rf_write` on the target it works; clear the flag again.
-5. Answers off: `rfoundry_debug.py snmp set flags rf_off`: requests are counted, nothing is transmitted.
+   noAccess; after `rfoundry_debug.py snmp set flags rf_on,rf_write` on the target it works; set `rf_on` alone again.
+5. Answers off: `rfoundry_debug.py snmp set flags 0` (the default) or `rf_on,rf_off`: requests are counted, nothing
+   is transmitted.
 6. RF notifications: `rfoundry_debug.py snmp set rf_manager <manager ID>`; on the manager's host `rfoundry_snmp.py traps`.
    Send the target an SMS: one rfoundrySmsReceivedNotification arrives; a second event within 60 s is dropped
    (`snmp.traps_dropped`); an emergency alarm is not.

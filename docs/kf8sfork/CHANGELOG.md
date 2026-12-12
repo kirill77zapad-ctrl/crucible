@@ -11,6 +11,13 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **SNMP does not answer over the air unless you turn it on.** On radios with the SNMP agent (the DM-32UV, DB25-D PRO
+  and DM-36 images), any station could send a DMR IP packet to the radio's ID, read its status with the community
+  `public` and make it transmit the answer. The agent now drops requests that arrive over the air until you allow them:
+  `tools/rfoundry_debug.py snmp set flags rf_on`, or set `rfoundryAgentRfAnswers.0` true over SNMP on the USB link with
+  the write community. This applies after the update to every radio, also one that answered the air before. SNMP over
+  USB works as before. Writes over the air still also need `rf_write` and a write community. Events you send to an RF
+  manager radio (`snmp set rf_manager`) are not affected. Not yet checked on a radio.
 - **Scan stops on a CTCSS repeater on every radio.** While an FM carrier is present, scan now waits up to 700 ms from
   tuning the channel for its CTCSS tone, as the MD-9600 has since v0.9.2. Before, the other radios gave the tone 425 to
   500 ms, and a slow match (a weak repeater) let the scan pass the channel. Empty channels are scanned
