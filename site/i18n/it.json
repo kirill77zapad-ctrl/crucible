@@ -3162,6 +3162,8 @@
  "editor.keys.fn.monitor_hold": "Monitor (tenuto)",
  "editor.keys.fn.say_again": "Ripeti voce",
  "editor.keys.fn.say_status": "Dici stato",
+ "editor.keys.fn.ysf_dgid_up": "DG-ID succ.",
+ "editor.keys.fn.ysf_dgid_down": "DG-ID prec.",
  "screen.aes_recovery": "Opzioni di ripristino AES",
  "screen.aes_recovery_keep": "Conferma di un contatore AES verificato",
  "screen.aes_recovery_rekey": "Conferma del ritiro delle chiavi AES già usate",

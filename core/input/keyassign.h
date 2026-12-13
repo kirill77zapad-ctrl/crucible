@@ -59,6 +59,8 @@ typedef enum {
 	KEYFN_SAY_STATUS,	// voice prompts: the channel, the mode and the battery
 	KEYFN_MONITOR_HOLD,	// the squelch (FM) or digital monitor on while held, raw edges (press only)
 	KEYFN_SPLIT,		// a duplex channel's repeat, talkaround, reverse in turn, for now (radio-features.md 6.3)
+	KEYFN_YSF_DGID_UP,	// YSF: the next DG-ID, 99 wraps to 0 (CONFIG_YSF; on a YSF channel)
+	KEYFN_YSF_DGID_DOWN,	// YSF: the previous DG-ID, 0 wraps to 99
 	KEYFN_COUNT
 } keyfn_t;
 

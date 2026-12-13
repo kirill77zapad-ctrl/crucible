@@ -3162,6 +3162,8 @@
  "editor.keys.fn.monitor_hold": "Monitor (hold)",
  "editor.keys.fn.say_again": "Say again",
  "editor.keys.fn.say_status": "Say status",
+ "editor.keys.fn.ysf_dgid_up": "DG-ID up",
+ "editor.keys.fn.ysf_dgid_down": "DG-ID down",
  "screen.aes_recovery": "AES recovery options",
  "screen.aes_recovery_keep": "Confirm a verified AES counter",
  "screen.aes_recovery_rekey": "Confirm retirement of used AES keys",
