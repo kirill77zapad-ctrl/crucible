@@ -34,11 +34,15 @@ export function validBytes(bytes, count) {
 }
 
 // Match hal/board.h board_power_byte / board_power_level: the stored byte is a portable ten-step scale, spread over
-// boards with fewer than nine levels. bytes (a board's power_bytes): each level's byte, and a byte reads as the highest
+// boards with fewer than POWER_DIRECT_MIN levels; from it, one byte per level with the top level at 9 (byte n is level
+// n - 1 - (9 - count), clamped). bytes (a board's power_bytes): each level's byte, and a byte reads as the highest
 // level whose byte is not above it, so a board whose levels changed keeps stored channels at their power or lower.
+export const POWER_DIRECT_MIN = 7;
 export function powerByte(level, count, bytes = null) {
 	if (bytes && level < bytes.length) return bytes[level];
-	return count < 2 || count >= 9 ? level + 1 : Math.floor((level * 9 + Math.floor((count - 1) / 2)) / (count - 1)) + 1;
+	if (count < 2) return level + 1;
+	if (count >= POWER_DIRECT_MIN) return level + 1 + (count < 9 ? 9 - count : 0);
+	return Math.floor((level * 9 + Math.floor((count - 1) / 2)) / (count - 1)) + 1;
 }
 export function powerLevel(byte, count, bytes = null) {
 	if (bytes && bytes.length) {
@@ -46,7 +50,12 @@ export function powerLevel(byte, count, bytes = null) {
 		while (level + 1 < bytes.length && bytes[level + 1] <= byte) level++;
 		return level;
 	}
-	return count >= 9 ? Math.min(byte - 1, count - 1) : Math.floor(((Math.min(byte, 10) - 1) * (count - 1) + 4) / 9);
+	if (count >= POWER_DIRECT_MIN) {
+		const skip = count < 9 ? 9 - count : 0;
+		const step = Math.max(byte - 1 - skip, 0);
+		return Math.min(step, count - 1);
+	}
+	return Math.floor(((Math.min(byte, 10) - 1) * (count - 1) + 4) / 9);
 }
 
 export function powerNames(profile, hz) {

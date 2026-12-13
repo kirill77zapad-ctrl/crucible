@@ -84,9 +84,13 @@ int main(void)
 		CHECK(board_power_byte(l) == power_bytes[l]);
 	}
 #else
-	// Without a table the scale spreads over the levels, as before power_bytes
+	// Without a table the scale spreads over the levels, as before power_bytes; from BOARD_POWER_DIRECT_MIN to 8
+	// levels one byte per level with the top at 9 instead
 	for (uint8_t l = 0; l < POWER_COUNT; l++) {
-		CHECK(board_power_byte(l) == board_power_spread_byte(l, POWER_COUNT));
+		if (POWER_COUNT < BOARD_POWER_DIRECT_MIN || POWER_COUNT >= 9)
+			CHECK(board_power_byte(l) == board_power_spread_byte(l, POWER_COUNT));
+		else
+			CHECK(board_power_byte(l) == l + 1u + (9u - POWER_COUNT));
 	}
 #endif
 #if defined(POWER_BYTES)
@@ -100,6 +104,11 @@ int main(void)
 	for (uint8_t l = 0; l < 6; l++) {
 		CHECK(board_power_byte(l) == six[l] && decode(six[l]) == l);
 	}
+#elif POWER_COUNT == 7 || POWER_COUNT == 8
+	// The top level at 9 and one byte per level down from there, the bytes under the lowest level at it
+	CHECK(decode(9) == POWER_COUNT - 1u && decode(10) == POWER_COUNT - 1u && decode(200) == POWER_COUNT - 1u);
+	CHECK(decode(9u - POWER_COUNT) == 0 && decode(1) == 0 && decode(10u - POWER_COUNT) == 0);
+	CHECK(decode(11u - POWER_COUNT) == 1);
 #elif POWER_COUNT >= 9
 	CHECK(decode(1) == 0 && decode(3) == 2 && decode(9) == 8);
 	CHECK(decode(10) == POWER_COUNT - 1u && decode(200) == POWER_COUNT - 1u);

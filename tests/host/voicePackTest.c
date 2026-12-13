@@ -373,7 +373,7 @@ static void test_player(void)
 	voice_stats_t st;
 
 	beep_init(&fake_audio);
-	CHECK(voice_play_open(mem_read, &m, 4096, true) == VOICE_PACK_OK && voice_play_pack() != NULL);
+	CHECK(voice_play_load_from(mem_read, &m, 4096, true) == VOICE_PACK_OK && voice_play_pack() != NULL);
 	const voice_pack_t *p = voice_play_pack();
 
 	// K3, a key the pack lacks (skipped), K1: K3's 8 samples, the pack's 70 ms gap, K1's 4
@@ -481,7 +481,7 @@ static bool say_open(const char *dir)
 		return false;
 	}
 	say_mem = (mem_t){ say_pack, say_size, 0, UINT32_MAX };
-	return voice_play_open(mem_read, &say_mem, say_size, true) == VOICE_PACK_OK;
+	return voice_play_load_from(mem_read, &say_mem, say_size, true) == VOICE_PACK_OK;
 }
 
 // The queue holds exactly these keys' clips, in order
@@ -597,7 +597,7 @@ static void test_say(const char *dir)
 	CHECK(voice_say_queue(&q) == 0u && voice_say_missed() == 0u);
 	free(say_pack);
 	say_pack = NULL;
-	voice_play_open(mem_read, &say_mem, 0, false);	// leave no pack open on freed memory
+	voice_play_load_from(mem_read, &say_mem, 0, false);	// leave no pack open on freed memory
 }
 
 int main(int argc, char **argv)

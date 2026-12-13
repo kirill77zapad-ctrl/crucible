@@ -20,7 +20,7 @@ upstream = "https://github.com/radiofoundry/radiofoundry"
 # for new features, the major (from 1.0.0) for a change that breaks settings or codeplugs. prerelease true marks every
 # release a GitHub pre-release (a test release); false, from 0.3.0, makes it a full release, the flasher's default.
 [release]
-version = "0.13.1"
+version = "0.13.3"
 prerelease = false
 
 # The radios Crucible builds, releases, tests and documents: board ids (boards/<id>/). The other boards stay in the tree

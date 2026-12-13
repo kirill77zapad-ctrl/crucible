@@ -312,8 +312,16 @@ void radio_settings_default(radio_settings_t *s)
 	s->rx_save = 0;		// off until the board's receiver sleep is verified on the bench
 	s->rx_save_idle_s = 10;
 	s->battery_off_s = 0;
-	s->backlight_dim_s = 30;
-	s->backlight_off_s = board.backlight_dims_only ? 0 : 120;
+	// A radio on vehicle power leaves its screen on (the menu's "Never"): it is read at a glance while driving, and
+	// there is no battery to save. A handheld dims after 30 s and goes dark after 2 minutes.
+	// This is keyed on the radio having no battery, so it holds for every mobile, the ones added later included:
+	// don't make it a per-board opt-in (`CAP_NO_BATTERY` already says which radios these are). It is only the
+	// default, and it is overridden two ways: the user picks any dim and off pair in Settings > Display > Backlight
+	// Dim/Off, and once a value is stored (settings_t.rs_stored) that is what the radio starts with instead. A board
+	// that needs to differ should say why here rather than add a flag of its own
+	bool fixed_supply = !board_has_battery();
+	s->backlight_dim_s = fixed_supply ? 0 : 30;
+	s->backlight_off_s = fixed_supply ? 0 : 120;
 	s->reply_s = RADIO_REPLY_CODEPLUG;
 	s->roam_rssi_dbm = -105;	// ROAM_RSSI_DEFAULT
 	s->roam_hyst_db = 6;		// ROAM_HYST_DEFAULT
@@ -1099,7 +1107,8 @@ static void outputs(radio_sm_t *sm)
 	    (sm->view.p25.flags & RADIO_P25_PLAYED) != 0) {
 		green = true;
 		digital_rx = true;
-		open = radio_p25_modem_pcm();	// the modem's stream reaches the speaker through the board's path
+		// The modem's stream (or, on a Phase 2 voice channel, its voice) reaches the speaker through the board's path
+		open = radio_p25_speaker_path(sm->view.p25.p2);
 	}
 #endif
 #if CONFIG_NXDN
@@ -1306,6 +1315,7 @@ static void bcast_status(radio_sm_t *sm, radio_status_t *st)
 	st->rssi_dbm = (int16_t)(rssi + RADIO_BCAST_DBUV_DBM);
 	st->noise = radio_bcast_noise(rssi);
 	st->carrier = false;
+	st->pending = false;
 	st->tone_ok = true;
 	uint8_t vol = radio_bcast_volume(board.radio->volume != NULL ? sm->volume_sent : -1);
 	if (sm->bcast_on && sm->bcast_volume_out != (int8_t)vol) {
@@ -6677,7 +6687,8 @@ static void scan_quiet_service(radio_sm_t *sm, const radio_status_t *st, uint32_
 			st->rssi_dbm <= floor_dbm + RADIO_SCAN_QUIET_FLOOR_DB;
 	} else if (quiet) {
 		uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
-		quiet = (int)st->noise >= (int)radio_squelch_open_below(sq) + RADIO_SCAN_QUIET_NOISE_DB;
+		// pending: a strong stop whose chip has not given its carrier verdict yet keeps the full dwell
+		quiet = !st->pending && (int)st->noise >= (int)radio_squelch_open_below(sq) + RADIO_SCAN_QUIET_NOISE_DB;
 	}
 	scan_quiet(sc, now_ms, quiet);
 }
@@ -6696,7 +6707,7 @@ static void scan_early_service(radio_sm_t *sm, uint32_t now_ms)
 	    age < RADIO_SCAN_ZONE_EARLY_MIN_MS || age > RADIO_SCAN_ZONE_EARLY_MAX_MS) {
 		return;
 	}
-	radio_status_t st;
+	radio_status_t st = { 0 };	// pending and carrier stay false unless the board sets them
 	board.radio->status(&st);
 	int16_t floor_dbm;
 	bool quiet = !carrier_heard(sm->view.squelch, st.noise) && !dmr_strength_heard(sm, st.rssi_dbm) &&
@@ -13843,7 +13854,7 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
-	radio_status_t st;
+	radio_status_t st = { 0 };	// pending and carrier stay false unless the board sets them
 	sm->led_now = now_ms;
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {

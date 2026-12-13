@@ -15,6 +15,7 @@
 #include "storage/storage.h"
 #include "codeplug/codeplug_tag.h"
 #include "dmr/ambe/ambeVoice.h"
+#include "radio/voice_play.h"
 #include "dmr/call/dmr_call.h"
 
 // The 72-bit voice frame NXDN carries is the one the DMR side's voice path takes and gives (nxdn.md 5): the
@@ -240,19 +241,16 @@ void radio_nxdn_monitor(bool on)
 	monitor = on;
 }
 
-// ── Voice: the DMR side's voice path (ambeVoice.h), its sink on receive and its source on transmit. The hooks run in
+// ── Voice: the DMR side's voice path, played on receive by voice_play.h and its source on transmit. The hooks run in
 // the provider's task, which is the only one feeding that path while NXDN runs (the DMR stack is stopped); the
 // audio stream is started and stopped by the radio task (begin, end) ──
-// A modem that plays the voice itself (CAP_MODEM_VOICE) takes the frames as they are, when its DMR side can give its
-// vocoder to the MCU (play_begin); the radio core opens the speaker path for the call (radio_nxdn_modem_voice)
 // On transmit the modem's encoder gives the frames (rec_begin), started with the transmission and ended once it is off
 // the air (voice_tx)
-static bool modem_playing;	// the provider's task only
 static volatile bool modem_recording;	// set by the radio task, read by the provider's
 
 bool radio_nxdn_modem_voice(void)
 {
-	return board_modem_voice() && board.dmr != NULL && board.dmr->play_begin != NULL;
+	return voice_play_modem();
 }
 
 static void v_start(const nxdn_call_t *c, void *ctx)
@@ -263,13 +261,8 @@ static void v_start(const nxdn_call_t *c, void *ctx)
 	(void)c;
 #endif
 	(void)ctx;
-	if (radio_nxdn_modem_voice()) {
-		modem_playing = board.dmr->play_begin();
-		if (!modem_playing)
-			stats.modem_refused++;
-		return;
-	}
-	radio_air_voice_rx_start();
+	if (!voice_play_begin())
+		stats.modem_refused++;
 }
 
 #if CONFIG_RX_AGC
@@ -283,26 +276,14 @@ static void v_update(const nxdn_call_t *c, void *ctx)
 static void v_voice(const uint8_t v[NXDN_EHR_BYTES], void *ctx)
 {
 	(void)ctx;
-	if (radio_nxdn_modem_voice()) {
-		if (modem_playing) {
-			board.dmr->play_frame(v);
-			stats.modem_frames++;
-		}
-		return;
-	}
-	radio_air_voice_rx_frame(v);
+	if (voice_play_frame(v))
+		stats.modem_frames++;
 }
 
 static void v_end(void *ctx)
 {
 	(void)ctx;
-	if (radio_nxdn_modem_voice()) {
-		if (modem_playing)
-			board.dmr->play_end();
-		modem_playing = false;
-		return;
-	}
-	radio_air_voice_rx_end();
+	voice_play_end();
 }
 
 static bool v_tx(uint8_t v[NXDN_EHR_BYTES], void *ctx)
@@ -370,9 +351,9 @@ bool radio_nxdn_begin(const channel_t *ch, uint16_t number)
 		stats.begin_fails++;
 		return false;
 	}
-	ambeVoiceStart();	// before the engine: its first call may come at once
+	voice_play_open();	// before the engine: its first call may come at once
 	if (!nxdn_engine_begin(eng, board.air, &cfg, &voice_hooks, NULL)) {
-		ambeVoiceStop();
+		voice_play_close();
 		eng = NULL;
 		stats.begin_fails++;
 		return false;
@@ -389,11 +370,7 @@ void radio_nxdn_end(void)
 	if (eng == NULL)
 		return;
 	nxdn_engine_end(eng);	// the provider closed: no hook runs after this
-	// A call cut by the end never reached v_end: the modem's play stops here, or it holds the chip's receiver
-	if (modem_playing)
-		board.dmr->play_end();
-	modem_playing = false;
-	ambeVoiceStop();
+	voice_play_close();
 	eng = NULL;
 }
 

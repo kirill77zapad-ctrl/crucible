@@ -263,6 +263,9 @@ CONFIG_VOX ?= $(CONFIG_FM)
 # reference oscillator trim: Settings > Advanced > Freq trim moves receive and transmit together (needs the board's
 # hal_radio_t.ref_trim; docs/spec/radio-features.md 6.1)
 CONFIG_REF_TRIM ?= y
+# a speaker the radio has besides the one in its body: Settings > Sound > Hand mic speaker turns it on beside it
+# (needs the board's hal_radio_t.speaker_select; docs/spec/radio-features.md 4.2a)
+CONFIG_SPEAKER_SELECT ?= y
 # receiver battery saving: FM receiver duty cycling while idle (needs FM)
 CONFIG_BATTERY_SAVE ?= $(CONFIG_FM)
 # vibration alerts on the board's motor (hal_power_t.vibrate) for messages, call alerts, private calls and emergencies,
@@ -332,9 +335,13 @@ CONFIG_FAULT_TRACE ?= y
 # (docs/feature-matrix.md); off, such a radio runs on the default settings and stores nothing. Radios with SPI NOR don't use it
 CONFIG_NAND_STORAGE ?= n
 
+## CONFIG_APRS's default: FM, where one of its backends can be on. A CONFIG_DMR=n build of a radio whose AFSK is off
+## (APRS_AFSK in BOARD_NOT_WRITTEN or BOARD_UNSUPPORTED, or CONFIG_APRS_AFSK=n) has none, so APRS is off there instead
+## of stopping the build. $(value) reads APRS_AFSK's setting as written, without expanding its default (which depends on
+## APRS); that setting must be a plain y or n. ci.sh's registry step resolves every board with DMR or FM off
 # APRS (core/aprs, docs/spec/aprs.md): our position sent by the beacon triggers, its settings and its page. The engine
 # only: it sends through the two backends below, and needs at least one. Transmit stays off until the user turns it on
-CONFIG_APRS ?= $(CONFIG_FM)
+CONFIG_APRS ?= $(if $(and $(filter y,$(CONFIG_FM)),$(or $(filter-out n,$(value CONFIG_APRS_AFSK)),$(filter y,$(CONFIG_DMR)))),y,n)
 # APRS on FM: position, status and message packets as AX.25 / 1200 baud AFSK through board.afsk, a KISS TNC on the host
 # port (needs APRS and FM). Off, APRS goes over DMR only and nothing of AX.25 is built
 CONFIG_APRS_AFSK ?= $(if $(and $(filter y,$(CONFIG_APRS)),$(filter y,$(CONFIG_FM))),y,n)
@@ -476,6 +483,10 @@ CONFIG_AIR_RX_ADAPT ?= $(if $(filter y,$(CONFIG_SUBTONE)),$(CONFIG_YSF),n)
 # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
 # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
 CONFIG_P25_TRUNK ?= $(CONFIG_P25)
+# P25 Phase 2 (TDMA) receive: the outbound voice channel's bursts, its MAC signaling and voice decoded for one of its
+# two slots (core/p25/p25p2*.c, docs/spec/p25-phase2.md), where the follower takes a grant on such a carrier. Needs
+# P25_TRUNK and DMR (the voice is the DMR vocoder's)
+CONFIG_P25_PHASE2 ?= $(CONFIG_P25_TRUNK)
 # the GPS status screen: satellites on a sky plot and signal bars, fix quality, grid locator (core/position/nmea_sky.c,
 # core/ui/ui_gps.c, docs/spec/position.md 3). Needs GPS; off, Tools > Position is a page of text
 CONFIG_GPS_SKY ?= $(CONFIG_GPS)
@@ -502,7 +513,7 @@ CONFIG_CLOCK ?= $(if $(and $(filter y,$(CONFIG_SATELLITE_TLE)),$(filter y,$(CONF
 
 FEATURES := RX_AGC USB_SERIAL_REQUEST FM SUBTONE TONE_SEARCH MODE_SEARCH REPEATER_OPERATION DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSPOT_DSTAR DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG FONT_LATIN1 LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH ZONE_PRIORITY BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE BT_PTT GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_SENT GPS_SKY GPS_UTM SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER RSSI_GRAPH MENU_GRID CALLER_BIG SIGNAL_SLOPE HOME_COLORS HEARD_LIST HOME_KEYS TX_DC_BLOCK TX_RUMBLE_FILTER MIC_TEST MIC_AUTO AUDIO_AGC_ON_UPDATE SQL_TONE_HOLD P25_TX_AGC P25_RX_SMOOTHING P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW YSF_POSITION DSTAR MBE2400 DSTAR_TX M17 M17_TX_CAPTURE MDC1200 MDC1200_RX VOICE_PROMPTS
+	RX_EXT VOX REF_TRIM SPEAKER_SELECT BATTERY_SAVE VIBRATE BT_PTT GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_SENT GPS_SKY GPS_UTM SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER RSSI_GRAPH MENU_GRID CALLER_BIG SIGNAL_SLOPE HOME_COLORS HEARD_LIST HOME_KEYS TX_DC_BLOCK TX_RUMBLE_FILTER MIC_TEST MIC_AUTO AUDIO_AGC_ON_UPDATE SQL_TONE_HOLD P25_TX_AGC P25_RX_SMOOTHING P25_PARROT P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW YSF_POSITION DSTAR MBE2400 DSTAR_TX M17 M17_TX_CAPTURE MDC1200 MDC1200_RX VOICE_PROMPTS
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -611,6 +622,7 @@ $(foreach f,P25_TX_AGC P25_RX_SMOOTHING P25_PARROT,$(if $(and $(call feature_on,
 $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_TRUNK=y needs CONFIG_P25=y))
 $(if $(and $(call feature_on,DSTAR),$(if $(and $(call feature_on,P25),$(call feature_on,MBE2400)),,x)),$(error CONFIG_DSTAR=y needs CONFIG_P25=y and CONFIG_MBE2400=y))
 $(if $(and $(call feature_on,DSTAR_TX),$(if $(call feature_on,DSTAR),,x)),$(error CONFIG_DSTAR_TX=y needs CONFIG_DSTAR=y))
+$(if $(and $(call feature_on,P25_PHASE2),$(if $(and $(call feature_on,P25_TRUNK),$(call feature_on,DMR)),,x)),$(error CONFIG_P25_PHASE2=y needs CONFIG_P25_TRUNK=y and CONFIG_DMR=y))
 $(if $(and $(call feature_on,P25),$(if $(call feature_on,DMR),,x)),$(error CONFIG_P25=y needs CONFIG_DMR=y (its talk groups are the codeplug's contacts)))
 $(if $(and $(call feature_on,CALLER_DETAILS),$(if $(call feature_on,DMR),,x)),$(error CONFIG_CALLER_DETAILS=y needs CONFIG_DMR=y))
 $(if $(and $(call feature_on,P25_ID_LOOKUP),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_ID_LOOKUP=y needs CONFIG_P25=y))

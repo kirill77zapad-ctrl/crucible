@@ -4856,6 +4856,11 @@ msgid "Vibrate"
 msgstr "振动"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "麦克风扬声器"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DIGITAL_START_TONE"
 msgid "{Digital start tone|Digital start}"
 msgstr "{数字起始音|数字起始}"
@@ -5516,6 +5521,11 @@ msgid "Advanced"
 msgstr "高级"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "本机不支持"
+
+#: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 打开  返回"
@@ -5694,11 +5704,6 @@ msgstr "上下：增益  返回：退出"
 msgctxt "SET_WHY_MIC_AGC_SETS_LEVEL"
 msgid "Mic AGC sets the level"
 msgstr "麦克风 AGC 设定电平"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "本机不支持"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
@@ -6516,6 +6521,16 @@ msgid "Registering"
 msgstr "正在注册"
 
 #: core/ui/ui_screens.c
+msgctxt "WHY_NO_CODEC"
+msgid "No codec: voice off"
+msgstr "无编解码器：语音关闭"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr "{跳过 Phase 2 呼叫|跳过 Phase 2}"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
 msgid "Control channel"
 msgstr "等待呼叫"
@@ -6614,11 +6629,6 @@ msgstr "加密：仅接收"
 msgctxt "WHY_MODE_NOT_IN_BUILD"
 msgid "Mode: not in this build"
 msgstr "模式：本版本无"
-
-#: core/ui/ui_screens.c
-msgctxt "WHY_NO_CODEC"
-msgid "No codec: voice off"
-msgstr "无编解码器：语音关闭"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_NOT_RUNNING"

@@ -7,8 +7,10 @@
 # Trunking (DMR Tier III, P25 trunked): not shipped. Off leaves the flash and RAM YSF needs on the smaller radios
 CONFIG_DMR_TRUNK ?= n
 CONFIG_P25_TRUNK ?= n
+# P25 Phase 2 receive is part of P25 trunking (it needs CONFIG_P25_TRUNK): off with it
+CONFIG_P25_PHASE2 ?= n
 # ... and out of the maximal configuration, which CI builds with every switch on that the board supports
-MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
+MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK P25_PHASE2
 
 # English only (Dave, 2026-12-11): Spanish is off on every radio, for about 25 KB of flash. The catalogs and their checks
 # stay, and the maximal build still builds Spanish where it fits. Without a language the fonts lose their accented
@@ -83,6 +85,12 @@ MAXIMAL_SKIP += DSTAR DSTAR_TX HOTSPOT_DSTAR MBE2400
 ifeq ($(filter VOICE_PROMPTS,$(BOARD_NOT_WRITTEN) $(BOARD_UNSUPPORTED)),)
 CONFIG_VOICE_PROMPTS ?= $(CONFIG_BEEP)
 endif
+# Hand mic speaker (RadioFoundry #1716, hal_radio_t.speaker_select): off. Settings > Sound > Speaker (hal_audio_t.speaker_route,
+# radio-features.md 4.6) already picks the hand mic speaker on the radio that has one, and two settings on the same
+# enables would disagree. One way to do a thing (AGENTS.md rule 4)
+CONFIG_SPEAKER_SELECT ?= n
+# ... and out of the maximal build: on, its Off default would override a stored Speaker choice at every start-up
+MAXIMAL_SKIP += SPEAKER_SELECT
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends
 CONFIG_MDC1200 ?= $(CONFIG_APRS_AFSK)

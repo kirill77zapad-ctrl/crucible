@@ -16,8 +16,8 @@ and what has been checked on it.
 | [Radioddity DB25-D PRO](#radioddity-db25-d-pro) | Kydera CDR-300UV | FM and DMR voice both ways, the hotspot, the DMR VFO, the PPP network services, cable programming and settings storage work on the radio. The older FD6818 batches run the same image, untested on a radio. Open: the Retevis RT73. |
 | [TYT MD-380](#tyt-md-380) | TYT MD-390, Retevis RT3 | FM with CTCSS both ways, DMR voice and SMS in simplex and through a repeater or hotspot on either slot, and codeplug and ID database programming work on a UHF radio. Open: DCS, the tone deviation and the untested VHF image. |
 | [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390, TYT MD-UV380 Plus, TYT MD-UV390 Plus, Retevis RT3S | Built on the UV380 family code, with the MD-UV380's keys, display, power tables and GPS. Run on radios by community testers. |
-| [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level checked on a wattmeter on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
-| [Radioddity GD-88](#radioddity-gd-88) | Kydera DR-880UV | Analog FM, DMR voice and data, P25 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the host link work on the radio. Open: a wattmeter check of the power levels. |
+| [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level measured on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
+| [Radioddity GD-88](#radioddity-gd-88) | Kydera DR-880UV | Analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the host link work on the radio. Open: a wattmeter check of the power levels. |
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
 | [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
@@ -61,8 +61,8 @@ These are the defaults. **Settings > Keys** can give other jobs to every key the
 | DM-1801 Pro | SK1, SK2, SOS, A/B, VFO/MR |
 
 OK, Back, the arrows, the number keys, **\***, **#**, PTT and the volume stay as they are. Where the arrows are
-printed P1 and P2 (DM-32UV), what you set for them works on Home only: in the menus they stay left and right. On the DB25-D PRO that
-includes P1, P2 and the microphone's P6 and P7, which are **\*** and **#** there.
+printed P1 and P2 (DM-32UV), what you set for them works on Home only: in the menus they stay left and right. The
+DB25-D PRO's P1 and P2 are its **\*** and **#**, so they stay as they are too.
 
 The hints at the bottom of the screen use these names. A radio that knows its own name for a key shows that instead
 (the MD-9600 shows "P1 Quick", not "\* Quick"), and a radio without number keys leaves out hints that need them.
@@ -213,8 +213,9 @@ The side keys are, top to bottom, SK1, **PTT**, SK2 and SK3.
 
 ### DM-1701 power levels
 
-Five levels: 100 mW, 500 mW, 1 W, 2.5 W, 5 W. The values are nominal and use the radio's factory calibration. They
-haven't been measured with a wattmeter.
+Five levels: 250 mW, 500 mW, 1 W, 2.5 W, 5 W, all set from the radio's factory calibration. The two levels under 1 W
+vary most over the band: 250 mW reads 0.1-0.6 W and 500 mW 0.3-0.8 W. A radio without a factory calibration for the
+TX frequency doesn't transmit there.
 
 | Way to change it | Levels |
 |---|---|
@@ -427,8 +428,9 @@ after the update.
 
 ### MD-UV380 power levels
 
-Nine levels: 50 mW, 250 mW, 500 mW, 750 mW, 1 W, 2 W, 3 W, 4 W, 5 W. On the MD-UV390 Plus 10 W image the top four are
-2, 3, 5 and 10 W. A channel without a power in the codeplug uses 1 W unless Default TX power is changed. The radio refuses to transmit without a valid factory calibration.
+Eight levels: 250 mW, 500 mW, 750 mW, 1 W, 2 W, 3 W, 4 W, 5 W. On the MD-UV390 Plus 10 W image the top four are 2, 3,
+5 and 10 W. All are set from the radio's factory calibration; the three under 1 W vary most over the band. A channel
+without a power in the codeplug uses 1 W unless Default TX power is changed. The radio refuses to transmit without a valid factory calibration.
 
 ### MD-UV380 battery
 
@@ -606,8 +608,8 @@ backup; back them up with the manufacturer's programming software or `tools/cps_
 
 ### DB25-D PRO keys
 
-The front keys' positions in the key matrix are provisional until checked on a radio. The hand microphone's keys
-aren't decoded yet, so there are no number keys.
+The front keys' positions in the key matrix are provisional until checked on a radio. The radio has no number keys
+and no arrow keys of its own: the hand microphone supplies them.
 
 | Key | Role |
 |---|---|
@@ -622,6 +624,25 @@ aren't decoded yet, so there are no number keys.
 | Front knob | Channel knob, and **Up** / **Down** in lists |
 | Power key | Press to switch on. Hold 2 s to switch off. Hold P1 while you press it to start the bootloader (the red LED lights and the screen stays blank) |
 
+#### The microphone's keys
+
+| Key | Press | Hold |
+|---|---|---|
+| **0**-**9** | the digit, and DTMF while PTT is held on an FM channel | the same |
+| **\*** | **Down** in lists | **Quick** |
+| **#** | **Up** in lists | the talk target picker on a DMR channel, **Context** on any other |
+| **P4**, **P5** | **OK**, **Back** | the same |
+| **P6**, **P7** | **Quick**, **Context**; on Home, what you set in Settings > Keys | the same |
+
+The radio has no arrow keys, so **\*** and **#** move through lists on a press. Held, they are **Quick** and
+**Context**, as **\*** and **#** are on every RadioFoundry keypad: holding **\*** opens quick settings and holding
+**#** opens the talk target picker on a DMR channel or the caller's actions on any other. With **P4** as **OK**, **P5**
+as **Back** and **P6** and **P7** as **Quick** and **Context** on a press, every key the menus need is on the
+microphone, so you can work the radio one-handed without reaching for the front panel. The two keys don't repeat while
+held, so step through a long list with presses or the front knob. Settings > Keys changes **P4** and **P5**, and
+**P6** and **P7** on Home only (below).
+This radio has no key lock: nothing presses its keys in a pocket, so **Settings > Key lock** is dimmed.
+
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or
 unplugging the microphone, since the plug's contacts can key the radio as they slide in or out. On microphones whose
@@ -634,8 +655,8 @@ holding **VOL/SQL** gives the knob back to the channels for 3 seconds instead. S
 and **VOL hold**, so the key can do another job. A radio that never changed the key gets this default after the
 update; one that did keeps its setting.
 
-Settings > Keys also has rows for **P2** and **P1**. What you set there works on Home only: in the menus, P1 stays
-**\*** and P2 stays **#**. When P1's press does something else, hold OK on Home for quick settings. When P2's press does
+Settings > Keys also has rows for **P2** and **P1**, and the microphone's **P7** and **P6**. What you set there works
+on Home only: in the menus, P1 and P6 stay **Quick** and P2 and P7 stay **Context**. When P1's press does something else, hold OK on Home for quick settings. When P2's press does
 something else and its hold is left at Default, hold P2 on Home for the actions **#** opens there
 ([Settings](17-settings.md#keys-key-4)).
 
@@ -711,8 +732,8 @@ storage holds another firmware's data (`nst foreign` on the diagnostics page, be
 
 The GPS module is checked at start-up: if it answers within 5 s the radio has GPS (the APRS position source and the Location settings), if not the GPS features are hidden. It stays powered only while **Settings > Location > GPS** is on. The module is heard on the radio (valid NMEA sentences); a fix outdoors hasn't been checked yet.
 
-The build has the MMDVM hotspot (simplex, over the programming cable) and the IP network over PPP with its services, as the DM-32UV does, both checked on this radio. The DMR VFO works on this radio too (receive and transmit checked). There is no single frequency repeater and no split-duplex hotspot role, and no APRS receive or iGate (the radio gives the core no FM receive audio). There is no VOX yet: the board code that reads the microphone level isn't written. DMR voice needs the codec from a supported stock file (8 in the hardware notes), and DMR
-audio from the speaker hasn't been listened to yet. Programming over the cable has been run on one radio. Settings are kept across power off, in a part of the radio's memory that is otherwise unused.
+The build has the MMDVM hotspot (simplex, over the programming cable) and the IP network over PPP with its services, as the DM-32UV does, both checked on this radio. The DMR VFO works on this radio too (receive and transmit checked). APRS works on FM both ways, checked on the radio in the 70 cm band, and positions also go out over DMR. While APRS listens, FM audio on the APRS frequency plays through the same speaker path as DMR voice, so it may sound slightly different. The volume setting doesn't affect decoding. There is no single frequency repeater and no split-duplex hotspot role. There is no VOX yet: the board code that reads the microphone level isn't written. DMR voice needs the codec from a supported stock file (8 in the hardware notes). DMR
+calls play clearly from the speaker but more quietly than with the stock firmware, so turn the volume up further than on other radios. Programming over the cable has been run on one radio. Settings are kept across power off, in a part of the radio's memory that is otherwise unused.
 If RadioFoundry finds data there it didn't write, it leaves it alone and keeps no settings (the diagnostics page shows `nst
 foreign`). Only the PRO (two BK4819 receiver chips) is supported, not the
 earlier batches.
@@ -763,8 +784,9 @@ installation) or from a codec the browser kept. Untested on a DM-1801 Pro from t
 
 ### DM-1801 Pro power and display
 
-Five power levels: L--, L-, L, M, H. L, M and H are the factory calibration's Low, Middle and High; the two under L are
-set from L and haven't been measured. A channel without a power in the codeplug uses L. The radio refuses to transmit
+Five power levels: 250 mW, 1 W, 2.5 W, 4 W and 7 W. The 2.5 W, 4 W and 7 W levels are the factory calibration's
+Low, Middle and High; the two lower levels are set from Low and measured on every band. A channel without a power
+in the codeplug uses 2.5 W. The radio refuses to transmit
 until RadioFoundry can read its factory calibration. The battery
 reading is scaled from a measurement on one radio. The screen is monochrome; the backlight is on or off.
 The radio vibrates for messages, call alerts and emergencies (**Settings > Sound > Vibrate**).
@@ -891,7 +913,7 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
   left with DMR on. The AT32 image has it. RadioFoundry decodes the receive audio itself and doesn't use
   the radio's APRS add-on board.
 - The backlight has five levels: **Brightness** picks one per 20 % (10-20 % the dimmest,
-  90-100 % the brightest). By default it dims after 30 s and never goes off (**Backlight Dim/Off** 30s/dim). RadioFoundry doesn't control the status light yet, so its colors don't follow the radio's manual.
+  90-100 % the brightest). By default it stays on: it runs from vehicle power, so there is no battery to save (**Backlight Dim/Off** Never). RadioFoundry doesn't control the status light yet, so its colors don't follow the radio's manual.
 - The hotspot, single frequency repeating, privacy, the USB network and zone sharing are left out: the
   radio's memory is too small for all of them, and the vocoder runs in the DMR chip, out of the processor's reach.
 - NXDN ([NXDN channels](07-channels-zones-vfo.md#nxdn-channels)) receives and transmits voice: the DMR chip

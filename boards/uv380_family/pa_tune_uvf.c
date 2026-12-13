@@ -19,7 +19,7 @@
 
 #define VHF_POINTS	5u
 #define UHF_POINTS	9u
-// The lowest own value: 176 DAC counts, so a nine-level radio's level 1 (the very low row less 160) still has drive
+// The lowest own value: 176 DAC counts, so the levels under 1 W, parts of the rows' drives (power_uvf.h), still have drive
 #define UVF_PA_MIN	11u
 
 enum { VHF, UHF };
@@ -191,12 +191,6 @@ static bool ignored(uint8_t band)
 	return band < 2u && ignored_band[band];
 }
 
-// The five-level radios' lowest two levels are fixed drives (uvf_variant.power5, radio_uvf.c power_to_dac)
-static bool level_fixed(uint8_t level)
-{
-	return uvf_variant.power5 != NULL && level < 2u;
-}
-
 // Not const: the levels are the radio's (board.power_count), set at load
 hal_pa_tune_t uvf_pa_tune = {
 	.rows = UVF_PA_ROWS,
@@ -210,7 +204,7 @@ hal_pa_tune_t uvf_pa_tune = {
 	.clear = clear,
 	.level_drive = level_drive,
 	.ignored = ignored,
-	.level_fixed = level_fixed,
+	// No level_fixed: every level comes from the calibrated rows (power_uvf.h), the five-level radios' lowest two too
 };
 
 #else

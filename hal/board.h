@@ -104,7 +104,7 @@ typedef struct {
 	uint8_t power_band_count;
 	uint8_t power_default;
 	// Optional: each level's byte on the codeplug's ten-step power scale (1 min ... 10 max; open-firmware-cps.md
-	// 7.3.3), power_count entries, rising. NULL spreads the scale over the levels (board_power_byte). A board whose
+	// 7.3.3), power_count entries, rising. NULL: the scale's own rule (board_power_byte). A board whose
 	// levels change sets the bytes its old levels were stored with, so stored channels keep their power: a byte reads as
 	// the highest level whose byte is not above it, never a higher one
 	const uint8_t *power_bytes;
@@ -117,6 +117,16 @@ typedef struct {
 	// once on a record from before the setting. false (the default): Off
 	bool sql_tone_hold_default;
 	bool p25_rx_smoothing_default;	// experimental receive smoothing, before a preference is saved
+	// Optional, where a firmware change gave the radio another level count and the channels' saved power bytes would
+	// name other powers now: the count they were saved under, and power_legacy[i], the level now nearest in power to
+	// that count's level i. A settings record of that count (or of 0, from before the count was stored) has the
+	// channels rewritten once at start-up (codeplug_power_migrate), and the new count saved only after a full pass. The
+	// byte of each level power_legacy names must read back as that same level under the old count's rule, so a pass
+	// cut short and run again leaves what it wrote. Other levels' bytes may not: a channel set to one of them between
+	// the two starts can move. Not with power_bytes: a board with its own bytes keeps its channels by them, and is never
+	// migrated
+	uint8_t power_legacy_count;
+	const uint8_t *power_legacy;
 	const hal_display_t *display;
 	const hal_input_t *input;
 	const keymap_entry_t *keymap;
@@ -141,12 +151,14 @@ typedef struct {
 	// Optional: the key whose hold sends QUICK (the key lock) when it isn't the quick_label key ("MENU"), for the hints'
 	// "hold *"; NULL: quick_label
 	const char *lock_label;
-	// The backlight's default dims after 30 s and never goes off (Settings > Display > Backlight Dim/Off "30s/dim"),
-	// for a mobile on vehicle power; false: dims at 30 s, off at 2 min
-	bool backlight_dims_only;
 	// The key lock is long BACK from Home (long BACK unlocks it, as long QUICK still does), for a radio whose OK key's
 	// hold is held OK (the save) rather than long QUICK; long BACK elsewhere still goes Home. false: long QUICK only
 	bool lock_on_back;
+	// No key lock at all (a mobile: nothing presses its keys in a pocket, and its hand mic may be its only keypad). No
+	// hold locks and auto lock never fires; a held QUICK is a QUICK press and a held CONTEXT off a DMR channel a CONTEXT
+	// press (on a DMR channel it stays the talk target picker), so a mic with Down and Up on * and # reaches Quick and
+	// Context from their holds. Settings > Key lock is dimmed and says so. A side key set to key lock still locks
+	bool no_key_lock;
 	// In text entry * types a space and 0 starts at + (the AnyTone keypads' printed signs), held * deletes; false:
 	// * deletes and 0 starts at the space
 	bool text_star_space;
@@ -248,6 +260,13 @@ typedef struct {
 } board_t;
 
 extern const board_t board;
+
+// No key lock, the mic's held * and # being Quick and Context (board_t.no_key_lock): constant false in a build
+// without the HELD_STAR_QUICK trait (hal_traits.h), so none of that path is built
+static inline bool board_no_key_lock(void)
+{
+	return RFOUNDRY_HELD_STAR_QUICK && board.no_key_lock;
+}
 
 // The DMR modem plays the voice itself (CAP_MODEM_VOICE): constant false in a build without a packet modem
 // (hal_traits.h), so none of that path is built
@@ -383,8 +402,32 @@ static inline const char *board_power_name(uint8_t level, uint32_t tx_hz)
 	return board.power_names != NULL ? board.power_names[level] : "?";
 }
 
-// A level's byte on the codeplug's ten-step power scale when the levels are spread over it: count levels, as a board
-// without power_bytes stores them. Nine or more levels store level + 1
+// The codeplug's ten-step power scale (1 min ... 10 max) without power_bytes. A radio with fewer than
+// BOARD_POWER_DIRECT_MIN levels gets the scale spread over them, so a 2-level radio runs Min and Low at its low level and
+// Mid and above at its high one. Radios with more read one byte per level, the top level at 9 (High) and down from
+// there: byte n is level n - 1 - (9 - count), clamped to the levels. A level dropped at the bottom or added at the top
+// then keeps what the channels the radio saved transmit, as spreading would not
+#define BOARD_POWER_DIRECT_MIN	7u
+
+static inline uint8_t board_power_spread_level(uint8_t count, uint8_t n)
+{
+	uint8_t step = (uint8_t)(n - 1u);
+	if (step > 9u) {
+		step = 9u;
+	}
+	return (uint8_t)((step * (count - 1u) + 4u) / 9u);
+}
+
+static inline uint8_t board_power_direct_level(uint8_t count, uint8_t n)
+{
+	uint8_t skip = count < 9u ? (uint8_t)(9u - count) : 0u;
+	uint8_t step = (uint8_t)(n - 1u);
+	step = step > skip ? (uint8_t)(step - skip) : 0u;
+	return step >= count ? (uint8_t)(count - 1u) : step;
+}
+
+// A level's byte on the codeplug's ten-step power scale as firmware before BOARD_POWER_DIRECT_MIN stored it: spread over
+// count levels, level + 1 from nine levels. Records saved under another level count are read through it (settings.c)
 static inline uint8_t board_power_spread_byte(uint8_t level, uint8_t count)
 {
 	if (count < 2u || count >= 9u) {
@@ -393,36 +436,38 @@ static inline uint8_t board_power_spread_byte(uint8_t level, uint8_t count)
 	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
 }
 
-// A level's byte on the codeplug's ten-step power scale (board_t.power_bytes, else spread over the levels)
+// A level's byte on the codeplug's ten-step power scale (board_t.power_bytes, else the rule above)
 static inline uint8_t board_power_byte(uint8_t level)
 {
-	if (board.power_bytes != NULL && level < board.power_count) {
+	uint8_t count = board.power_count;
+	if (board.power_bytes != NULL && level < count) {
 		return board.power_bytes[level];
 	}
-	return board_power_spread_byte(level, board.power_count);
+	if (count < 2u) {
+		return (uint8_t)(level + 1u);
+	}
+	if (count >= BOARD_POWER_DIRECT_MIN) {
+		return (uint8_t)(level + 1u + (count < 9u ? 9u - count : 0u));
+	}
+	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
 }
 
 // The level a byte of the codeplug's ten-step power scale (1..10) names on this radio. power_bytes: the highest level
-// whose byte is not above it. Else the scale spread over the levels, so a 2-level radio runs Min and Low at its low
-// level and Mid and above at its high one; radios with 9 or more levels read level n - 1, clamped to the top level
+// whose byte is not above it. Else the rule above
 static inline uint8_t board_power_level(uint8_t n)
 {
 	uint8_t count = board.power_count;
-	if (board.power_bytes != NULL && count != 0u) {
+	if (count == 0u) {
+		return (uint8_t)(n - 1u);
+	}
+	if (board.power_bytes != NULL) {
 		uint8_t l = 0;
 		while (l + 1u < count && board.power_bytes[l + 1u] <= n) {
 			l++;
 		}
 		return l;
 	}
-	uint8_t step = (uint8_t)(n - 1u);
-	if (count == 0 || count >= 9u) {
-		return count != 0 && step >= count ? (uint8_t)(count - 1u) : step;
-	}
-	if (step > 9u) {
-		step = 9u;
-	}
-	return (uint8_t)((step * (count - 1u) + 4u) / 9u);
+	return count >= BOARD_POWER_DIRECT_MIN ? board_power_direct_level(count, n) : board_power_spread_level(count, n);
 }
 
 static inline bool board_offset_carries(uint32_t old_rx, uint32_t new_rx, uint32_t new_tx)

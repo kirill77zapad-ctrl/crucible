@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include "cal/baofeng/baofeng_cal.h"
 #include "radio/apc_ramp.h"
+#include "radio/pa_level.h"
 
 #define DM32_POWER_LEVELS	5u
 #define DM32_UHF_FROM_HZ	280000000u	// the PA / LNA band split (8.5): the levels follow it
@@ -50,9 +51,8 @@ static inline uint16_t dm32_floor_drive(const bf_cal_power_points_t *rows, uint3
 		lower = ((uint32_t)rows->high * 418u + 500u) / 1000u;
 		upper = ((uint32_t)rows->high * 563u + 500u) / 1000u;
 	}
-	int32_t step = upper - lower;
-	int32_t drive = lower - (step > 0 ? (step + 1) / 3 : 0);
-	return (uint16_t)(drive > 0 ? drive : 0);
+	// 500 mW on the straight line in power through 1 W (lower) and 2.5 W (upper), extended down (radio/pa_level.h)
+	return pa_level_below((uint16_t)(lower > 0 ? lower : 0), 1000u, (uint16_t)(upper > 0 ? upper : 0), 2500u, 500u);
 }
 
 static inline uint16_t dm32_ramp_drive_at(uint32_t hz)

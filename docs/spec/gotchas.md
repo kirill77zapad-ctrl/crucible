@@ -295,6 +295,14 @@ through a transmission retries. The line can also deliver clean bytes: a short l
 port changes protocol only for a plausible request (mmdvm-protocol.md 5.1), and a debug client can hold it
 ([debuglink.md](debuglink.md) 3.31).
 
+**2.14 A faster microsecond delay starves the RF bus's reads.** Symptom: on a radio with FD6818 chips, v0.13.0 read
+the main chip and LO IDs as 0x2008 and 0x3801 instead of 0x6818 and 0x7813 (only 1 bits lost), found no RF chip and
+received nothing. Cause: `hal_delay_us` stopped folding the clock after a short wait (3a565c82f), so the 3-wire bus's
+1 us half bit really became about 2 us, and a reply's 1 bit, driven by the chip from the falling clock edge, had not
+risen by the sample. Rule: the bus's read clock low half is `READ_SETTLE_US` (4 us, `drivers/rf/rfbus/rfbus.c`),
+checked by `rfbus3wTest`; a board on the fast timing has checked its chips at that speed. After a change to a
+platform's delay, read the RF chip IDs on a radio (debug link `diag`).
+
 ## 3. TX/RX state and PA handling
 
 **2.6 HR_C5000 register differences.** Configuration page 0 (page 4 on the HR_C6000); reg 0x10 = 0x6B simplex,

@@ -81,6 +81,7 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_YSF		(1u << 24)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
 #define UI_FEAT_M17		(1u << 25)	// M17 on this board (CONFIG_M17, radio_m17_fits): the same
 #define UI_FEAT_DSTAR		(1u << 26)	// D-STAR receive on this board (CONFIG_DSTAR, radio_dstar_fits): the same
+#define UI_FEAT_SPEAKER_SELECT	(1u << 27)	// a speaker besides the radio's own (speaker_out_available): its Sound row
 uint32_t ui_svc_features(void);
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
@@ -778,6 +779,9 @@ typedef enum {
 	UI_SET_MENU_LIST,
 	// What the keys 1 to 9 do held, as UI_SET_HOME_FN
 	UI_SET_HOME_HOLD, UI_SET_HOME_HOLD_LAST = UI_SET_HOME_HOLD + UI_HOME_FN_KEYS - 1,
+	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
+	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK). Appended
+	UI_SET_HANDSET_SPK,
 	UI_SET_COUNT
 } ui_setting_t;
 _Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");

@@ -5,7 +5,7 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.13.0.
+v0.13.2.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
@@ -40,6 +40,24 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   The status line read the battery itself, under the transmitter's load. It now shows the radio's battery reading,
   which is taken once a second but not while transmitting or for 3 s after, as the low battery warning already was.
   The same holds on every radio. Not yet checked on a radio.
+- **DB25-D PRO: scan keeps its 150 ms listen per channel.** RadioFoundry's bench timing for this radio came in with the
+  upstream merge, but its 110 ms listen is not used: the v0.13.2 scan fix was confirmed on a PRO at 150 ms.
+
+## v0.13.2, December 12, 2026
+
+- DB25-D PRO: scan stops on a busy FM channel, simplex or repeater, with or without a tone. The PRO's BK4819
+  decides "carrier" a little after each retune, and since v0.8.0 the zone scan left every channel 25 ms after tuning,
+  before that decision came. Such a channel now keeps the full 150 ms listen. A DB25-D with the FD6818 chips is not
+  changed. A DB25-D PRO owner confirmed that scan now stops. Published first as a test release, then as the latest
+  release the same day.
+
+## v0.13.1, December 12, 2026
+
+- DB25-D PRO: the radio receives again. v0.13.0 read the RF chips too fast after a change in RadioFoundry, and a
+  radio with the FD6818 chips found none: it received nothing, and scan never stopped. Each read now waits as long
+  as before v0.13.0. Checked on a DB25-D with an FD6818: the chips are found again, and a zone scan stops on a
+  busy FM channel. A DB25-D with two BK4819 chips, and the DM-32UV and DM-36 (same bus code, reads now slower by
+  a few microseconds) were not tried.
 
 ## v0.13.0, December 11, 2026
 

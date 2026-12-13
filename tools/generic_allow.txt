@@ -153,3 +153,4 @@ site/tests/stocklayouts.test.mjs a build named by its stock file in a comment
 
 # One section of a generic doc that names radios on purpose (owner-approved): path#anchor, that section only.
 docs/spec/sfr.md#6-known-issues-by-radio the per-radio known issues of the experimental standalone SFR
+site/crucible/news/2026-12-12-air-exploit.md the post quotes a third-party article's title and URL, which name the radio

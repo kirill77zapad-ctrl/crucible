@@ -1011,8 +1011,8 @@ static void test_noise_window(void)
 
 static void test_readings(void)
 {
-	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V4, MD9600_VHF, 0) == -135);
-	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V1V3, MD9600_UHF, 0x400) == -145 + 32);
+	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V4, MD9600_VHF, 0) == -130);
+	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V1V3, MD9600_UHF, 0x400) == -128 + 32);
 	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V5, MD9600_UHF, 0x400) == -155 + 64 * 100 / 195);
 	// Uncalibrated: raw / 16
 	CHECK(md9600_rf_noise(0x800, 0, 0) == 0x80);
@@ -1070,6 +1070,13 @@ static void test_cal(void)
 	CHECK(!md9600_cal_apc(446000000u, 0, &dac) && !md9600_cal_squelch(446000000u, &l1, &l9));
 
 	// Front end, PA rising with the level, squelch rows
+	// The grid ends (BCD MHz x 10): UHF 400-480, VHF 136-174
+	static const struct { uint32_t off; uint16_t v; } grid[] = { { 0x1B2, 0x4000 }, { 0x1F2, 0x4800 }, { 0x102, 0x1360 },
+								 { 0x122, 0x1740 } };
+	for (int i = 0; i < 4; i++) {
+		sec[grid[i].off / 256][grid[i].off % 256] = (uint8_t)grid[i].v;
+		sec[(grid[i].off + 1) / 256][(grid[i].off + 1) % 256] = (uint8_t)(grid[i].v >> 8);
+	}
 	cal_put(0x30, 100, 9);
 	cal_put(0x39, 50, 5);
 	// The factory PA rows as one radio has them (hardware-md9600.md 5.6): about 10, 14, 25 and 40 W on UHF

@@ -139,7 +139,7 @@ static bool cal_line(uint8_t i, char *buf, uint8_t len)
 		uint8_t at = (uint8_t)dl_fmt(buf, len, "cal.%s_%s_khz=", uhf ? "uhf" : "vhf", tx ? "tx" : "rx");
 		for (uint8_t k = 0; k < n && at < len; k++) {
 			uint32_t hz = 0;
-			(void)md9600_cal_point_hz(uhf, k, tx, &hz);
+			(void)md9600_cal_point_freq(uhf, k, tx, &hz);
 			at = (uint8_t)(at + dl_fmt(buf + at, (uint8_t)(len - at), k ? ",%u" : "%u", (unsigned)(hz / 1000u)));
 		}
 		return true;
@@ -269,10 +269,17 @@ bool md9600_view_line(uint8_t i, char *buf, uint8_t len)
 		dl_fmt(buf, len, "patune=%s/%s", st[MD9600_UHF], st[MD9600_VHF]);
 		return true;
 	}
+	case 29: {	// the calibration grid per band, first-last in Hz (the record's, else the standard one)
+		uint32_t uf, ul, vf, vl;
+		md9600_cal_grid(false, &uf, &ul);
+		md9600_cal_grid(true, &vf, &vl);
+		dl_fmt(buf, len, "cal.grid=%u-%u,%u-%u", (unsigned)vf, (unsigned)vl, (unsigned)uf, (unsigned)ul);
+		return true;
+	}
 	default:
 		break;
 	}
-	uint8_t a = (uint8_t)(i - 29u);
+	uint8_t a = (uint8_t)(i - 30u);
 	if (a < MD9600_ADC_COUNT) {
 		dl_fmt(buf, len, "adc.%s=%u", adc_names[a], md9600_adc_raw(a));
 		return true;
