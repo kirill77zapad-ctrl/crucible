@@ -42,7 +42,7 @@ func TestAppSession(t *testing.T) {
 	a.emit = ev.emit
 	dest := filepath.Join(t.TempDir(), "report")
 	a.saveAs = func(name string) (string, error) {
-		if !strings.HasPrefix(name, "crucible-recording-MD-9600-") {
+		if !strings.HasPrefix(name, "crucible-recording-SIM-RADIO-") {
 			t.Errorf("suggested name %q", name)
 		}
 		return dest, nil
@@ -79,7 +79,7 @@ func TestAppSession(t *testing.T) {
 		t.Fatalf("data events %v", ev.data)
 	}
 	ev.mu.Unlock()
-	a.Facts(recording.Facts{Version: map[string]string{"board": "MD-9600", "git": "5277f73a"}})
+	a.Facts(recording.Facts{Version: map[string]string{"board": "SIM-RADIO", "git": "5277f73a"}})
 	a.Sample(recording.Sample{Sections: map[string]map[string]string{"link": {"uptime_ms": "100", "ui.backlight": "1"}}})
 	a.Mark("screen went blank")
 	// unplugged: the recording says so and keeps going

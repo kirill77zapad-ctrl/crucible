@@ -37,7 +37,7 @@ var allow = map[string][]string{
 		"truncated"},
 }
 
-// KeyFields are the values the MD-9600 scan blackout investigation needs, as section.key; the summary names those a
+// KeyFields are the values a scan blackout report needs, as section.key; the summary names those a
 // firmware never reported.
 var KeyFields = []string{"link.uptime_ms", "link.input.idle_ms", "link.ui.backlight", "link.ui.backlight_level",
 	"link.ui.screen", "features.scan", "features.scan_phase", "features.scan_probes", "core.state", "core.sql_close",

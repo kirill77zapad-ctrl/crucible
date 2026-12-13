@@ -5,8 +5,8 @@
 
 A small desktop app that records a radio's diagnostics over its USB serial port for a support report. The user
 connects the radio, starts a recording, marks the moments something happens ("screen went blank", "pressed Enter"),
-stops, reviews what the file holds and saves a ZIP to attach to an issue. It was made for the MD-9600 scan blackout
-reports, and works with any radio that runs Crucible or RadioFoundry and has the debug link
+stops, reviews what the file holds and saves a ZIP to attach to an issue. It was made for reports of a screen that
+goes blank while the radio scans, and works with any radio that runs Crucible or RadioFoundry and has the debug link
 ([debuglink.md](../../docs/spec/debuglink.md)).
 
 It is a standalone side project: its own Go module, outside the firmware, the site and the release images. It sends
@@ -79,14 +79,14 @@ Linux needs a C compiler, GTK 4.10 or later and WebKitGTK 6.0 (`libgtk-4-dev`, `
 Ubuntu 24.04; Debian 12's GTK 4.8 is too old). Wails' own C code prints deprecation warnings there. Run the build
 inside the Crucible tree: `cmd/vendorjs` reads `../../site/static/js`.
 
-## MD-9600 validation (on the owner's hardware)
+## Validation on a radio
 
-For whoever has the radio; nothing here transmits.
+For whoever has a radio that shows the blackout; nothing here transmits.
 
 1. Flash nothing. The radio runs a Crucible build with the debug link (any release). Connect its USB cable, turn it
    on, and leave it in normal mode (not hotspot, not USB network mode).
 2. `make app`, open the app. The port list puts "Radio running Crucible or RadioFoundry · USB 1FC9:0094" first.
-   Select Connect. Expect "Connected. The radio answers." and the board and firmware line (`MD-9600 · v0.14.x`).
+   Select Connect. Expect "Connected. The radio answers." and the board and firmware line (`<board> · v0.14.x`).
 3. Select Start recording at 2 seconds. Within 5 s the Live values show uptime, Backlight on, a level, Since the last
    key, Screen, Scan, Radio state. Note any "not reported" row.
 4. Press a key on the radio and select Pressed a key. Since the last key drops to near 0 s on the next sample.

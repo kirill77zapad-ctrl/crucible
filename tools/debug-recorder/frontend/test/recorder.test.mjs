@@ -27,7 +27,7 @@ class FakePeer {
 	reply(cmd, seq, p) {
 		const ok = (text) => frame(cmd | 0x80, seq, concat(Uint8Array.of(0), enc(text)));
 		const status = (s) => frame(cmd | 0x80, seq, Uint8Array.of(s));
-		if (cmd === CMD.VERSION) return ok(`proto=1\nview=8\ngit=5277f73a\nboard=MD-9600\nuptime_ms=${this.uptime}\n`);
+		if (cmd === CMD.VERSION) return ok(`proto=1\nview=8\ngit=5277f73a\nboard=SIM-RADIO\nuptime_ms=${this.uptime}\n`);
 		if (cmd === CMD.SUPPORT) {
 			if (this.opts.old) return status(1);
 			return p[0] === 0 ? ok("source=official\nhw.mcu=STM32F4\n") : ok(`image.state=done\nimage.sha256=${"ab".repeat(32)}\n`);
@@ -97,7 +97,7 @@ test("a framed exchange through the bridge, in pieces and out of order", async (
 	const sink = memorySink();
 	const sm = new Sampler({ link, stream, plan: PLAN, sink });
 	const facts = await sm.readFacts();
-	assert.equal(facts.version.board, "MD-9600");
+	assert.equal(facts.version.board, "SIM-RADIO");
 	assert.equal(facts.support["hw.mcu"], "STM32F4");
 	assert.equal(facts.image_sha256, "ab".repeat(32));
 	assert.deepEqual(facts.errors, {});
@@ -114,7 +114,7 @@ test("a framed exchange through the bridge, in pieces and out of order", async (
 test("stale and garbage bytes before the reply are skipped", async () => {
 	const { link, stream } = bridge(new FakePeer({ staleFirst: true, garbage: true, split: 5 }));
 	const v = await link.version();
-	assert.equal(v.board, "MD-9600");
+	assert.equal(v.board, "SIM-RADIO");
 	assert.equal(stream.buf.length, 0, "the reply was taken");
 });
 

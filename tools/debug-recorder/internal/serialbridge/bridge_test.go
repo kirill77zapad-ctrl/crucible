@@ -66,7 +66,7 @@ func TestExchangeAndGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := s.waitFor(t, 8)
-	if d[0] != 0xA5 || d[2] != guard.CmdVersion|0x80 || d[3] != 7 || !strings.Contains(string(d), "board=MD-9600") {
+	if d[0] != 0xA5 || d[2] != guard.CmdVersion|0x80 || d[3] != 7 || !strings.Contains(string(d), "board=SIM-RADIO") {
 		t.Fatalf("reply % x", d[:8])
 	}
 	// commands the recorder never sends do not reach the radio

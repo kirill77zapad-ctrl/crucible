@@ -102,7 +102,7 @@ func TestLongRecordingStaysOnDisk(t *testing.T) {
 	if err := r.Start(2000, nil); err != nil {
 		t.Fatal(err)
 	}
-	r.Facts(Facts{Version: map[string]string{"board": "MD-9600", "git": "5277f73a", "release": "v0.14.0"}})
+	r.Facts(Facts{Version: map[string]string{"board": "SIM-RADIO", "git": "5277f73a", "release": "v0.14.0"}})
 	var before runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
@@ -188,7 +188,7 @@ func TestRestartAndGap(t *testing.T) {
 func TestMissingFieldsAreNamed(t *testing.T) {
 	r, c := newRec(t)
 	r.Start(2000, nil)
-	r.Facts(Facts{Version: map[string]string{"board": "MD-9600", "git": "1a2b3c4d"}, Errors: map[string]string{"support": "unknown command (older firmware)"}})
+	r.Facts(Facts{Version: map[string]string{"board": "SIM-RADIO", "git": "1a2b3c4d"}, Errors: map[string]string{"support": "unknown command (older firmware)"}})
 	c.step(2 * time.Second)
 	r.Sample(Sample{Sections: map[string]map[string]string{"link": {"uptime_ms": "10"}},
 		Errors: map[string]string{"scan": "status 2 (bad argument)", "nonsense": "x"}})
@@ -208,7 +208,7 @@ func TestExportPrivacy(t *testing.T) {
 	r, c := newRec(t)
 	r.Start(2000, map[string]any{"sections": []string{"core", "link"}})
 	r.Facts(Facts{
-		Version:     map[string]string{"board": "MD-9600", "git": "5277f73a", "uid": "0123456789abcdef01234567", "port": "/dev/cu.usbmodem1101"},
+		Version:     map[string]string{"board": "SIM-RADIO", "git": "5277f73a", "uid": "0123456789abcdef01234567", "port": "/dev/cu.usbmodem1101"},
 		Support:     map[string]string{"source": "official", "hw.mcu": "STM32F4", "hw.uid": "0123456789abcdef01234567"},
 		ImageSHA256: strings.Repeat("AB", 32),
 	})
@@ -250,7 +250,7 @@ func TestExportPrivacy(t *testing.T) {
 			t.Errorf("the export holds %q", s)
 		}
 	}
-	for _, want := range []string{"MD-9600", "5277f73a", "pressed Enter", `"ui.backlight":"1"`, `"scan.peeks":"0"`, strings.Repeat("ab", 32)} {
+	for _, want := range []string{"SIM-RADIO", "5277f73a", "pressed Enter", `"ui.backlight":"1"`, `"scan.peeks":"0"`, strings.Repeat("ab", 32)} {
 		if !strings.Contains(all, want) {
 			t.Errorf("the export lacks %q", want)
 		}

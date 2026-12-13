@@ -174,10 +174,10 @@ func (r *Radio) answer(cmd byte, p []byte) []byte {
 	case guard.CmdVersion:
 		feat := "FM,DMR,SCAN,DEBUGLINK"
 		if r.Opts.Old {
-			return text(statusOK, fmt.Sprintf("proto=1\ngit=1a2b3c4d\nboard=MD-9600\nfeatures=%s\nuptime_ms=%d\n", feat, r.uptime()))
+			return text(statusOK, fmt.Sprintf("proto=1\ngit=1a2b3c4d\nboard=SIM-RADIO\nfeatures=%s\nuptime_ms=%d\n", feat, r.uptime()))
 		}
 		return text(statusOK, fmt.Sprintf("proto=1\nview=8\ngit=5277f73a\ngit_time=1765500000\nrelease=v0.14.0\nsource=official\n"+
-			"repo=wc8mi/crucible\nboard=MD-9600\nfeatures=%s\ncodec=present\ndisplay=160x128x16\nuptime_ms=%d\npreset=full\noff=\n", feat, r.uptime()))
+			"repo=wc8mi/crucible\nboard=SIM-RADIO\nfeatures=%s\ncodec=present\ndisplay=160x128x16\nuptime_ms=%d\npreset=full\noff=\n", feat, r.uptime()))
 	case guard.CmdSupport:
 		if r.Opts.Old {
 			return []byte{statusUnknown}
