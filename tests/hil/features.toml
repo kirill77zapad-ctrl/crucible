@@ -33,12 +33,18 @@
 switch = "FM"
 spec = "docs/spec/radio-features.md"
 source = ["core/radio", "drivers/rf", "hal/hal_radio.h", "hal/hal_audio.h"]
-manual = "On an authorized RF bench, enable carrier lockout on an FM channel with numbered squelch. Open the receiver with a test signal, then adjust it so the core noise reading reaches or exceeds the opening threshold while reception continues. Press PTT. Confirm Channel busy, no RF or deny beep, and continued receive audio through release."
+manual = ["On an authorized RF bench, enable carrier lockout on an FM channel with numbered squelch. Open the receiver with a test signal, then adjust it so the core noise reading reaches or exceeds the opening threshold while reception continues. Press PTT. Confirm Channel busy, no RF or deny beep, and continued receive audio through release."]
 
 [feature.ref_trim]
 switch = "REF_TRIM"
 hardware = "a reference oscillator the board can trim (hal_radio_t.ref_trim)"
 spec = "docs/spec/radio-features.md"
+
+[feature.speaker_select]
+switch = "SPEAKER_SELECT"
+hardware = "a speaker besides the one in the radio's body, switched by the board (hal_radio_t.speaker_select)"
+spec = "docs/spec/radio-features.md"
+manual = ["With a speaker microphone plugged in, Settings > Sound > Hand mic speaker On: a received call is heard from the microphone's speaker as well as the radio's, at the volume the radio is set to, and switching it Off leaves the radio's speaker playing alone. No counter can hear this"]
 
 [feature.subtone]
 switch = "SUBTONE"
@@ -112,7 +118,7 @@ source = ["core/dsp/tx_level.h", "core/dmr/ambe/ambeVoice.c", "core/p25/p25Voice
 requires = "TX_MIC_LIMITER"
 spec = "docs/crucible/adr/003-digital-agc.md"
 source = ["core/radio/digital_agc.h", "core/ui/ui_svc_radio.c", "core/ui/ui_svc_storage.c", "core/settings/settings.c"]
-manual = "With both switches On, receive and transmit DMR, NXDN, YSF and P25 and check each level sounds right on this radio."
+manual = ["With both switches On, receive and transmit DMR, NXDN, YSF and P25 and check each level sounds right on this radio."]
 
 [feature.tx_dc_block]
 switch = "TX_DC_BLOCK"
@@ -123,13 +129,13 @@ source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c", "core/dmr/ambe/ambeVoice
 switch = "MIC_TEST"
 spec = "docs/spec/radio-features.md"
 source = ["core/audio/mic_test.c", "core/audio/mic_test.h", "core/dsp/mic_meter.h", "core/radio/radio_sm.c"]
-manual = "Talk into the mic on the Mic test screen at Mic gain 5: Good for normal speech; Too loud or Clipping when shouting close; the reading follows Up and Down"
+manual = ["Talk into the mic on the Mic test screen at Mic gain 5: Good for normal speech; Too loud or Clipping when shouting close; the reading follows Up and Down"]
 
 [feature.mic_auto]
 switch = "MIC_AUTO"
 spec = "docs/spec/radio-features.md"
 source = ["core/audio/mic_auto.c", "core/audio/mic_auto.h", "core/ui/ui_svc_radio.c", "core/radio/radio_sm.c", "platform/hrc7000/audio_pcm.c"]
-manual = "Mic input auto On, Reset mic level. DMR: send 10 s of steady car cabin noise alone. Mic input stays at its current step. Speak quietly over the noise and check that it can step up. Speak loudly and check that it steps down. The learned step stays after power-off. FM: the next transmission starts at the learned step. On a board with micauto.fm=1 (dummy load): FM transmit for 10 s of speech; micauto.fm_reads climbs about 50 a second, and a reset step climbs or falls as on DMR."
+manual = ["Mic input auto On, Reset mic level. DMR: send 10 s of steady car cabin noise alone. Mic input stays at its current step. Speak quietly over the noise and check that it can step up. Speak loudly and check that it steps down. The learned step stays after power-off. FM: the next transmission starts at the learned step. On a board with micauto.fm=1 (dummy load): FM transmit for 10 s of speech; micauto.fm_reads climbs about 50 a second, and a reset step climbs or falls as on DMR."]
 
 [feature.audio_agc_on_update]
 switch = "AUDIO_AGC_ON_UPDATE"
@@ -145,13 +151,13 @@ source = ["core/dsp/tx_level.h", "core/p25/p25Voice.c"]
 switch = "TX_RUMBLE_FILTER"
 spec = "docs/spec/p25.md"
 source = ["core/dsp/rumble_filter.h", "core/p25/p25Voice.c", "core/mbe/mbe_est.c"]
-manual = "Play clean speech and the same speech mixed with car cabin noise into the mic at a fixed volume. Compare P25 recordings on a bench receiver with the filter enabled and compiled out, using the same leveled TX setting and fixed Mic input. Audio from clean speech should sound the same. Listen for fewer pitch errors in the noisy speech."
+manual = ["Play clean speech and the same speech mixed with car cabin noise into the mic at a fixed volume. Compare P25 recordings on a bench receiver with the filter enabled and compiled out, using the same leveled TX setting and fixed Mic input. Audio from clean speech should sound the same. Listen for fewer pitch errors in the noisy speech."]
 
 [feature.p25_rx_smoothing]
 switch = "P25_RX_SMOOTHING"
 spec = "docs/spec/p25.md"
 source = ["core/mbe/imbe_dec.c", "core/mbe/mbe_synth.c", "core/p25/p25Voice.c", "core/ui/ui_svc_storage.c"]
-manual = "On a P25 channel, compare the same caller at the same speaker volume with P25 RX smooth (exp.) Off and On. Compare the voice quality and note any audio breaks. Each change applies on the next call. Restart the radio and check that it keeps the selected setting."
+manual = ["On a P25 channel, compare the same caller at the same speaker volume with P25 RX smooth (exp.) Off and On. Compare the voice quality and note any audio breaks. Each change applies on the next call. Restart the radio and check that it keeps the selected setting."]
 
 [feature.p25_parrot]
 switch = "P25_PARROT"
@@ -162,6 +168,12 @@ source = ["core/p25/p25_parrot.h", "core/p25/p25Voice.c", "core/dsp/speech_meter
 switch = "P25_TRUNK"
 spec = "docs/spec/p25-trunking.md"
 source = ["core/p25/p25_follow.c", "core/p25/p25_tsbk.c", "core/radio/radio_p25.c"]
+
+[feature.p25_phase2]
+switch = "P25_PHASE2"
+spec = "docs/spec/p25-phase2.md"
+source = ["core/p25/p25p2.h", "core/p25/p25p2_burst.c", "core/p25/p25p2_mac.c", "core/p25/p25p2_rx.c",
+          "core/p25/p25p2_rx.h", "core/p25/p25p2_scramble.c"]
 
 [feature.nxdn]
 switch = "NXDN"
@@ -174,7 +186,7 @@ requires = "NXDN"
 spec = "docs/crucible/adr/004-nxdn-radio-default.md"
 source = ["core/settings/settings.c", "core/radio/radio_nxdn.c", "core/ui/ui_svc_storage.c", "core/ui/ui_svc_radio.c",
           "core/ui/ui_menus.c", "core/debuglink/debuglink_view_nxdn.c"]
-manual = "Set the NXDN radio default in Settings, restart the radio and check the VFO starts on it; Talk to in the NXDN VFO and Back."
+manual = ["Set the NXDN radio default in Settings, restart the radio and check the VFO starts on it; Talk to in the NXDN VFO and Back."]
 
 [feature.nxdn_scrambler]
 switch = "NXDN_SCRAMBLER"
@@ -193,17 +205,17 @@ switch = "YSF_VW"
 spec = "docs/spec/ysf.md"
 source = ["core/ysf/ysf_vw.c", "core/ysf/ysf_vw.h", "core/ysf/ysf_call.c", "core/ysf/ysf_engine.c",
           "core/radio/radio_ysf.c", "core/radio/radio_air_mem.c", "core/p25/p25Voice.c", "core/fec/imbe88.c"]
-manual = """Receive a Yaesu radio sending VW, then DN, on a YSF channel: both play, and Home shows VW then DN. \
-Set the channel's voice mode to VW, then V/D 1, and call the Yaesu radio: it plays both, at a level like DN's."""
+manual = ["""Receive a Yaesu radio sending VW, then DN, on a YSF channel: both play, and Home shows VW then DN. \
+Set the channel's voice mode to VW, then V/D 1, and call the Yaesu radio: it plays both, at a level like DN's."""]
 
 [feature.ysf_position]
 switch = "YSF_POSITION"
 spec = "docs/spec/ysf.md"
 source = ["core/ysf/ysf_pos.c", "core/ysf/ysf_pos.h", "core/ysf/ysf_call.c", "core/ysf/ysf_engine.c",
           "core/radio/radio_ysf.c", "core/position/position.c"]
-manual = """Receive a Yaesu radio with GPS on, in DN and in V/D mode 1: with a position set on this radio, the call \
+manual = ["""Receive a Yaesu radio with GPS on, in DN and in V/D mode 1: with a position set on this radio, the call \
 shows how far away and which way the Yaesu radio is. Turn on Settings > Location > Send in YSF calls and call the \
-Yaesu radio in DN, then V/D mode 1: it shows this radio's position. Turn it off: it shows none."""
+Yaesu radio in DN, then V/D mode 1: it shows this radio's position. Turn it off: it shows none."""]
 
 [feature.m17]
 switch = "M17"
@@ -214,7 +226,7 @@ source = ["core/m17", "core/radio/radio_m17.h", "core/radio/radio_m17_mem.c", "c
 switch = "M17_TX_CAPTURE"
 spec = "docs/spec/m17.md"
 source = ["core/m17/m17_voice.c", "core/m17/m17_voice.h", "core/debuglink/debuglink_view_m17.c"]
-manual = """A bench build only, never a release (m17.md 7.4): transmit M17 for two seconds or more, then view txmic shows m17.cap_frames and m17.cap_sent at 64, and rfoundry_debug.py dump at m17.cap_addr for m17.cap_bytes gives the capture."""
+manual = ["""A bench build only, never a release (m17.md 7.4): transmit M17 for two seconds or more, then view txmic shows m17.cap_frames and m17.cap_sent at 64, and rfoundry_debug.py dump at m17.cap_addr for m17.cap_bytes gives the capture."""]
 
 [feature.dstar]
 switch = "DSTAR"
@@ -222,14 +234,14 @@ spec = "docs/spec/dstar.md"
 source = ["core/dstar", "core/air/air_softmodem.c", "core/fec/conv.c", "core/fec/conv.h", "core/radio/radio_dstar.c",
           "core/radio/radio_dstar.h", "core/radio/radio_dstar_mem.c", "core/debuglink/debuglink_view_dstar.c"]
 planned_tests = ["tests/hil/test_dstar.py::test_dstar_rx"]
-manual = """Receive only. A D-STAR radio or hotspot keys up on a kind 9 channel's frequency: the call plays, Home shows MY > UR and the message, view dstar shows dstar.rx.my and dstar.v_frames rising with dstar.v_bad near 0. A call joined late (the radio switched to the channel mid-call) shows dstar.rx.late=1 and its header within a few seconds. Built without DSTAR_TX, PTT on the channel is refused."""
+manual = ["""Receive only. A D-STAR radio or hotspot keys up on a kind 9 channel's frequency: the call plays, Home shows MY > UR and the message, view dstar shows dstar.rx.my and dstar.v_frames rising with dstar.v_bad near 0. A call joined late (the radio switched to the channel mid-call) shows dstar.rx.late=1 and its header within a few seconds. Built without DSTAR_TX, PTT on the channel is refused."""]
 
 [feature.dstar_tx]
 switch = "DSTAR_TX"
 spec = "docs/spec/dstar.md"
 source = ["core/dstar/dstar_tx.c", "core/dstar/dstar_tx.h", "core/dstar/dstar_engine.c", "core/radio/radio_dstar.c",
           "core/p25/p25Voice.c", "core/debuglink/debuglink_view_dstar.c"]
-manual = """Transmits: run only with --allow-rf and the owner present. With a D-STAR callsign set, PTT on a simplex kind 9 channel: a D-STAR radio on the frequency shows our MY and suffix, UR CQCQCQ, the message, and plays the voice; view dstar shows dstar.tx_calls +1, dstar.tx_syms rising and dstar.tx_underruns 0. Through a repeater (RPT1 and RPT2 set): the repeater relays the call. Send D-PRS on, with a position: the far radio shows our position. With no callsign, Home says No callsign and dstar.tx.no_call=1. A short press (under 0.2 s) still gives the far radio our header: the 100 ms lead-in covers the transmitter's ramp."""
+manual = ["""Transmits: run only with --allow-rf and the owner present. With a D-STAR callsign set, PTT on a simplex kind 9 channel: a D-STAR radio on the frequency shows our MY and suffix, UR CQCQCQ, the message, and plays the voice; view dstar shows dstar.tx_calls +1, dstar.tx_syms rising and dstar.tx_underruns 0. Through a repeater (RPT1 and RPT2 set): the repeater relays the call. Send D-PRS on, with a position: the far radio shows our position. With no callsign, Home says No callsign and dstar.tx.no_call=1. A short press (under 0.2 s) still gives the far radio our header: the 100 ms lead-in covers the transmitter's ramp."""]
 
 [feature.dstar_heard]
 requires = "DSTAR"
@@ -249,7 +261,7 @@ source = ["core/dmr/call", "core/dmr/ambe", "core/dmr/fec", "drivers/modem", "ha
 [feature.dmr_talkgroups]
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_app.c", "core/input/keyassign.c", "core/ui/ui_menus.c"]
-manual = "A repeater channel whose RX group list holds two talkgroups, and a hotspot channel. Next and Prev talkgroup, and the knob on Talkgroup, step the talk target through the list and wrap; Home's talk line shows an inverted arrow while a target is chosen for now. A group call on a talkgroup not on the talk target (digital monitor too) inverts the call screen's talkgroup line, and the hint reads Call back: this TG. With Reply window 0 the hint names where PTT goes (PTT: TG 51), never PTT replies."
+manual = ["A repeater channel whose RX group list holds two talkgroups, and a hotspot channel. Next and Prev talkgroup, and the knob on Talkgroup, step the talk target through the list and wrap; Home's talk line shows an inverted arrow while a target is chosen for now. A group call on a talkgroup not on the talk target (digital monitor too) inverts the call screen's talkgroup line, and the hint reads Call back: this TG. With Reply window 0 the hint names where PTT goes (PTT: TG 51), never PTT replies."]
 
 [feature.dmr_privacy]
 switch = "DMR_PRIVACY"
@@ -258,7 +270,7 @@ spec = "docs/spec/dmr-voice.md"
 [feature.dmr_aes]
 switch = "DMR_AES"
 spec = "docs/spec/dmr-voice.md"
-manual = "A receiver of another make with the same AES-256 key and key ID plays our over from key-up and when it joins after key-up, simplex and through a repeater (the missing-key refusal is test_dmr_aes.py)"
+manual = ["A receiver of another make with the same AES-256 key and key ID plays our over from key-up and when it joins after key-up, simplex and through a repeater (the missing-key refusal is test_dmr_aes.py)"]
 
 [feature.dmr_data_privacy]
 requires = "DMR_PRIVACY"
@@ -358,13 +370,13 @@ source = ["core/input/keyassign.c", "core/input/keyassign.h", "core/hostlink/bui
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_app.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/settings/settings.c",
           "core/input/keyassign.c"]
-manual = """On a radio with a channel knob and no volume knob, set Settings > Keys > Knob to Volume: a turn on Home sets the volume, VOL then a turn steps the channel, Back gives the knob the volume again. On any radio with a knob, set a side key to Knob: zones: a press shows ZONE, a turn steps the zone, a press again steps channels; a power-off ends it."""
+manual = ["""On a radio with a channel knob and no volume knob, set Settings > Keys > Knob to Volume: a turn on Home sets the volume, VOL then a turn steps the channel, Back gives the knob the volume again. On any radio with a knob, set a side key to Knob: zones: a press shows ZONE, a turn steps the zone, a press again steps channels; a power-off ends it."""]
 
 [feature.repeater_operation]
 switch = "REPEATER_OPERATION"
 spec = "docs/spec/radio-features.md"
 source = ["core/radio/radio_sm.c", "core/input/keyassign.c", "core/ui/ui_app.c"]
-manual = """On a saved FM repeater channel with distinct RX and TX tones, assign one key to Talkaround and a second to Repeater Reverse. Verify DIR transmits on the output with the receive tone. Verify RVS receives on the input and transmits on the output with the tones swapped. Verify each key restores the pair, and the original channel remains unchanged after leaving and returning. On conventional DMR verify DIR communicates with a simplex peer and RVS leaves the pair alone."""
+manual = ["""On a saved FM repeater channel with distinct RX and TX tones, assign one key to Talkaround and a second to Repeater Reverse. Verify DIR transmits on the output with the receive tone. Verify RVS receives on the input and transmits on the output with the tones swapped. Verify each key restores the pair, and the original channel remains unchanged after leaving and returning. On conventional DMR verify DIR communicates with a simplex peer and RVS leaves the pair alone."""]
 
 [feature.scan]
 switch = "SCAN"
@@ -377,17 +389,17 @@ spec = "docs/spec/radio-features.md"
 [feature.zone_priority]
 switch = "ZONE_PRIORITY"
 spec = "docs/spec/radio-features.md"
-manual = """Set a zone's priority channel (a channel's actions in the zone's list, Set as priority), key a radio on another channel of the zone, start a zone scan and let it hold there; key the priority channel: within about 2 s the scan moves to it. Clear priority removes the `*` on the zone's list."""
+manual = ["""Set a zone's priority channel (a channel's actions in the zone's list, Set as priority), key a radio on another channel of the zone, start a zone scan and let it hold there; key the priority channel: within about 2 s the scan moves to it. Clear priority removes the `*` on the zone's list."""]
 
 [feature.speaker_route]
 spec = "docs/spec/radio-features.md"
 source = ["hal/hal_audio.h", "core/ui/ui_menus.c", "core/ui/ui_svc_radio.c"]
-manual = "Settings > Sound > Speaker on a radio with two speakers: listen to Radio, Mic speaker and Both"
+manual = ["Settings > Sound > Speaker on a radio with two speakers: listen to Radio, Mic speaker and Both"]
 
 [feature.fm_rx_level]
 spec = "docs/spec/radio-features.md"
 source = ["hal/hal_radio.h", "core/ui/ui_menus.c", "core/ui/ui_svc_radio.c"]
-manual = "Settings > Sound > FM receive level on a radio that offers it: listen to each level on an FM signal, with squelch open and close"
+manual = ["Settings > Sound > FM receive level on a radio that offers it: listen to each level on an FM signal, with squelch open and close"]
 
 [feature.beep]
 switch = "BEEP"
@@ -441,7 +453,7 @@ requires = "GPS"
 hardware = "a GPS receiver and speaker"
 spec = "docs/spec/position.md"
 source = ["core/position/position.c", "core/radio/beep.c", "core/radio/radio_sm.c"]
-manual = "Turn on Settings > Location > Fix beep. Power on outdoors and listen for one beep at the first fix. Turn GPS off and on and wait for a new fix. Verify silence. Turn Fix beep off, restart and verify silence at the first fix."
+manual = ["Turn on Settings > Location > Fix beep. Power on outdoors and listen for one beep at the first fix. Turn GPS off and on and wait for a new fix. Verify silence. Turn Fix beep off, restart and verify silence at the first fix."]
 
 # The position service: built for GPS, APRS, DMR_LRRP or DMR_GPS, so it has no switch of its own
 [feature.position]
@@ -883,7 +895,7 @@ spec = "docs/spec/usb-audio.md"
 switch = "RX_AGC"
 spec = "docs/spec/rx-agc.md"
 source = ["core/audio", "core/dsp/speech_meter.h", "core/dmr/ambe/ambeVoice.c", "core/p25/p25Voice.c", "core/radio/radio_nxdn.c"]
-manual = "Receive quiet and loud digital speech, check convergence and recalled caller gain, listen for distortion and gaps."
+manual = ["Receive quiet and loud digital speech, check convergence and recalled caller gain, listen for distortion and gaps."]
 
 [feature.signal_meter]
 switch = "SIGNAL_METER"

@@ -436,8 +436,10 @@ A refused level leaves the levels above it to their own rows: on a radio whose 1
 is refused there and H still transmits.
 
 A bad point elsewhere in the band refuses nothing. On a calibration point, only that point counts. When the top level is refused, DMR key-up uses the stepped ramp without the key-up plan (the plan needs the top drive). The debug
-link's `tx_drive` view key shows each level's drive (0 where refused). RADIO op 36 sets one transmission's drive
-([debuglink.md](debuglink.md)) to any value the DAC can give, up to its full scale (4095), past the top level's bound.
+link's `tx_drive` view key shows each level's drive (0 where refused), and `cal.grid` the calibration's frequency range
+per band (11.3). RADIO op 36 sets one transmission's drive ([debuglink.md](debuglink.md)) to any value the DAC can
+give, up to its full scale (4095), past the top level's bound. The PA drive sweep ([pa-keyup.md](pa-keyup.md) 7) sets
+the drive at once during an FM transmission, the loop closed; 0 opens the loop.
 
 **Power tuning** (`CONFIG_PA_TUNE`, `pa_tune_md9600.c`, [debuglink.md](debuglink.md) 3.31). A person can set their own
 byte for any of the four factory rows at any calibration point: 56 values, UHF 4 × 9 and VHF 4 × 5. The levels above
@@ -458,9 +460,13 @@ above), so nothing shows a tuned value in watts. Only a wattmeter into a dummy l
 
 ### 5.7 RSSI, noise, squelch
 
-Analog per band: VHF RSSI PA0, UHF RSSI PB0, VHF noise PC5, UHF noise PB1. A fit, not a measurement (?): V1/V2/V4
--135 dBm (VHF) / -145 dBm (UHF) + raw8 / 2; V5 -155 dBm + raw8 / 1.95 (raw8 = the 12-bit average >> 4). V26.45 has no
-dBm conversion (it compares raw readings with the calibration's squelch rows), so the V5 fit doesn't come from it. Calibration also has RSSI points at -120 and -70 dBm and squelch open / close rows (11.2).
+Analog per band: VHF RSSI PA0, UHF RSSI PB0, VHF noise PC5, UHF noise PB1. raw8 is the 12-bit average >> 4. V1-V4: -130
+dBm (VHF) / -128 dBm (UHF) + raw8 / 2. On a V1-V3 radio, a carrier stepped from -130 to -50 dBm at 155, 157.25 and 159.5
+MHz and five points over 420-450 MHz read 2.0 counts per dB from -115 dBm up: within 2 dB of the input on VHF and 4 dB
+on UHF, where the reading falls about 3 dB from the bottom of the band to the top. Under about -118 dBm the reading
+flattens at the receiver's noise: an empty channel reads -120 to -123 dBm, so the board reports a carrier from -112 dBm.
+V4A / V5: -155 dBm + raw8 / 1.95, a fit, not measured. The calibration's RSSI points at -120 and -70 dBm (11.2) are not
+used: on the measured radio they hold 30 and 100, where the input read about 25 and 116.
 
 The noise line follows the modulation. Under a -73 dBm NOAA carrier (VHF, 25 kHz), it reads about 100 counts in a pause and
 peaks at 900-1500 in speech for tens of ms; an empty channel holds 1700-1900 (first radio, 2026-11-03). The squelch
@@ -679,10 +685,11 @@ Everything else is unknown. DAC values are byte x 16.
 
 ### 11.3 Interpolation
 
-UHF points every 10 MHz from 400 MHz (index 0-8); VHF every 9.5 MHz from 136 MHz (0-4); linear between neighbors,
-extrapolated with the last slope above the top point, clamped to 0-4095. The factory also stored where it measured
-each point (the frequency tables of 11.2); RadioFoundry uses the fixed spacing above, where OpenRTX's MDx calibration
-reader keeps the stored frequencies. The `cal.*_khz` keys (19.6) show a radio's table, to check the spacing against.
+The points are evenly spaced between the transmit frequencies of the band's first and last pair (UHF 0x1B2 and 0x1F2,
+VHF 0x102 and 0x122, BCD MHz x 10). A band whose pairs hold no valid range uses UHF 400-480 or VHF 136-174 MHz. Values
+are linear between neighbors and held at the end points outside the range, clamped to 0-4095.
+The factory also stored where it measured each point (the frequency tables of 11.2); the `cal.*_khz` keys (19.6)
+show a radio's table, and `cal.grid` the grid in use.
 
 ---
 

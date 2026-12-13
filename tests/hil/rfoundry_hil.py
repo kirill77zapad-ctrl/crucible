@@ -986,6 +986,25 @@ class Radio:
             self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
         return self.core()
 
+    def dmr_call_target(self, cc=None, tg=None):
+        """After find_channel: (cc, dst, private) of a bench call the selected DMR channel plays. The channel's own
+        color code; a group call to its group talk target (always listened to), else a private call to the radio's own
+        ID, else the rig's tg (all call without one). A talk group outside the channel's receive list is seen
+        (call.rx_calls) but never played, so a rig value that differs from the channel is printed, not used."""
+        d = self.view(["dmr", "channel"])
+        ch_cc, target, own = d.get("ch.color_code"), int(d.get("dmr.target_id") or 0), int(d.get("dmr.own_id") or 0)
+        use_cc = int(ch_cc) if ch_cc is not None else cc
+        if target and d.get("dmr.target_private") != "1":
+            dst, private = target, False
+        elif own:
+            dst, private = own, True
+        else:
+            dst, private = (tg if tg is not None else 0xFFFFFF), False
+        if (cc is not None and use_cc != cc) or (tg is not None and (private or dst != tg)):
+            print(f"the channel ({d.get('ch.name')!r}) plays CC {use_cc} {'private ' if private else 'TG '}{dst}: the "
+                  f"bench calls that, not the rig's CC {cc} TG {tg}")
+        return use_cc, dst, private
+
     def find_channel(self, rx_hz, mode=None, duplex=None, simplex=False):
         """Select the first channel receiving on rx_hz (None: any frequency), in mode 'fm' / 'dmr' and, with duplex
         True / False, transmitting on another / the same frequency (simplex=True is duplex=False): the current zone
@@ -1022,7 +1041,8 @@ class _LineTx:
     """A bench board's tx or rx op (bench_line Request) as one of SdrBench's background jobs: .started once the board
     keyed (its "started" line) or started receiving (its rx header), .records an rx op's records, .done the done record ({"mode", "freq", "on_air_s", "cut", "dev_hz", "peak_hz", ...}) once it's over."""
 
-    def __init__(self, line, where, req, data=None):
+    def __init__(self, line, where, req, data=None, on_fault=None):
+        self.on_fault = on_fault    # on_fault(tx_fault, what): SdrBench._tx_fault, once the done record came
         self.started = threading.Event()
         self.over = threading.Event()      # the done record came (the stream may stay open after it)
         self.done = None
@@ -1064,6 +1084,8 @@ class _LineTx:
             raise subprocess.TimeoutExpired(f"bench board {self.req_op}", timeout)    # the caller's time ran out
         if self.done is None:
             raise RigError(f"bench board {self.req_op}: no done record ({self.req.replies[-3:]})")
+        if self.on_fault is not None and not self.req.canceled:     # we ended it: a cut key-up is no fault
+            self.on_fault(self.req.tx_fault, self.req_op)
         return self.done
 
     def poll(self):
@@ -1080,7 +1102,8 @@ class _LineJob:
     a Popen, with the tool's output lines in .lines (records and log lines, text with newlines; .out the records
     only) and their arrival on time.monotonic() in .stamps. Files the job writes (--ambe-out) land in file_dir."""
 
-    def __init__(self, line, where, req, file_dir=None):
+    def __init__(self, line, where, req, file_dir=None, on_fault=None):
+        self.on_fault = on_fault    # as _LineTx's, once the job ended
         self.lines, self.out, self.stamps = [], [], []
         self.started = threading.Event()
         self.returncode = None
@@ -1134,6 +1157,8 @@ class _LineJob:
         if not self.req.wait(timeout):
             raise subprocess.TimeoutExpired("bench board job", timeout)
         self._watch.join(5)
+        if self.on_fault is not None and not self.req.canceled:
+            self.on_fault(self.req.tx_fault, f"{self.req.req.get('job', {}).get('tool', 'job')}")
         return self.returncode
 
     def kill(self):
@@ -1291,8 +1316,10 @@ class SdrBench:
     do (a duplex repeater on a half-duplex board) skips, and a test that would wait longer than --bench-wait-max skips.
     Nothing transmits unless the run allowed it (--allow-rf)."""
 
-    def __init__(self, allow_rf=False, lease_max=300, wait_max=None, api=None, api_rx=None, api_level=None):
+    def __init__(self, allow_rf=False, lease_max=300, wait_max=None, api=None, api_rx=None, api_level=None,
+                 continue_on_bench_error=False):
         self.api = api
+        self.continue_on_bench_error = continue_on_bench_error  # a transmit fault warns instead of stopping the run
         self.api_rx = api_rx or api
         self.api_level = api_level      # the board's transmit level 0-255 (None: its own; an SDR ignores it)
         self.power_dbm = None           # an SDR's level, dBm at its antenna (None: its own); the steps are exact
@@ -1368,6 +1395,18 @@ class SdrBench:
             raise RuntimeError(f"bench board {what} failed: {e}")
         raise RigError(f"bench board {what} failed: {e}")
 
+    def _tx_fault(self, f, what):
+        """A transmit fault the board reported (bench_line.tx_fault_text): the bench sent something other than the
+        signal asked for, so the run stops as for any rig fault, unless --continue-on-bench-error"""
+        why = self._line().tx_fault_text(f) if isinstance(f, dict) else f
+        if why is None:
+            return
+        msg = f"the bench board's transmitter faulted during {what}: {why}"
+        if not self.continue_on_bench_error:
+            raise RigError(msg + " (--continue-on-bench-error goes on)")
+        import warnings
+        warnings.warn(msg + " (going on: --continue-on-bench-error)")
+
     @staticmethod
     def _tx_check(freq):
         """Refuse to key on a frequency outside the rig's tx_mhz (hil_config.py), in a pytest run"""
@@ -1438,7 +1477,7 @@ class SdrBench:
             req["session"] = self._api_session
         if expect_s:
             req["expect_s"] = round(float(expect_s), 1)
-        p = _LineJob(L, L.address(board), req, ambe_dir)
+        p = _LineJob(L, L.address(board), req, ambe_dir, on_fault=None if rx else self._tx_fault)
         self.bg.append(p)
         # A TX job says started once it has the modem (it may queue behind another session's job); a listen job
         # starts at once and says nothing until it hears something, so only a refusal is waited for
@@ -1490,7 +1529,7 @@ class SdrBench:
             # A bench board can lose about the first 30 ms of a keying: lead with carrier so no symbols go there
             fields.setdefault("lead_s", 0.04)
         req.update({k: v for k, v in fields.items() if v is not None})
-        t = _LineTx(L, L.address(self.api), req, data)
+        t = _LineTx(L, L.address(self.api), req, data, on_fault=self._tx_fault)
         self.bg.append(t)
         end = time.monotonic() + self.wait_max + 30      # it may queue behind another session's job
         while not t.started.wait(0.2) and not t.req.done.is_set() and time.monotonic() < end:
@@ -1679,6 +1718,20 @@ class SdrBench:
         self._api_session = s.replies[0]["session"]
         self._api_tx_reach = None
         self.leased = True
+        try:
+            try:
+                status = L.request(L.address(self.api), {"op": "status"})
+            except L.BenchLineError:
+                status = None       # no status: the stuck check is unknown here, as on a board without counters
+            stuck = L.tx_stuck_text(status)
+            if stuck is not None:   # board-wide: maybe another session's key, so a warning; our own keys still stop
+                import warnings
+                warnings.warn(f"the bench board at the session's start: {stuck}")
+        except BaseException:
+            s.cancel()
+            self._api_session = None
+            self.leased = False
+            raise
         try:
             yield
         finally:

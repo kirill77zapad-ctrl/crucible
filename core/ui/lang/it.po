@@ -4854,6 +4854,11 @@ msgid "Vibrate"
 msgstr "Vibrazione"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "Altoparlante micro"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DIGITAL_START_TONE"
 msgid "{Digital start tone|Digital start}"
 msgstr "{Tono inizio digitale|Inizio digitale}"
@@ -5514,6 +5519,11 @@ msgid "Advanced"
 msgstr "Avanzate"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "Non su questa radio"
+
+#: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 apri  Indietro"
@@ -5692,11 +5702,6 @@ msgstr "Su Giù: guadagno  Indietro: esci"
 msgctxt "SET_WHY_MIC_AGC_SETS_LEVEL"
 msgid "Mic AGC sets the level"
 msgstr "L'AGC mic imposta il livello"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "Non su questa radio"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
@@ -6514,6 +6519,16 @@ msgid "Registering"
 msgstr "Registrazione"
 
 #: core/ui/ui_screens.c
+msgctxt "WHY_NO_CODEC"
+msgid "No codec: voice off"
+msgstr "Niente codec: voce off"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr "{Chiamata Fase 2 saltata|Fase 2 saltata}"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
 msgid "Control channel"
 msgstr "Canale di controllo"
@@ -6612,11 +6627,6 @@ msgstr "Cifrato: solo ricezione"
 msgctxt "WHY_MODE_NOT_IN_BUILD"
 msgid "Mode: not in this build"
 msgstr "Modo: non in questa build"
-
-#: core/ui/ui_screens.c
-msgctxt "WHY_NO_CODEC"
-msgid "No codec: voice off"
-msgstr "Niente codec: voce off"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_NOT_RUNNING"

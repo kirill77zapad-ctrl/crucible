@@ -122,6 +122,13 @@
 #ifndef RADIO_SCAN_FM_PROBE_MS
 #define RADIO_SCAN_FM_PROBE_MS	350	// FM: a carrier without the RX tone yet (CTCSS detection takes 100-250 ms)
 #endif
+// FM with a CTCSS RX tone: the least time from the retune a carrier gets to match its tone, on every radio. A live
+// 151.4 Hz signal took about 510 ms on one receiver (gotchas 17.5), past the default dwell and probe; a board with a
+// shorter dwell is further short. Empty channels keep their dwell, and the probe ends when the carrier drops.
+// hal_radio_t.scan_ctcss_min_ms may ask for more
+#ifndef RADIO_SCAN_CTCSS_MIN_MS
+#define RADIO_SCAN_CTCSS_MIN_MS	700
+#endif
 #ifndef RADIO_SCAN_DMR_PROBE_MS
 #define RADIO_SCAN_DMR_PROBE_MS	700	// DMR: a carrier, waiting for bursts with the channel's color code (they come
 					// within a superframe of the modem's lock)

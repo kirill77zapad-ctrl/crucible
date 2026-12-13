@@ -290,7 +290,7 @@ four upper-case hex digits. At most 60 bytes; a longer line is not sent.
 ### 11.5 Voice
 
 P25's voice path encodes the mic with the 2400 bit/s encoder (`mbe2400_enc_frame`) on the memory the full-rate encoder
-uses (`p25VoiceBegin2400`): P25's mic gain, input leveling, DC block and mic gate apply. The encoder's choice is open
+uses (`p25VoiceBegin2400`): P25's mic gain, input leveling, DC block, mic gate and key-up (the first block silent, the second faded in, [p25.md](p25.md) 5.2) apply. The encoder's choice is open
 (Crucible ADR 012, decision 3): this is `MBE2400`'s encoder until it is decided.
 
 ### 11.6 Tests

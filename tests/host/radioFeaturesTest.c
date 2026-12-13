@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // The radio core's everyday features (docs/spec/radio-features.md): the scan, beep and battery modules on their own,
 // then scan, TX time-out warning, busy channel lockout, roger beep, 1750 Hz burst, VOX, battery monitor, receiver
 // battery saving and the DMR beeps through radio_sm.c, against a fake board whose receiver hears signals per frequency
@@ -1866,12 +1867,11 @@ static void test_scan_software_ctcss(void)
 	run(RADIO_SCAN_DWELL_MS + RADIO_SCAN_FM_PROBE_MS);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.tone_ok && hw.audio);
 
-	// A radio can take longer than the default window to decode a tone after a retune. The carrier is already
-	// present while the tone path settles, and the longer window should still end early if the carrier goes away.
+	// A radio can take longer than the dwell and FM probe to decode a tone after a retune: every radio gets
+	// RADIO_SCAN_CTCSS_MIN_MS from the retune (no board value needed). The carrier is already present while the tone
+	// path settles, and the longer window should still end early if the carrier goes away.
 	req(RREQ_SCAN, RSCAN_CANCEL);
-	hal_radio_t soft_radio = fake_radio;
-	soft_radio.scan_ctcss_min_ms = 700;
-	board.radio = &soft_radio;
+	CHECK(RADIO_SCAN_CTCSS_MIN_MS == 700 && fake_radio.scan_ctcss_min_ms == 0);
 	signal_on(0, 146940000, 30, no_tone);
 	req(RREQ_SCAN, RSCAN_ZONE);
 	run(350);
@@ -1894,6 +1894,23 @@ static void test_scan_software_ctcss(void)
 	hw.sig[0].hz = 0;
 	run(100);
 	CHECK(sm.view.zone_pos != 1);
+
+	// A board asking for more than the core's minimum gets it; one asking for less keeps the core's
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	hal_radio_t soft_radio = fake_radio;
+	soft_radio.scan_ctcss_min_ms = 900;
+	board.radio = &soft_radio;
+	signal_on(0, 146940000, 30, (subtone_t){ TONE_CTCSS, 1000 });
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(850);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE);
+	run(150);
+	CHECK(sm.view.zone_pos != 1);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	soft_radio.scan_ctcss_min_ms = 300;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(600);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE);
 	board.radio = &fake_radio;
 }
 
@@ -2081,7 +2098,7 @@ static void test_scan_ptt_and_modes(void)
 	CHECK(sm.view.zone_pos == 1);
 	run(250);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE);
-	run(400);
+	run(RADIO_SCAN_CTCSS_MIN_MS - 250 + 25);	// the CTCSS window from the retune, and a poll
 	CHECK(sm.view.zone_pos != 1);
 	hw.sig[0].tone = (subtone_t){ TONE_CTCSS, 1000 };
 	for (int i = 0; i < 400 && !(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
@@ -2686,6 +2703,36 @@ static void air_off(void)
 {
 	air.on = false;
 	hw.sig[0].hz = 0;
+}
+
+// The FM monitor latch (Quick > Monitor on an FM channel: the squelch held open) stays on across a channel change. On a
+// DMR channel it made the stack hear every talkgroup, any color code and slot, while digital monitor read Off, and
+// turning digital monitor off changed nothing. DMR hears all only with digital monitor (the hear all latch), as P25,
+// NXDN and YSF do (from lyra XE1POC's fork, CREDITS.md)
+static void test_fm_monitor_latch_not_dmr_hear_all(void)
+{
+	for (int dmon = 0; dmon <= 1; dmon++) {
+		start();
+		CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+		req(RREQ_MONITOR, 1);		// Quick > Monitor: the FM squelch latched open
+		CHECK(sm.view.monitor);
+		req(RREQ_ZONE_POS, 5);		// the DMR channel: talk group 9, no RX group list
+		run(100);
+		CHECK(sm.view.ch.mode == RADIO_MODE_DMR && !sm.view.dmr.hear_all_latch && !sm.view.dmr.hear_all);
+		if (dmon) {
+			req(RREQ_DMR_HEAR_ALL, 1);
+			CHECK(sm.view.dmr.hear_all_latch && sm.view.dmr.hear_all);
+		}
+		air_call(99, 300);		// a talkgroup the channel doesn't listen to
+		bool played = false, other = false;
+		for (int i = 0; i < 200; i++) {
+			run(25);
+			played |= sm.view.dmr.state == RDMR_RX;
+			other |= sm.view.dmr.state == RDMR_RX_OTHER;
+		}
+		CHECK(played == (dmon != 0) && other == !dmon);
+		air_off();
+	}
 }
 
 static void test_scan_skip_reply_window(void)
@@ -3794,6 +3841,84 @@ static void test_dual_wait(void)
 	settings_end(now);
 	radio_sm_init(&sm, now);
 	CHECK(sm.set.dual_delay_ms == RADIO_DUAL_DELAY_MS);
+}
+
+// A reply that opens the squelch on the poll before a look is due holds the receiver: the look must not retune away from
+// it before scan_poll sees the reception (from lyra XE1POC's fork, CREDITS.md). Checked at the first look and a later one
+static void test_dual_fm_reply_before_look(void)
+{
+	for (uint8_t revisit = 0; revisit < 2; revisit++) {
+		start();
+		add(8, "Far", 445900000, RADIO_MODE_FM);
+		memset(&zone2, 0, sizeof(zone2));
+		strcpy(zone2.name, "Far zone");
+		zone2.count = 1;
+		zone2.channels[0] = 8;
+		nzones = 2;
+		const radio_dual_ref_t home = { false, 0, 0 }, far = { false, 1, 0 };
+		dual(home, far, 0);
+		CHECK(far_call(far));
+		if (revisit) {
+			CHECK(wait_on(home, 500));
+			CHECK(wait_on(far, 500));
+		}
+		// To the poll after which a look is one poll away
+		bool edge = false;
+		for (uint32_t elapsed = 0; elapsed < 500; elapsed += RADIO_POLL_MS) {
+			uint32_t tuned_age = now - sm.scan.tuned_ms, phase_age = now - sm.scan.phase_ms;
+			uint32_t age = tuned_age < phase_age ? tuned_age : phase_age;
+			edge = on_ref(far) && !sm.dual_peek && sm.scan.phase == SCAN_PH_RESUME &&
+			       age + 2u * RADIO_POLL_MS == sm.scan.cfg.dwell_ms;
+			if (edge)
+				break;
+			run(RADIO_POLL_MS);
+		}
+		CHECK(edge);
+		signal_on(0, 445900000, 30, no_tone);
+		run(RADIO_POLL_MS);
+		CHECK(on_ref(far) && sm.view.state == RS_RX && hw.audio);
+		int rx_calls = hw.rx_calls;
+		for (uint32_t elapsed = 0; elapsed < 500; elapsed += RADIO_POLL_MS) {
+			run(RADIO_POLL_MS);
+			CHECK(on_ref(far) && sm.view.state == RS_RX && hw.audio && !sm.dual_peek);
+		}
+		CHECK(hw.rx_calls == rx_calls && sm.scan.phase == SCAN_PH_HOLD);
+		hw.sig[0].hz = 0;
+		CHECK(wait_on(home, 500));
+		dual_stop();
+	}
+}
+
+// Squelch 0 plays noise with no carrier: only a real reply stops the looks, noise alone does not
+static void test_dual_fm_open_squelch_wait(void)
+{
+	const radio_dual_ref_t home = { false, 0, 0 }, other = { false, 0, 4 };
+	for (uint8_t carrier = 0; carrier < 2; carrier++) {
+		start();
+		dual(home, other, 0);
+		req(RREQ_SQUELCH, -RADIO_SQUELCH_MAX);
+		CHECK(on_ref(home) && sm.view.squelch == 0);
+		req(RREQ_PTT, 1);
+		run(300);
+		CHECK(sm.view.state == RS_TX);
+		req(RREQ_PTT, 0);
+		if (carrier)
+			signal_on(0, 146520000, 30, no_tone);
+		run(RADIO_POLL_MS);
+		CHECK(on_ref(home) && sm.view.squelch == 0 && sm.view.state == RS_RX && hw.audio);
+		if (carrier) {
+			int rx_calls = hw.rx_calls;
+			run(500);
+			CHECK(on_ref(home) && hw.audio && sm.scan.phase == SCAN_PH_HOLD && !sm.dual_peek);
+			CHECK(hw.rx_calls == rx_calls);
+		} else {
+			CHECK(wait_on(other, 500));
+			CHECK(sm.dual_peek && sm.scan.phase == SCAN_PH_RESUME);
+			CHECK(wait_on(home, 500) && sm.view.squelch == 0);
+		}
+		dual_stop();
+	}
+	req(RREQ_SQUELCH, RADIO_SQUELCH_DEFAULT);
 }
 
 // A look at a DMR channel in the wait after a call: a receiver whose noise reading stays up on a DMR signal shows it
@@ -7037,7 +7162,7 @@ static unsigned vp_loads;
 voice_pack_err_t radio_voice_area_test_load(void)
 {
 	vp_loads++;
-	return voice_play_open(vp_read, NULL, sizeof vp_pack, true);
+	return voice_play_load_from(vp_read, NULL, sizeof vp_pack, true);
 }
 
 static void test_voice_requests(void)
@@ -7047,7 +7172,7 @@ static void test_voice_requests(void)
 	start();
 	settings(set_voice_off);		// explicit requests speak at every level, Off included
 	vp_size = voice_test_pack(vp_pack, keys, 4);
-	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
 	voice_stats_t v0, v1;
 	beep_stats_t b0, b1;
 	voice_get_stats(&v0);
@@ -7122,7 +7247,7 @@ static void test_voice_levels(void)
 	audio_mux_reset();
 	start();
 	vp_size = voice_test_pack(vp_pack, keys, 11);
-	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
 	const voice_clip_t *q;
 
 	// Off: a channel step says nothing
@@ -7278,7 +7403,7 @@ static void test_voice_text(void)
 					     "VOICE_WATTS", "VOICE_LETTER_K", "s", "talk to" };
 	// The radio as test_voice_levels left it, idle
 	vp_size = voice_test_pack(vp_pack, keys, 8);
-	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
 	const voice_clip_t *q = NULL;
 	static const char *const row[] = { "Settings", "Voice prompts", "50 s" };
 	static const uint8_t row_kind[] = { VOICE_PART_PHRASE, VOICE_PART_PHRASE, VOICE_PART_VALUE };
@@ -7350,7 +7475,7 @@ static void test_voice_no_pack(void)
 	start();
 	memset(vp_pack, 0xFF, sizeof vp_pack);	// the erased voice area
 	vp_size = sizeof vp_pack;
-	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_NONE && voice_play_pack() == NULL);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_NONE && voice_play_pack() == NULL);
 	settings(set_voice_3);
 	uint32_t n0 = vp_sentences();
 	beep_stats_t b0, b1;
@@ -7385,7 +7510,7 @@ static void test_voice_area_load(void)
 	start();
 	settings(set_voice_off);
 	vp_size = voice_test_pack(vp_pack, keys, 2);
-	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
 	unsigned loads = vp_loads;
 	voice_area_writing();
 	run(50);
@@ -7462,6 +7587,7 @@ int main(void)
 	test_zone_priority_reply_window();
 	test_scan_led();
 	test_scan_dmr_digital_monitor();
+	test_fm_monitor_latch_not_dmr_hear_all();
 	test_scan_monitor_press_across_stops();
 	test_scan_mixed_frequency();
 	test_scan_dmr_kept_timing();
@@ -7472,6 +7598,8 @@ int main(void)
 	test_standalone_vfo_swap();
 	test_dual_wait();
 	test_dual_digital_busy();
+	test_dual_fm_reply_before_look();
+	test_dual_fm_open_squelch_wait();
 	test_dual_resume_time();
 	test_dual_look_mutes_dmr();
 	test_dual_reply_window_kept();

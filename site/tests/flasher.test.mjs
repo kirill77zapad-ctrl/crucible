@@ -1325,9 +1325,12 @@ test("a release page never calls the build service", () => {
 	const api = src.slice(src.indexOf("async function api("));
 	assert.ok(api.indexOf("if (RELEASES) throw") > 0 && api.indexOf("if (RELEASES) throw") < api.indexOf("await fetch("),
 		"api() refuses before it fetches");
+	// guarded on the call's own line, or by the block it opens on the line before
 	for (const m of src.matchAll(/await requestBuild\(/g)) {
-		const line = src.slice(src.lastIndexOf("\n", m.index), m.index);
-		assert.ok(/RELEASES/.test(line), `requestBuild guarded: ${line.trim()}`);
+		const start = src.lastIndexOf("\n", m.index);
+		const line = src.slice(start, m.index);
+		const before = src.slice(src.lastIndexOf("\n", start - 1), start);
+		assert.ok(/RELEASES/.test(line) || /!RELEASES\)\s*\{\s*$/.test(before), `requestBuild guarded: ${line.trim()}`);
 	}
 });
 

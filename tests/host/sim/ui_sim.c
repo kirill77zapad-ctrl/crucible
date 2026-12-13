@@ -56,10 +56,11 @@
 //   satnow:<status>,<aos s>,<el tenths>   the tracked satellite's status (satellite_tracking_status_t), seconds to its
 //                       pass and signed elevation; satmax:<deg> the pass's maximum; satclipped: it runs past the forecast
 //   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
-//   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
-//                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
-//                       tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side on; why
-//                       a PTT the radio just refused, for that reason (RADIO_TRUNK_WHY_*, 11 blocked)
+//   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
+//                       builds), its follower in state 1 finding the system, 2 on the control channel, 3 following
+//                       talk group tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side
+//                       on; why a PTT the radio just refused, for that reason (RADIO_TRUNK_WHY_*, 11 blocked); p2 the
+//                       Phase 2 state (RADIO_P25_P2_*): 1 a wanted call just skipped, 3 skipped for want of a codec
 //   rx:<src>,<dst>,g|p[,name]   a DMR call starts (g = group, p = private to us); rxend ends it
 //   call:<src>,<dst>,g|p        a 2 s call, then 1 s of quiet
 //   msg:<src>,<text>    a text message arrives (_ = space); alert:<src>; emergency:<src>; privcall:<src>
@@ -1980,6 +1981,11 @@ void sim_lock_on_back(bool on)
 	board.lock_on_back = on;
 }
 
+void sim_no_key_lock(bool on)
+{
+	board.no_key_lock = on;
+}
+
 void sim_star_space(bool on)
 {
 	board.text_star_space = on;
@@ -2491,13 +2497,16 @@ static bool ref_trim;
 // A volume knob the MCU reads (Settings > Key lock > Knob when locked) only with a "knob:<percent>" token
 static bool knob_radio;
 static bool vol_held;		// ui_svc_volume_hold: the radio ignores the volume knob
+// A hand mic speaker (Settings > Sound > Hand mic speaker, CONFIG_SPEAKER_SELECT) only with the "spksel" token: Crucible
+// builds it off, and its row at the end of Sound would move the rows the flows count from there
+static bool spk_select;
 uint32_t ui_svc_features(void)
 {
 	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
 	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
 	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF) & ~(m17_radio ? 0 : UI_FEAT_M17) &
-	       ~(dstar_radio ? 0 : UI_FEAT_DSTAR);
+	       ~(dstar_radio ? 0 : UI_FEAT_DSTAR) & ~(spk_select ? 0 : UI_FEAT_SPEAKER_SELECT);
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
 static char sim_names[UI_NAME_COUNT][17];
@@ -3940,6 +3949,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_click_suppress = true;
 	sim_speakers = 0;
 	ref_trim = false;
+	spk_select = false;
 	knob_radio = false;
 	vol_held = false;
 	ui_svc_setting_set(UI_SET_KNOB_WHEN_LOCKED, 1);
@@ -5406,8 +5416,8 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #if CONFIG_P25_TRUNK
 	if (strcmp(t, "p25t") == 0) {
-		unsigned st = 0, tg = 0, reg = 0, tx = 0, why = 0;
-		if (arg == NULL || sscanf(arg, "%u,%u,%u,%u,%u", &st, &tg, &reg, &tx, &why) < 1 ||
+		unsigned st = 0, tg = 0, reg = 0, tx = 0, why = 0, p2 = 0;
+		if (arg == NULL || sscanf(arg, "%u,%u,%u,%u,%u,%u", &st, &tg, &reg, &tx, &why, &p2) < 1 ||
 		    st > RADIO_P25_TRUNK_VOICE) {
 			snprintf(err, len, "bad %s", t);
 			return false;
@@ -5418,6 +5428,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.p25.flags = RADIO_P25_ON | (tx ? RADIO_P25_TRUNK_TX : 0);
 		view.p25.trunk = (uint8_t)st;
 		view.p25.treg = (uint8_t)reg;
+		view.p25.p2 = (uint8_t)p2;
 		view.p25.dst = tg;
 		if (why) {
 			view.state = RS_TX_DENIED;
@@ -5930,6 +5941,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "posfmt") == 0 && arg != NULL) {	// posfmt:<n>, Settings > Location > Position format (UI_POS_*)
 		ui_svc_setting_set(UI_SET_POS_FORMAT, (int32_t)strtol(arg, NULL, 10));
+		return true;
+	}
+	if (strcmp(t, "spksel") == 0) {		// this radio has a hand mic speaker (hal_radio_t.speaker_select)
+		spk_select = true;
 		return true;
 	}
 	if (strcmp(t, "trim") == 0) {		// this radio has a reference trim (hal_radio_t.ref_trim)

@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // HR_C7000 FM receive audio (fm_rx_audio.h, modem-hrc7000.md 8.5). In FM the modem writes its demodulated audio into
 // two 256-sample halves of its RX RAM in turn and raises system interrupt bit 14 as each fills (every 32 ms). The DMR
 // glue owns that interrupt and calls half_ready for the bit; it copies the half into the ring. The radio task polls
@@ -120,16 +122,16 @@ void hrc_fm_rx_listen_hook(void (*listen)(bool on))
 	listen_fn = listen;
 }
 
+// The capture first, the listen hook only once it runs: the hook switches the board's speaker route (on one board the
+// amplifier goes off under an open squelch while the source changes), and a start that fails is retried each second
+// while APRS listens, so a failed one must not touch it (from lyra XE1POC's fork, CREDITS.md)
 bool hrc_fm_rx_afsk_start(void)
 {
+	if (!hrc_fm_rx_start()) {
+		return false;
+	}
 	if (listen_fn != NULL) {
 		listen_fn(true);
-	}
-	if (!hrc_fm_rx_start()) {
-		if (listen_fn != NULL) {
-			listen_fn(false);
-		}
-		return false;
 	}
 	return true;
 }

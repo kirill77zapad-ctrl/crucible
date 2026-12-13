@@ -9,6 +9,41 @@ v0.13.3.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## Unreleased
+
+- **The radio rejects incomplete programming command headers.** If the connection stalls before a command header
+  arrives in full, the radio rejects it and drops the pending write sector when applicable. From RadioFoundry.
+  Not yet checked on a radio.
+- **No click each second on the APRS frequency.** On the DM-32UV and DM-36 with APRS receive on, a receive
+  start that failed (right after a digital channel, for example) switched the speaker route off and on again, once a
+  second while it kept failing. A failed start now leaves the speaker alone. From the DM32-nxdn-p25 fork. Not yet
+  checked on a radio.
+- **No click or low first word at key-up on P25 and YSF VW.** The microphone's switch-on burst in the first
+  20 ms of a transmission was encoded, and it also set the transmit leveling as if you had shouted. That block now goes
+  out as silence and the next one fades in. From the DM32-nxdn-p25 fork. Not yet checked on a radio.
+- **Digital monitor on DMR only when it is on.** With Quick > Monitor on an FM channel, a change to a DMR channel played
+  every talkgroup on any color code and slot while Digital monitor read Off. The FM monitor no longer counts as
+  digital monitor. From the DM32-nxdn-p25 fork. Not yet checked on a radio.
+- **Dual watch keeps an FM reply that starts as a look is due.** A reply that opened the squelch just before the radio's
+  short look at the other channel was cut off by the look; the radio now holds the reply. From the DM32-nxdn-p25 fork.
+  Not yet checked on a radio.
+- **SNMP does not answer over the air unless you turn it on.** On radios with the SNMP agent (the DM-32UV, DB25-D PRO
+  and DM-36 images), any station could send a DMR IP packet to the radio's ID, read its status with the community
+  `public` and make it transmit the answer. The agent now drops requests that arrive over the air until you allow them:
+  `tools/rfoundry_debug.py snmp set flags rf_on`, or set `rfoundryAgentRfAnswers.0` true over SNMP on the USB link with
+  the write community. This applies after the update to every radio, also one that answered the air before. SNMP over
+  USB works as before. Writes over the air still also need `rf_write` and a write community. Events you send to an RF
+  manager radio (`snmp set rf_manager`) are not affected. Not yet checked on a radio.
+- **Scan stops on a CTCSS repeater on every radio.** While an FM carrier is present, scan now waits up to 700 ms from
+  tuning the channel for its CTCSS tone, as the MD-9600 has since v0.9.2. Before, the other radios gave the tone 425 to
+  500 ms, and a slow match (a weak repeater) let the scan pass the channel. Empty channels are scanned
+  as fast as before. Not yet checked on a radio.
+- **DB25-D PRO: scan keeps its 150 ms listen per channel.** RadioFoundry's bench timing for this radio came in with the
+  upstream merge, but its 110 ms listen is not used: the v0.13.2 scan fix was confirmed on a PRO at 150 ms.
+- **AT-D578UV AES receive keeps voice frames in order.** The SCT driver aligns the first burst with the privacy
+  header and gives the modem time to deliver the matching voice frames. From RadioFoundry. Replayed in the host
+  harness on Crucible. Upstream checked it on a radio.
+
 ## v0.13.3, December 12, 2026
 
 - **Battery percentage holds while you transmit.** On the MD-UV380, MD-UV390 (the Plus 10 W too) and DM-1701, the

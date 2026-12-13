@@ -12,12 +12,17 @@ calibrationTest: $(HERE)calibrationTest.c $(HERE)../calibration_uvf.c $(HERE)../
 calibrationTestMduv380: $(HERE)calibrationTest.c $(HERE)../calibration_uvf.c $(HERE)../uvf.h $(CORE)/radio/cal_curve.h
 	$(CC) $(CFLAGS) -DTEST_MDUV380=1 -I$(ROOT)/hal -I$(ROOT)/platform/stm32f4 -Wshadow -I$(dir $<).. -o $@ $(filter %.c,$^)
 
+# The power levels from the rows (power_uvf.h, radio/pa_level.h)
+TESTS   += uvfPowerTest
+uvfPowerTest: $(HERE)powerTest.c $(HERE)../power_uvf.h $(CORE)/radio/pa_level.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
+
 # The backlight PWM steps (#330)
 TESTS   += backlightTest
 backlightTest: $(HERE)backlightTest.c $(HERE)../backlight_uvf.h $(ROOT)/tests/host/fuzz.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/tests/host -Wshadow -o $@ $(filter %.c,$^)
 
-# Transmit power tuning (pa_tune_uvf.c) on the calibration reader: a five-level radio, a nine-level one with its own
+# Transmit power tuning (pa_tune_uvf.c) on the calibration reader: a five-level radio, an eight-level one with its own
 # cap, and the switch off
 UVF_PAT_H := $(HERE)../uvf.h $(ROOT)/hal/hal_pa_tune.h $(CORE)/radio/cal_curve.h
 TESTS   += uvfPaTuneTest uvfPaTuneTestCap uvfPaTuneTestOff
@@ -28,9 +33,10 @@ uvfPaTuneTestCap: $(HERE)paTuneTest.c $(HERE)../pa_tune_uvf.c $(HERE)../calibrat
 uvfPaTuneTestOff: $(HERE)paTuneTest.c $(HERE)../pa_tune_uvf.c $(HERE)../calibration_uvf.c $(UVF_PAT_H)
 	$(CC) $(CFLAGS) -DCONFIG_PA_TUNE=0 -I$(ROOT)/hal -I$(ROOT)/platform/stm32f4 -Wshadow -I$(dir $<).. -o $@ $(filter %.c,$^)
 
-run-boards:: calibrationTest calibrationTestMduv380 backlightTest uvfPaTuneTest uvfPaTuneTestCap uvfPaTuneTestOff
+run-boards:: calibrationTest calibrationTestMduv380 uvfPowerTest backlightTest uvfPaTuneTest uvfPaTuneTestCap uvfPaTuneTestOff
 	./calibrationTest
 	./calibrationTestMduv380
+	./uvfPowerTest
 	./backlightTest
 	./uvfPaTuneTest
 	./uvfPaTuneTestCap

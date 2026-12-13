@@ -569,7 +569,6 @@ settings_load_t settings_init(void)
 		}
 		live.vfo_memory_stamp = 0;	// encoding only, never an in-memory setting
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
-		power_levels_check(&live);
 		aes_migration_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		agc_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		nxdn_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
@@ -582,9 +581,14 @@ settings_load_t settings_init(void)
 			}
 		}
 	}
+	uint8_t levels = live.power_levels;	// as loaded (settings_power_levels_loaded reads it from saved)
+	power_levels_check(&live);	// the defaults hold the board's count: nothing to do
 	storage_unlock();
 	saved = live;
-	dirty = fw_update_defaults();	// saved once, so the store holds what the radio runs
+	// The board's count goes into the next save: until then each start would read the record as of the old count
+	saved.power_levels = levels;
+	bool fw = fw_update_defaults();	// saved once, so the store holds what the radio runs
+	dirty = fw || levels != live.power_levels;
 	return (settings_load_t)stats.load;
 }
 
@@ -599,6 +603,22 @@ bool settings_fw_build_check(settings_t *s, uint32_t build)
 	// a board with one speaker
 	s->trim_flags &= (uint8_t)~SETTINGS_SPEAKER_MASK;
 	return true;
+}
+
+uint8_t settings_power_levels_loaded(void)
+{
+	storage_quick_lock();
+	uint8_t n = saved.power_levels;	// the stored record's until a save writes the board's
+	storage_quick_unlock();
+	return n;
+}
+
+void settings_power_levels_keep_loaded(void)
+{
+	storage_quick_lock();
+	live.power_levels = saved.power_levels;	// saves keep the old count, so the next start migrates again
+	dirty = memcmp(&live, &saved, sizeof(live)) != 0;
+	storage_quick_unlock();
 }
 
 // Before settings_init: the defaults

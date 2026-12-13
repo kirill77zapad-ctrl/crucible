@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The radio's MIB and its notifications (see snmpMib.h). Object names and numbers: RFC 3418 (system, snmp),
 // docs/spec/RFOUNDRY-MIB.txt (the enterprise subtree).
 #include <stddef.h>
@@ -312,7 +313,7 @@ static bool get(const snmpMib_t *mib, uint8_t id, snmpValue_t *v)
 			n = (cfg->rfTrapGapS != 0) ? cfg->rfTrapGapS : SNMP_RF_TRAP_GAP_DEFAULT;
 			break;
 		case AG_RF_ANSWERS:
-			n = TRUTH(!(cfg->flags & SNMP_CFG_RF_OFF));
+			n = TRUTH(snmpRfAnswers(cfg));
 			break;
 		case AG_RF_WRITE:
 			n = TRUTH(cfg->flags & SNMP_CFG_RF_WRITE);
@@ -391,6 +392,7 @@ static void commit(const snmpMib_t *mib, uint8_t id, const snmpValue_t *v)
 		flag(cfg, SNMP_CFG_AUTH_TRAPS, one);
 		break;
 	case AG_RF_ANSWERS:
+		flag(cfg, SNMP_CFG_RF_ON, one);
 		flag(cfg, SNMP_CFG_RF_OFF, !one);
 		break;
 	case AG_RF_WRITE:

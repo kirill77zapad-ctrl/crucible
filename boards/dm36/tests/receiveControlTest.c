@@ -386,8 +386,12 @@ static void test_fm_squelch_value(void)
 	mode = RADIO_MODE_FM;
 }
 
+// The modem's registers: set_mode keeps C7_RF_MODE's receive gain bits (radio_dm32.c)
+static uint32_t c7_regs[0x400];
+
 int main(void)
 {
+	modem.regs = c7_regs;
 	test_fm_squelch_value();
 	test_mode_change();
 	test_aprs_receive_mute();

@@ -415,13 +415,16 @@ static void test_assembly(void)
 	cps_feed(r + 4, 4, now);
 	CHECK(out_len == 19 && out[0] == 'R' && memcmp(out + 3, data, 16) == 0 && !cps_mid_request());
 	now += 10;
-	// ... but a piece that never gets its rest is answered '-' after the stall
+	// A radio-info request split across reads is refused if its header never arrives in full.
+	uint8_t info[8] = { 'R', 9, 0, 0, 0, 0, 0, 0x20 };
 	out_len = 0;
-	cps_feed(r, 4, now);
+	cps_feed(info, 4, now);
 	now += CPS_STALL_MS;
 	cps_feed(NULL, 0, now);
-	CHECK(is_nak());
+	CHECK(is_nak() && !cps_mid_request());
 	now += 10;
+	request(info, sizeof(info), 0);
+	CHECK(out_len == 3 + 46 && out[0] == 'R' && out[2] == 46);
 	// Two requests in one chunk: two replies
 	uint8_t two[16] = { 'R', 1, 0, 0, 0x50, 0x00, 0, 4, 'R', 1, 0, 0, 0x50, 0x04, 0, 4 };
 	request(two, 16, 0);

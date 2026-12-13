@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # USB Network Mode
 
@@ -281,9 +282,19 @@ tools/rfoundry_snmp.py -c MySecret set 12.152.116.66 sysName.0 s:Q0TST
 tools/rfoundry_debug.py snmp status                     # the agent's settings and counters
 ```
 
-Other radios can query this radio over the air at its own 12.x.y.z address (read only unless you allow writes).
-Events over the air go only to a manager radio you name (`tools/rfoundry_debug.py snmp set rf_manager <DMR ID>`). Apart
-from emergencies, they go at most once a minute. Nothing is encrypted. SNMP community names travel as plain text.
+The radio does not answer SNMP requests that arrive over the air until you allow it. Then other radios can query
+this radio at its own 12.x.y.z address (read only unless you also allow writes). Each answer is a transmission.
+
+```
+tools/rfoundry_debug.py snmp set flags rf_on            # answer over the air (read only)
+tools/rfoundry_snmp.py -c MySecret set 12.152.116.66 rfoundryAgentRfAnswers.0 i:1   # the same over SNMP
+tools/rfoundry_debug.py snmp set flags 0                # back to the default: no answers over the air
+```
+
+`snmp set flags` sets every flag at once: name each one you want on, for example `rf_on,auth_traps`.
+
+Events over the air go only to a manager radio you name (`tools/rfoundry_debug.py snmp set rf_manager <DMR ID>`), with or
+without answers over the air. Apart from emergencies, they go at most once a minute. Nothing is encrypted. SNMP community names travel as plain text.
 
 ## Network over the programming cable (PPP)
 

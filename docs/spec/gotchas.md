@@ -1062,7 +1062,8 @@ Symptom: a zone scan passes an FM memory with a 151.4 Hz RX tone, but the same m
 manually. The DC tracker started at zero on a biased ADC input, so the first tone windows failed the detector's
 AC-power test. The detector opened at 650 ms in a host reproduction, after the 150 ms dwell and 350 ms probe.
 Start the tracker at the first sample after a reset, as the DCS slicer does. An over-the-air signal still took
-about 510 ms to match after a retune. The board can extend the acquisition window for a CTCSS carrier.
+about 510 ms to match after a retune, so every radio gives a CTCSS carrier at least 700 ms from the retune
+(`RADIO_SCAN_CTCSS_MIN_MS`); a board can ask for more. A board with a shorter dwell was shorter still.
 Empty channels keep their usual dwell, and a probe ends early when the carrier drops (`test_scan_software_ctcss`).
 
 **17.6 An FM noise reading that falls too little on a carrier.**

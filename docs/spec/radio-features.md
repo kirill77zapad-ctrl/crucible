@@ -47,7 +47,7 @@ quick changes therefore never reads back a value from before its own last change
 | `rx_save` | 0 (off) | receiver battery saving: sleep 200, 400 or 800 ms per 125 ms awake (1-3; 125 ms gives three squelch readings, so a wake hears a DMR portable's carrier, on one slot of two) |
 | `rx_save_idle_s` | 10 | battery saving starts after this long without activity |
 | `battery_off_s` | 0 (never) | switch off after this long with the battery critical |
-| `backlight_dim_s`, `backlight_off_s` | 30, 120 | for the UI's backlight policy (`radio_backlight_pct`, 5.3) |
+| `backlight_dim_s`, `backlight_off_s` | 30, 120; both 0 on a radio with no battery | for the UI's backlight policy (`radio_backlight_pct`, 5.3). A radio on a fixed supply (`CAP_NO_BATTERY`) leaves its screen on: it is read at a glance rather than operated, and has no battery to save. Either way the user sets the times in Settings > Display > Backlight Dim/Off |
 
 TX time-out: one implementation for FM and DMR. A channel's codeplug `tot_s` wins; 0 there means the radio's
 `tot_s`. The value in effect is `tot_s` in the core view, and the DMR call stack gets the same value. Open-firmware
@@ -92,9 +92,10 @@ tuned channel or frequency is the core view's as usual.
 Each stop lasts the dwell, 150 ms from the retune. Its first 50 ms are the settle: readings then belong to the previous
 frequency and are ignored. A signal is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
 A carrier that isn't active yet earns a probe: 350 ms on FM channels that need a tone (CTCSS detection takes 100 to
-250 ms), 700 ms on DMR; other FM channels move on at once. A board can provide a longer CTCSS acquisition
-window from retune through the end of the probe; a carrier still has to be present for the probe to start or
-continue. A software decoder starts its DC tracker at the first ADC sample after each retune ([gotchas](gotchas.md)
+250 ms), 700 ms on DMR; other FM channels move on at once. A channel with a CTCSS RX tone gets at least 700 ms
+from the retune through the end of its probe on every radio (`RADIO_SCAN_CTCSS_MIN_MS`, [gotchas](gotchas.md) 17.5);
+a board can ask for more (`hal_radio_t.scan_ctcss_min_ms`). A carrier still has to be present for the probe to start
+or continue, so an empty channel keeps its dwell. A software decoder starts its DC tracker at the first ADC sample after each retune ([gotchas](gotchas.md)
 17.5). These are defaults, as overridable board defines
 (`SCAN_SETTLE_MS`, `RADIO_SCAN_DWELL_MS`, `RADIO_SCAN_FM_PROBE_MS`, `RADIO_SCAN_DMR_PROBE_MS`,
 `RADIO_SCAN_AIR_PROBE_MS`): a board whose receiver was measured on the SDR bench overrides them in its `board.mk`. A value is
@@ -203,7 +204,7 @@ A valid swap stops a standalone frequency scan first. Each memory retains its ow
 | The same pair again | Only the selection changes: no retune, the stop goes on (cheap; the UI asks again on every change) |
 | A new pair | The receiver stays where it is when that channel is still one of the two (a call it holds too), else it tunes the selected one |
 | A signal | Holds the receiver as in a scan, then the wait (`dual_delay_ms`, below). Resume mode stop counts as carrier: a signal never ends the watch |
-| The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A look hears a carrier as a scan stop does: on a digital channel by its noise or its strength, once the settle has passed (a look doesn't move the scan's strength floor). A signal found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held: the receiver goes back and the wait goes on. A DMR call that starts during the look is muted: the DMR stack has no voice sink while a look runs (`dmr_look_mute`, followed every poll, so a look ended by a tune, a stop or PTT gives it back), and the view shows no reception. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. A look that hears nothing clears the bit, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
+| The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A look hears a carrier as a scan stop does: on a digital channel by its noise or its strength, once the settle has passed (a look doesn't move the scan's strength floor). A signal found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held: the receiver goes back and the wait goes on. A DMR call that starts during the look is muted: the DMR stack has no voice sink while a look runs (`dmr_look_mute`, followed every poll, so a look ended by a tune, a stop or PTT gives it back), and the view shows no reception. An FM reply whose squelch has opened takes the receive hold before the next look can start; at squelch 0 it needs a carrier, so open noise doesn't stop the looks. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. A look that hears nothing clears the bit, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
 | DMR reply window | Holds the selected channel while it runs (PTT talks there). On the other channel it doesn't |
 | PTT | Tunes the selected channel first if the receiver is on the other, and transmits there. The watch goes on: after the transmission (DMR: after its tail) the selected channel waits (`dual_delay_ms`, with looks at the other), and a reply holds it |
 | Monitor down | Tunes the selected channel first if the receiver is on the other, then acts as without the watch (FM: squelch open; DMR: digital monitor on the release). The watch pauses there while the key is held |
@@ -1106,6 +1107,35 @@ the radio. No new view field: `follow_volume` already filters the knob (2 %, the
 `hal_radio_t.spk_voice_db`: that many dB on DMR's, NXDN's and P25's decoded voice at every step, through the peak limiter
 of 3.6 (`core/dsp/miclimit.h`), so loud speech is held under full scale rather than clipped. The gain goes on before
 beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `p25VoiceTest` (`testSpkVoiceGain`).
+
+### 4.2a Speaker outputs (CONFIG_SPEAKER_SELECT)
+
+Some radios have a speaker besides the one in the body: a speaker microphone's, wired to the microphone connector.
+The body speaker always plays; the other is the user's to switch on beside it, in Settings > Sound > Hand mic speaker.
+Which radios have one is in the [feature matrix](../feature-matrix.md).
+
+A board with one names it in `hal_radio_t.speaker_outputs`, a set of `SPK_OUT_*` bits, and switches the set in
+`hal_radio_t.speaker_select(outputs)`:
+
+| Bit | The speaker |
+|---|---|
+| `SPK_OUT_HANDSET` | the one in the hand microphone |
+
+`speaker_out_available()` (`core/radio/speaker_out.h`) is the set this radio has, 0 where it has none, and the row is
+then left out of Settings (`UI_FEAT_SPEAKER_SELECT`). `radio_set_speaker_out(outputs)` masks the set to that one
+before handing it to the board, so a settings record written on a radio with more outputs, or by a later firmware,
+switches on nothing this board can drive. The UI applies the setting at start-up and on every change
+(`ui_svc_apply`), and the board drives its own pins from its speaker path, so a sound already playing moves without a
+gap.
+
+The body speaker is never in the set: it is not the user's to switch off. How the board carries the audio to the
+other speaker, and whether its amplifier is shared with the body speaker's, is the board's own business
+([feature matrix](../feature-matrix.md) for which radios have one, and the radio's hardware page for its wiring).
+
+This is not 4.4, which is a second path to the *same* amplifier for while the stream's own output can't be heard.
+
+Stored in `settings_t.sound_flags` (`SETTINGS_SOUND_HANDSET_SPK`); a record written before it reads as off. Test:
+`speakerOutTest`.
 
 ### 4.3 Signaling tones (CONFIG_SIG_TONES)
 

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // UV380 family power tuning (pa_tune_uvf.c) on the calibration reader (calibration_uvf.c) with a synthetic working
-// copy and a fake store: the description (rows, points, range from the high row or the radio's cap, the levels and
-// which of them are fixed), the factory values, a table refused for range or order with nothing stored, a stored table
+// copy and a fake store: the description (rows, points, range from the high row or the radio's cap, the levels, none
+// of them fixed), the factory values, a table refused for range or order with nothing stored, a stored table
 // laid over the calibration's power rows, the store failing, back to factory, and a stored table that no longer passes
-// ignored at start-up. Built for a five-level radio (fixed lowest levels, no cap of its own) and with -DTEST_CAP for a
-// nine-level one with its own cap, and with the switch off (uvfPaTuneTestOff).
+// ignored at start-up. Built for a five-level radio (no cap of its own) and with -DTEST_CAP for an eight-level one
+// with its own cap, and with the switch off (uvfPaTuneTestOff).
 #include <stdio.h>
 #include <string.h>
 #include "config.h"
@@ -26,11 +26,11 @@ static int failures;
 #if TEST_CAP
 const uvf_variant_t uvf_variant = { .cal_k = { { 610, 1000, 850, 1300 }, { 650, 1000, 860, 1700 } },
 				    .pa_tune_max = { 125, 170 } };
-const board_t board = { .power_count = 9 };
+const board_t board = { .power_count = 8 };
 #define VHF_MAX		125
 #define UHF_MAX		170
 #else
-static const uvf_power_band_t power5[2] = { { { 517, 800 }, { 723, 791 } }, { { 339, 620 }, { 838, 809 } } };
+static const uvf_power_band_t power5[2] = { { { 723, 791 } }, { { 838, 809 } } };
 const uvf_variant_t uvf_variant = { .cal_k = { { 610, 1000, 850, 1300 }, { 650, 1000, 860, 1700 } }, .power5 = power5 };
 const board_t board = { .power_count = 5 };
 #define VHF_MAX		128	// the high row's top: 120 + 2 x 4
@@ -143,9 +143,7 @@ static void test_describe(void)
 	CHECK(pt->bands[1].point_hz[0] == 400000000u && pt->bands[1].point_hz[8] == 480000000u);
 	CHECK(pt->bands[0].min == 11 && pt->bands[0].max == VHF_MAX);
 	CHECK(pt->bands[1].min == 11 && pt->bands[1].max == UHF_MAX);
-	for (uint8_t l = 0; l < pt->levels; l++) {
-		CHECK(pt->level_fixed(l) == (uvf_variant.power5 != NULL && l < 2u));
-	}
+	CHECK(pt->level_fixed == NULL);	// every level from the calibrated rows (power_uvf.h)
 	// The factory values: the table's power rows, lowest first
 	CHECK(pt->factory(0, 0, 0) == 30 && pt->factory(0, 1, 4) == 64 && pt->factory(0, 3, 4) == 128);
 	CHECK(pt->factory(1, 2, 3) == 103 && pt->factory(1, 3, 8) == 176);

@@ -312,8 +312,16 @@ void radio_settings_default(radio_settings_t *s)
 	s->rx_save = 0;		// off until the board's receiver sleep is verified on the bench
 	s->rx_save_idle_s = 10;
 	s->battery_off_s = 0;
-	s->backlight_dim_s = 30;
-	s->backlight_off_s = board.backlight_dims_only ? 0 : 120;
+	// A radio on vehicle power leaves its screen on (the menu's "Never"): it is read at a glance while driving, and
+	// there is no battery to save. A handheld dims after 30 s and goes dark after 2 minutes.
+	// This is keyed on the radio having no battery, so it holds for every mobile, the ones added later included:
+	// don't make it a per-board opt-in (`CAP_NO_BATTERY` already says which radios these are). It is only the
+	// default, and it is overridden two ways: the user picks any dim and off pair in Settings > Display > Backlight
+	// Dim/Off, and once a value is stored (settings_t.rs_stored) that is what the radio starts with instead. A board
+	// that needs to differ should say why here rather than add a flag of its own
+	bool fixed_supply = !board_has_battery();
+	s->backlight_dim_s = fixed_supply ? 0 : 30;
+	s->backlight_off_s = fixed_supply ? 0 : 120;
 	s->reply_s = RADIO_REPLY_CODEPLUG;
 	s->roam_rssi_dbm = -105;	// ROAM_RSSI_DEFAULT
 	s->roam_hyst_db = 6;		// ROAM_HYST_DEFAULT
@@ -1099,7 +1107,8 @@ static void outputs(radio_sm_t *sm)
 	    (sm->view.p25.flags & RADIO_P25_PLAYED) != 0) {
 		green = true;
 		digital_rx = true;
-		open = radio_p25_modem_pcm();	// the modem's stream reaches the speaker through the board's path
+		// The modem's stream (or, on a Phase 2 voice channel, its voice) reaches the speaker through the board's path
+		open = radio_p25_speaker_path(sm->view.p25.p2);
 	}
 #endif
 #if CONFIG_NXDN
@@ -2828,7 +2837,10 @@ static void dmr_configure(radio_sm_t *sm)
 	cfg.talk_target.id = sm->one_shot ? sm->one_shot_id : sm->manual ? sm->manual_id : sm->talk_id;
 	cfg.talk_target.private_call = sm->one_shot ? sm->one_shot_private : sm->manual ? sm->manual_private :
 		sm->talk_private;
-	cfg.listen.hear_all = sm->view.monitor || hear_all_on(sm) || mode_searching(sm);
+	// Digital monitor is the hear all latch alone, as on P25, NXDN and YSF. The FM monitor latch (the squelch held open,
+	// Quick > Monitor on an FM channel) outlives a change to a DMR channel: taken as hear all there, it played every
+	// talkgroup while digital monitor read Off (from lyra XE1POC's fork, CREDITS.md)
+	cfg.listen.hear_all = hear_all_on(sm) || mode_searching(sm);
 	// Digital monitor hears everything on the frequency: any color code, either timeslot (dmr-voice.md 1)
 	cfg.listen.any_cc = cfg.listen.both_ts = cfg.listen.hear_all;
 	cfg.listen.groups = sm->listen;
@@ -3246,7 +3258,7 @@ static void dmr_end(radio_sm_t *sm)
 		sm->hear_all_latch = false;	// and so does the hear all latch
 		sm->view.dmr.hear_all_latch = false;
 	}
-	sm->view.dmr.hear_all = sm->view.monitor;
+	sm->view.dmr.hear_all = false;
 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
 	sm->view.dmr.active = false;
 	sm->view.dmr.state = RDMR_IDLE;
@@ -6613,7 +6625,12 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 		sc->phase_ms = sm->dual_wait_ms;
 		return true;
 	}
-	if (sc->phase != SCAN_PH_RESUME || sm->view.monitor || now_ms - sc->tuned_ms < dwell ||
+	// An FM reply whose squelch opened on the last poll hasn't reached scan_poll yet: it takes the hold there before a
+	// look can retune away from it. At squelch 0 it needs a carrier, as scan_service's own test does, so open noise
+	// doesn't stop the looks (from lyra XE1POC's fork, CREDITS.md)
+	bool fm_reply = sm->view.ch.mode == RADIO_MODE_FM && sm->view.state == RS_RX &&
+			(sm->view.squelch != 0 || carrier_heard(sm->view.squelch, st->noise));
+	if (sc->phase != SCAN_PH_RESUME || sm->view.monitor || fm_reply || now_ms - sc->tuned_ms < dwell ||
 	    now_ms - sc->phase_ms < dwell) {
 		return false;
 	}
@@ -6766,9 +6783,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	bool fm_tone = tone_needed(sm);
 	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
 			   fm_tone ? RADIO_SCAN_FM_PROBE_MS : 0;
-	if (fm_tone && sm->view.ch.rx_tone.type == TONE_CTCSS &&
-	    board.radio->scan_ctcss_min_ms > sc->cfg.dwell_ms + sc->cfg.probe_ms) {
-		sc->cfg.probe_ms = board.radio->scan_ctcss_min_ms - sc->cfg.dwell_ms;
+	uint16_t ctcss_min = board.radio->scan_ctcss_min_ms > RADIO_SCAN_CTCSS_MIN_MS ? board.radio->scan_ctcss_min_ms :
+			     RADIO_SCAN_CTCSS_MIN_MS;
+	if (fm_tone && sm->view.ch.rx_tone.type == TONE_CTCSS && ctcss_min > sc->cfg.dwell_ms + sc->cfg.probe_ms) {
+		sc->cfg.probe_ms = ctcss_min - sc->cfg.dwell_ms;
 	}
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
@@ -11384,11 +11402,6 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 #endif
 	if (sm->view.monitor != (req->arg == 1)) {
 		sm->view.monitor = req->arg == 1;
-#if CONFIG_DMR
-		if (sm->dmr_running) {
-			dmr_configure(sm);	// DMR: hear all while held
-		}
-#endif
 		outputs(sm);
 		changed(sm);
 	}

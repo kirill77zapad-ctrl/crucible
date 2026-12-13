@@ -32,8 +32,9 @@
 // the 6 dB BK4819_BW_DMR leaves out after the demodulator (4 with it), and
 // received from -2500 to +2500 Hz off. make DB25D_DMR_AF_GAIN=N replaces it
 #ifndef DB25D_DMR_AF_GAIN
-#define DB25D_DMR_AF_GAIN	8u
+#define DB25D_DMR_AF_GAIN	8
 #endif
+_Static_assert(DB25D_DMR_AF_GAIN >= 0 && DB25D_DMR_AF_GAIN <= 15, "DB25D_DMR_AF_GAIN is 0x48 bits 3:0 (0-15)");
 
 static hrc7000_t *modem;
 
@@ -43,15 +44,25 @@ static hrc7000_t *modem;
 static const hrc_rfburst_board_t rf_board = { .on = db25d_burst_on, .off = db25d_burst_off };
 #endif
 
+#if CONFIG_AIR
+// The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -573, 1664, -6427, 27833, -7438, 1919, -463, -130 };
+const hal_baseband_t db25d_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
+#endif
+
 static const hrc_dmr_board_t dmr_board = {
 #if DB25D_DMR_TX
 	.burst = &rf_board, .tx_end = db25d_dmr_tx_end,
+#endif
+#if CONFIG_AIR
+	.copy = &db25d_copy,
 #endif
 };
 
 // The speaker source for the modem's PCM (audio_pcm.c): the ring (prompt FIFO) on, or off. The modem's FM playback
 // (AUDIO_CONTROL b6) is the radio's: on in FM receive with the FM line out route, off in DMR (radio_db25d.c rx_set,
-// hrc7000_fm_rx / fm_idle / dmr_enter), and a beep plays beside it. The modem's line out reaches the speaker
+// hrc7000_fm_rx / fm_idle / dmr_enter; while APRS listens the squelch, speaker_pins()), and a beep plays beside
+// it. The modem's line out reaches the speaker
 // amplifier with PTC18 low (radio_db25d.c speaker_pins())
 static void speaker_pcm(bool on)
 {

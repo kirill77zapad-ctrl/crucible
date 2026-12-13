@@ -967,3 +967,24 @@ def test_p25_calibration_local_roundtrip(home):
     after = r.core()
     for key in ("mode", "rx_hz", "tx_hz", "channel_number"):
         assert after[key] == before[key], (key, before, after)
+
+
+@pytest.mark.feature("debuglink")
+def test_brightness_override(radio):
+    """SETTING 38 holds the backlight at a brightness without storing it (debuglink.md 3.8): the light follows it while
+    awake, 0 gives the stored setting back, and the stored set.brightness never changes."""
+    radio.ensure_awake()
+    stored = radio.view(["audio"]).get("set.brightness")
+    try:
+        for pct in (50, 10):
+            radio.link.setting("brightness", pct)
+            radio.link.wake()
+            radio.wait_for(lambda v, p=pct: as_int(v.get("ui.backlight")) == p, sections=("link",),
+                           what=f"backlight {pct} %")
+            assert radio.view(["audio"]).get("set.brightness") == stored
+    finally:
+        radio.link.setting("brightness", 0)
+    radio.link.wake()
+    if stored is not None:
+        radio.wait_for(lambda v: as_int(v.get("ui.backlight")) == as_int(stored), sections=("link",),
+                       what="the stored brightness back")

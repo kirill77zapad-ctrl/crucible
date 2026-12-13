@@ -197,7 +197,7 @@ SNMP_OP_SET, SNMP_OP_COMMUNITY, SNMP_OP_TEST_TRAP = range(3)
 SNMP_FIELDS = {"flags": 0, "rf_manager": 1, "rf_gap_s": 2, "trap_port": 3}
 # SNMP_CFG_* bits (core/snmp/snmpMib.h)
 SNMP_FLAGS = {"off": 0x01, "rf_off": 0x02, "rf_write": 0x04, "usb_traps_off": 0x08, "auth_traps": 0x10,
-              "rf_call_traps": 0x20}
+              "rf_call_traps": 0x20, "rf_on": 0x40}
 # DL_APRS_OP_SET fields (core/debuglink/debuglink_proto.h)
 APRS_FIELDS = {name: i for i, name in enumerate(
     ["tx", "region", "freq_hz", "ssid", "lat", "lon", "pos_src", "interval_s", "smart", "via", "dmr_dst", "level",
@@ -312,7 +312,7 @@ SETTINGS = {"tot_s": 1, "tot_warn_s": 2, "bcl": 3, "roger_beep": 4, "tx_inhibit"
             "roam_probe": 23, "roam_check_s": 24, "roam_beacon_s": 25, "roam_beacon_len_s": 26, "roam_survey": 27,
             "rpt_beacon": 28, "mic_gain": 29, "dual_delay_ms": 30, "enc_options": 31,
             "zs_offers": 32, "sfr_cwid": 33, "sfr_rx": 34, "ref_trim": 35,
-            "tones_off": 36, "gps": 37, "ref_trim_vhf": 38, "mdc_id": 120, "mdc_when": 121, "mdc_roger": 122,
+            "tones_off": 36, "gps": 37, "ref_trim_vhf": 38, "handset_spk": 39, "mdc_id": 120, "mdc_when": 121, "mdc_roger": 122,
             "voice_level": 123, "voice_phonetic": 124,
             "tone_hold": 125, "sql_floor_vhf": 126, "sql_floor_uhf": 127, "brightness": 128}
 

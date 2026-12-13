@@ -24,7 +24,7 @@ typedef struct {
 // CRC too (after a pack is written; a start reads only the header). The result stays until the next load
 voice_pack_err_t voice_play_load(bool verify);
 // The same through any read callback (host tests, a pack in RAM)
-voice_pack_err_t voice_play_open(voice_read_fn read, void *ctx, uint32_t area_size, bool verify);
+voice_pack_err_t voice_play_load_from(voice_read_fn read, void *ctx, uint32_t area_size, bool verify);
 // Close the pack (its area is being written): VOICE_PACK_NONE until the next load
 void voice_play_unload(void);
 // The last load's result (VOICE_PACK_NONE before the first)

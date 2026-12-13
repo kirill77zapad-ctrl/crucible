@@ -38,7 +38,7 @@ static uint8_t tail;		// blocks the audio side played (audio side writes)
 static bool done;		// every block of the sentence is in the ring
 static bool stop_req;		// stop at the next block
 
-voice_pack_err_t voice_play_open(voice_read_fn read, void *ctx, uint32_t area_size, bool verify)
+voice_pack_err_t voice_play_load_from(voice_read_fn read, void *ctx, uint32_t area_size, bool verify)
 {
 	voice_stop();
 	playing = false;
@@ -62,7 +62,7 @@ voice_pack_err_t voice_play_load(bool verify)
 		voice_play_unload();
 		return status;
 	}
-	return voice_play_open(flash_read, NULL, size, verify);
+	return voice_play_load_from(flash_read, NULL, size, verify);
 }
 
 void voice_play_unload(void)
