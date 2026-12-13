@@ -125,6 +125,12 @@ type Recorder struct {
 	seen       map[string]bool // key fields seen
 	missing    map[string]string
 	last       map[string]string
+
+	// the window's capture log (livelog.go): memory only
+	log      []LogEntry
+	logID    int64
+	logFirst int64
+	capture  int
 }
 
 func (r *Recorder) now() time.Time {
@@ -165,6 +171,8 @@ func (r *Recorder) Start(intervalMs int, plan any) error {
 	r.facts, r.samples, r.sampleErrs, r.markers, r.changes = nil, 0, 0, nil, nil
 	r.restarts, r.gaps, r.dropped, r.lastUptime, r.haveUptime, r.lastSample = 0, 0, 0, 0, false, time.Time{}
 	r.seen, r.missing, r.last = map[string]bool{}, map[string]string{}, map[string]string{}
+	r.resetLogLocked()
+	r.logLocked(utc(now), 0, "start", fmt.Sprintf("Recording started: a sample every %g s", float64(intervalMs)/1000))
 	return r.writeLocked(map[string]any{"type": "header", "schema": Schema, "app": "crucible-debug-recorder",
 		"app_version": r.AppVersion, "host_utc": utc(now), "interval_ms": intervalMs, "plan": plan,
 		"note": "Diagnostic values only, filtered by an allowlist; see manifest.json"})
@@ -199,6 +207,7 @@ func (r *Recorder) changeLocked(state, detail string) error {
 	if len(r.changes) < MaxMarkers {
 		r.changes = append(r.changes, c)
 	}
+	r.logLocked(c.HostUTC, c.ElapsedMs, "status", statusText(c.State, c.Detail))
 	return r.writeLocked(map[string]any{"type": "status", "host_utc": c.HostUTC, "elapsed_ms": c.ElapsedMs,
 		"state": c.State, "detail": c.Detail})
 }
@@ -225,6 +234,7 @@ func (r *Recorder) Facts(f Facts) error {
 	}
 	r.facts = &Facts{Version: ver, Support: sup, ImageSHA256: sha, Errors: errs}
 	now := r.now()
+	r.logLocked(utc(now), r.elapsed(now), "facts", factsText(ver, errs))
 	return r.writeLocked(map[string]any{"type": "facts", "host_utc": utc(now), "elapsed_ms": r.elapsed(now),
 		"version": ver, "support": sup, "image_sha256": sha, "missing": errs, "omitted_keys": d1 + d2})
 }
@@ -302,6 +312,7 @@ func (r *Recorder) Sample(s Sample) error {
 	if len(errs) > 0 {
 		r.sampleErrs++
 	}
+	r.logLocked(utc(now), r.elapsed(now), "sample", sampleText(s.Seq, s.DurationMs, sections, errs))
 	return r.writeLocked(map[string]any{"type": "sample", "seq": s.Seq, "host_utc": utc(now), "elapsed_ms": r.elapsed(now),
 		"duration_ms": s.DurationMs, "radio_ms": radioMs, "sections": sections, "errors": errs, "omitted_keys": omitted})
 }
@@ -339,6 +350,7 @@ func (r *Recorder) Mark(label string) (Marker, error) {
 		m.UptimeMs = &up
 	}
 	r.markers = append(r.markers, m)
+	r.logLocked(m.HostUTC, m.ElapsedMs, "marker", "Marker: "+m.Label)
 	rec := map[string]any{"type": "marker", "host_utc": m.HostUTC, "elapsed_ms": m.ElapsedMs, "label": m.Label}
 	if m.UptimeMs != nil {
 		rec["last_uptime_ms"] = *m.UptimeMs
@@ -373,6 +385,7 @@ func (r *Recorder) Stop() error {
 	err := r.writeLocked(map[string]any{"type": "end", "host_utc": utc(now), "elapsed_ms": r.elapsed(now),
 		"samples": r.samples, "markers": len(r.markers), "restarts": r.restarts, "gaps": r.gaps, "omitted_keys": r.dropped})
 	r.recording = false
+	r.logLocked(utc(now), r.elapsed(now), "stop", fmt.Sprintf("Recording stopped: %d samples, %d markers", r.samples, len(r.markers)))
 	r.f.Sync()
 	if cerr := r.f.Close(); err == nil {
 		err = cerr
@@ -389,6 +402,7 @@ func (r *Recorder) Discard() error {
 		return ErrRecording
 	}
 	r.discardLocked()
+	r.resetLogLocked()
 	return nil
 }
 

@@ -27,6 +27,7 @@ const (
 // Plan is what the frontend samples.
 type Plan struct {
 	Sections          []guard.Section `json:"sections"`
+	Display           []guard.Section `json:"display"` // read only for the status line, never recorded
 	DefaultIntervalMs int             `json:"default_interval_ms"`
 	MinIntervalMs     int             `json:"min_interval_ms"`
 	MaxIntervalMs     int             `json:"max_interval_ms"`
@@ -79,7 +80,7 @@ func (a *App) ServiceShutdown() error {
 }
 
 func (a *App) Plan() Plan {
-	return Plan{Sections: guard.Sections, DefaultIntervalMs: intervalDefault, MinIntervalMs: intervalMin,
+	return Plan{Sections: guard.Sections, Display: guard.Display, DefaultIntervalMs: intervalDefault, MinIntervalMs: intervalMin,
 		MaxIntervalMs: intervalMax, Simulated: a.simulated, Version: Version, WorkDir: a.rec.Dir}
 }
 
@@ -138,6 +139,9 @@ func (a *App) StopRecording() error                        { return a.rec.Stop()
 func (a *App) Live() recording.Live                        { return a.rec.Live() }
 func (a *App) Preview() (recording.Preview, error)         { return a.rec.Preview() }
 func (a *App) Discard() error                              { return a.rec.Discard() }
+
+// LogSince is the capture log's lines after the id the window has (internal/recording/livelog.go).
+func (a *App) LogSince(after int64) recording.LogPage { return a.rec.LogSince(after) }
 
 // Export asks where to save the ZIP and writes it. An empty path: the user cancelled.
 func (a *App) Export() (string, error) {
