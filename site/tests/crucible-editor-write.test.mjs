@@ -6,12 +6,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { CodeplugImage, EDITOR_REGIONS } from "../static/js/codeplug/image.js";
+import { CodeplugImage, EDITOR_REGIONS, IDDB_HEADER } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, newChannel } from "../static/js/codeplug/model.js";
 import { decodeGeneral } from "../static/js/codeplug/records.js";
 import { areaForWrite, decodeArea, getValue, putArea, setValue, encodeArea } from "../static/js/codeplug/kv.js";
-import { CpsSerial, idDbEnd, iddbRanges, dbRanges, dbEnd } from "../static/js/codeplug/transport.js";
-import { readHeaderAt as nxdnHeader } from "../static/js/codeplug/nxdnid.js";
+import { CpsSerial, idDbEnd, iddbRanges, dbRanges, dbEnd, NXDN_ONLY } from "../static/js/codeplug/transport.js";
+import { readHeaderAt as nxdnHeader, ranges as nxdnRanges } from "../static/js/codeplug/nxdnid.js";
+import * as nxdn from "../static/js/codeplug/nxdnid.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
 import { readHeader, write as writeDb, convert as convertDb } from "../static/js/codeplug/iddb.js";
 import { readSlots, writeSlots, MARKER } from "../static/js/codeplug/keys.js";
@@ -62,9 +63,10 @@ const ALPHA = who(codeplug("ALPHA", 9990001, 1).bytes), BRAVO = who(codeplug("BR
 // The editor with one codeplug open
 function editor() {
 	const e = { said: null, dialog: null, offered: null };
-	const S = { conn: null, areaSource: null, history: { reset() {} }, iddbChanged: false };
+	const S = { conn: null, areaSource: null, history: { reset() {} }, iddbChanged: false, dbEdits: { dmr: false, nxdn: false } };
 	const ctx = {
-		S, ...P, areaForWrite, usableUid, encode, decodeArea, identityText: (g) => `${g.radioName} ${g.dmrId}`, idDbEnd, iddbRanges, dbRanges, dbEnd, nxdnHeader, hasDb: (b) => !!readHeader(b) || !!nxdnHeader(b), equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
+		S, ...P, areaForWrite, usableUid, encode, decodeArea, identityText: (g) => `${g.radioName} ${g.dmrId}`, idDbEnd, iddbRanges, dbRanges, dbEnd, nxdnHeader,
+		IDDB_HEADER, NXDN_ONLY, nxdnRanges, confirmDialog: (text, label, go) => { e.confirm = { text, go }; }, hasDb: (b) => !!readHeader(b) || !!nxdnHeader(b), equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
 		RADIOS, dbHeader: readHeader, readSlots, keysReview: () => null, estimate: () => 1, fmtNum: String, madeFor: () => [],
 		problems: () => [], t: (k) => k, list: (x) => x.join(), diag: { note() {} }, sizedRadio: (tr) => tr.radio,
 		loadRadioImage: async () => null, keepRadioImage() {}, otherLayoutNote() {}, refresh() {}, show() {},
@@ -511,6 +513,100 @@ test("a draft keeps that its database was changed, but not that one was removed"
 	assert.equal(e.S.iddbChanged, true);
 	e.open(codeplug("ALPHA", 9990001, 1), { iddbChanged: true });
 	assert.equal(e.S.iddbChanged, false);
+});
+
+// --- The NXDN ID directory alone (nxdn-iddb.md 5.3): never a DMR byte, over the CPS FakeCpsRadio speaks ---
+
+const CALLS = [{ id: 7, call: "N0AAA" }, { id: 300, call: "K9ZZ" }];
+// A radio holding a DMR database and a directory
+function withBoth() {
+	const img = withDb(codeplug("BRAVO", 9990002, 2));
+	nxdn.place(img, CALLS);
+	return new FakeCpsRadio({ board: "r", image: img.bytes, uid: 0x22 });
+}
+// the sectors a write sends
+function sectors(e) {
+	const sent = [], tr = e.S.conn.transport, ws = tr.writeSector.bind(tr);
+	tr.writeSector = (a, runs) => {
+		sent.push(a);
+		return ws(a, runs);
+	};
+	return sent;
+}
+const dmrSector = (b) => (a) => iddbRanges({ bytes: b }).some(([x, y]) => a + 4096 > x && a < y);
+
+test("an NXDN change alone, added, replaced or removed in the editor, is written without a DMR sector", async () => {
+	for (const edit of [(m) => nxdn.place(m.base, [...CALLS, { id: 9, call: "N0NEW" }]), (m) => nxdn.place(m.base, [{ id: 7, call: "N0BBB" }]),
+		(m) => nxdn.erase(m.base)]) {
+		const e = editor(), b = withBoth();
+		e.plug(b);
+		await e.read();
+		const was = db(b.spi);
+		edit(e.model());
+		e.ctx.iddbEdited("nxdn");
+		assert.equal((await e.ask()).iddb, true);
+		const sent = sectors(e);
+		await e.write();
+		assert.equal(e.said, "editor.write_done");
+		assert.ok(sent.length && !sent.some(dmrSector(b.spi)), `no DMR sector: ${sent.map((x) => x.toString(16))}`);
+		assert.deepEqual(db(b.spi), was);
+		assert.deepEqual(nxdn.read(b.spi)?.units ?? null, nxdn.read(encode(e.model()).bytes)?.units ?? null);
+		assert.equal(e.S.iddbChanged, false);
+	}
+});
+
+test("an NXDN change after a read that skipped the DMR database is refused, nothing written", async () => {
+	const e = editor(), b = withBoth();
+	e.plug(b);
+	await e.read();
+	// as readRadio() leaves a skipped database: the model's header erased, the radio's database not known
+	e.model().base.bytes.fill(0xFF, IDDB_HEADER[0], IDDB_HEADER[1]);
+	e.S.conn.dbKnown = false;
+	nxdn.place(e.model().base, [{ id: 5, call: "N5SKIP" }]);
+	e.ctx.iddbEdited("nxdn");
+	const before = b.spi.slice();
+	await e.ask();
+	const sent = sectors(e);
+	assert.equal(await e.write({ iddb: true }), "editor.nxdn.dmr_changed");
+	assert.deepEqual(sent, []);
+	assert.ok(equal(b.spi, before));
+});
+
+test("an NXDN change on a file's own DMR database is asked first, then replaces the radio's whole", async () => {
+	const e = editor(), b = withBoth();
+	const file = withDb(codeplug("ALPHA", 9990001, 1), [DB[0]]);
+	e.open(file);
+	e.plug(b);
+	nxdn.place(e.model().base, [{ id: 5, call: "N5FILE" }]);
+	e.ctx.iddbEdited("nxdn");
+	await e.ask();
+	const before = b.spi.slice();
+	await e.write({ iddb: true });
+	assert.ok(e.confirm && equal(b.spi, before), "asked, nothing written yet");
+	e.said = null;
+	e.confirm.go();
+	for (let i = 0; i < 500 && !e.said; i++) await new Promise((done) => setTimeout(done, 5));
+	assert.equal(readHeader(b.spi).count, 1);
+	assert.deepEqual(nxdn.read(b.spi).units, [{ id: 5, call: "N5FILE" }]);
+});
+
+test("undo and drafts keep whether the DMR database or only the directory changed", () => {
+	const e = editor(), m = decode(withDb(codeplug("ALPHA", 9990001, 1)));
+	e.ctx.load(m, "file");
+	const nx = m.base.clone();
+	nxdn.place(nx, CALLS);
+	e.S.history = { undo: (x) => { x.base = nx; return ""; } };
+	e.ctx.undo();
+	assert.deepEqual({ ...e.S.dbEdits }, { dmr: false, nxdn: true });
+	e.S.history = { undo: (x) => { x.base = withDb(codeplug("ALPHA", 9990001, 1), [DB[0]]); return ""; } };
+	e.ctx.undo();
+	assert.deepEqual({ ...e.S.dbEdits }, { dmr: true, nxdn: true });
+	e.S.history = { reset() {} };
+	e.open(withDb(codeplug("ALPHA", 9990001, 1)), { iddbChanged: true, dbEdits: { dmr: false, nxdn: true } });
+	assert.deepEqual({ ...e.S.dbEdits }, { dmr: false, nxdn: true });
+	// a draft from before the editor kept it: a DMR change, written whole as before
+	e.open(withDb(codeplug("ALPHA", 9990001, 1)), { iddbChanged: true });
+	assert.deepEqual({ ...e.S.dbEdits }, { dmr: true, nxdn: false });
 });
 
 // --- The parts ---

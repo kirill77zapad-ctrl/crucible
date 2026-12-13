@@ -86,13 +86,6 @@ const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 // A DMR ID database or an NXDN ID directory in the image
 const hasDb = (b) => !!dbHeader(b) || !!nxdnHeader(b);
 
-// The ID database changed here: kind "dmr" (the DMR database: a write replaces it whole) or "nxdn" (the NXDN ID
-// directory alone)
-function iddbEdited(kind) {
-	S.iddbChanged = true;
-	S.dbEdits = { ...S.dbEdits, [kind]: true };
-}
-
 // texts, iddbChanged, dbEdits: a restored draft's, from before the edits it holds. A removed database isn't kept as a
 // change. A draft from before dbEdits was kept counts its change as a DMR one (written whole, as it was then)
 function load(model, name, { fromRadio = false, texts = partTexts(model.base.bytes), iddbChanged = false, dbEdits = null } = {}) {
@@ -110,6 +103,13 @@ function load(model, name, { fromRadio = false, texts = partTexts(model.base.byt
 	otherLayoutNote(model);
 	refresh();
 	draftSoon();
+}
+
+// The ID database changed here: kind "dmr" (the DMR database: a write replaces it whole) or "nxdn" (the NXDN ID
+// directory alone)
+function iddbEdited(kind) {
+	S.iddbChanged = true;
+	S.dbEdits = { ...S.dbEdits, [kind]: true };
 }
 
 // A codeplug made by another editor whose tag ids clash with ours (codeplug/foreign.js): one warning, kept above the
