@@ -12,6 +12,11 @@ goes blank while the radio scans, and works with any radio that runs Crucible or
 It is a standalone side project: its own Go module, outside the firmware, the site and the release images. It sends
 nothing anywhere. No account, no upload, no telemetry.
 
+**Download.** The site's [Tools page](https://tinker.wc8mi.net/crucible/tools/index.html#debug-recorder) links each
+version's downloads for Windows, macOS and Linux, with their SHA-256 sums and first-open steps. They are the assets of
+a GitHub release of its own, `debug-recorder-v<version>`, apart from the firmware releases. How they are made and
+checked: [packaging/README.md](packaging/README.md).
+
 ## What it reads
 
 Only these debug link requests reach the port. The native side refuses every other frame
@@ -108,6 +113,7 @@ make test       # go vet, go test -race, node --test frontend/test/
 make app        # macOS: bin/Crucible Debug Recorder.app with Crucible's icon (unsigned unless SIGN_ID is set)
 make windows    # bin/crucible-debug-recorder.exe, cross-built
 make run-sim    # the app with a simulated radio whose backlight goes off after 90 s
+SIGN_ID="<identity>" DOCKER_HOST=ssh://<x86_64 host> packaging/release.sh   # the release downloads (packaging/README.md)
 ```
 
 `cmd/vendorjs` also copies Crucible's mark from `docs/crucible/brand` (the header logo and the macOS app icon), so the
@@ -131,8 +137,9 @@ No build is notarized, and none is uploaded anywhere by these commands.
   More info, then Run anyway, if Windows offers it. A managed computer's policy or Smart App Control can block
   unsigned apps with no such option; then the app cannot run on that computer. Do not turn off those protections.
 
-Linux needs a C compiler, GTK 4.10 or later and WebKitGTK 6.0 (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`: Debian 13 or
-Ubuntu 24.04; Debian 12's GTK 4.8 is too old). Wails' own C code prints deprecation warnings there. Run the build
+Building on Linux needs a C compiler, GTK 4.10 or later and WebKitGTK 6.0 (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`:
+Debian 13 or Ubuntu 24.04; Debian 12's GTK 4.8 is too old). The AppImage uses the system's GTK and WebKitGTK too
+(`libgtk-4-1`, `libwebkitgtk-6.0-4`): it bundles neither. Wails' own C code prints deprecation warnings there. Run the build
 inside the Crucible tree: `cmd/vendorjs` reads `../../site/static/js`.
 
 ## Validation on a radio
@@ -170,9 +177,9 @@ what the screen showed.
 
 | | Built | Tested |
 |---|---|---|
-| macOS arm64 | yes | unit tests, the simulated radio in the GUI (connect, record, markers, disconnect and reconnect, stop, summary). The status line and capture log: unit tests and the window in headless Chrome against a stand-in runtime (760x600 and 980x760) |
-| Windows amd64 | cross-built | no |
-| Linux amd64 | yes, in Docker (Debian 13) | Go tests pass there; no GUI run |
+| macOS (universal: arm64 and x86_64) | yes; release disk image signed with an Apple Development identity, not notarized | unit tests, the simulated radio in the GUI (connect, record, markers, disconnect and reconnect, stop, summary). The release app from the mounted disk image starts with `-simulate` on Apple silicon, natively and as x86_64 under Rosetta; not run on an Intel Mac. The status line and capture log: unit tests and the window in headless Chrome against a stand-in runtime (760x600 and 980x760) |
+| Windows amd64 | cross-built; release ZIP | the PE header and the ZIP are checked; not yet run on Windows |
+| Linux x86_64 | yes, in Docker (Ubuntu 24.04); release AppImage | Go tests pass there; the release AppImage starts with `-simulate` and draws its window under Xvfb in clean Debian 13 and Ubuntu 24.04 containers, without FUSE |
 | A real radio | | no: the validation above is still to do |
 
 The save dialog is native, and the GUI smoke test did not drive it; the export it calls is covered by the Go tests.

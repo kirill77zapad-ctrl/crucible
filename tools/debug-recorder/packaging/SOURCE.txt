@@ -1,0 +1,20 @@
+Crucible Debug Recorder @VERSION@: corresponding source
+=======================================================
+
+This package is the complete source of the Crucible Debug Recorder @VERSION@ release downloads, from the Crucible
+repository at commit @COMMIT@ (https://github.com/wc8mi/crucible).
+
+  tools/debug-recorder/          The recorder (GPL-3.0-or-later, LICENSE), with every Go module it uses in vendor/
+  tools/debug-recorder/packaging The scripts that made the release downloads (packaging/README.md)
+  site/static/js/                The site's debug link client, which the app embeds (MIT, LICENSE-MIT)
+  docs/crucible/brand/           Crucible's mark, the app's logo and icon (MIT, LICENSE-MIT)
+  appimage-runtime/              The source of the AppImage runtime at the start of the Linux download: type2-runtime at
+                                 the commit of its 20251108 release, and the libfuse and squashfuse releases its build
+                                 uses (packaging/RUNTIME.txt)
+
+Build the app for this computer (Go 1.27.4; on Linux also a C compiler, GTK 4.10+ and WebKitGTK 6.0 headers):
+
+  cd tools/debug-recorder
+  make
+
+The release downloads themselves: tools/debug-recorder/packaging/README.md.

@@ -6,3 +6,5 @@ frontend/shared/
 bin/
 *.zip
 *.jsonl
+# Release packages (packaging/release.sh): published as release assets, never committed
+dist/

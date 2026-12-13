@@ -78,6 +78,13 @@ firmware, links these Go modules into its binary. None is copied into the tree; 
 | [Wails](https://github.com/wailsapp/wails) v3.1.0 | Lea Anthony and the Wails contributors | MIT ([LICENSES/MIT.txt](LICENSES/MIT.txt)) | The desktop window, the Go to JavaScript calls and events, the save dialog |
 | [go.bug.st/serial](https://github.com/bugst/go-serial) v1.8.0 | Cristian Maglie and contributors | BSD-3-Clause ([LICENSES/BSD-3-Clause.txt](LICENSES/BSD-3-Clause.txt)) | Serial port access and the USB port list |
 | [golang.org/x/sys](https://go.googlesource.com/sys), [golang.org/x/term](https://go.googlesource.com/term) | The Go Authors | BSD-3-Clause ([LICENSES/BSD-3-Clause.txt](LICENSES/BSD-3-Clause.txt)) | System calls, through the two modules above |
+| [go-ole](https://github.com/go-ole/go-ole) v1.3.0 | Yasuhiro Matsumoto and contributors | MIT ([LICENSES/MIT.txt](LICENSES/MIT.txt)) | Windows only: COM calls to WebView2, through Wails |
+| [godbus](https://github.com/godbus/dbus) v5.2.2 | Georg Reinke and contributors | BSD-2-Clause ([LICENSES/BSD-2-Clause.txt](LICENSES/BSD-2-Clause.txt)) | Linux only: D-Bus, through Wails |
+
+Its release downloads ([packaging](tools/debug-recorder/packaging/README.md)) carry each target's license notices in
+`THIRD_PARTY_NOTICES.txt`. The Linux AppImage starts with the [AppImage type2 runtime](https://github.com/AppImage/type2-runtime)
+(MIT; it contains libfuse, LGPL-2.1, and squashfuse, zstd, zlib, mimalloc and musl), used unchanged as the AppImage
+project publishes it; its source is in the recorder's source download.
 
 Third-party libraries and fonts (FreeRTOS, TinyUSB, the STM32 HAL and CMSIS, the fonts) keep their own licenses, in
 [LICENSES/](LICENSES/), in each submodule and in `platform/<platform>/THIRD_PARTY`.
