@@ -75,7 +75,8 @@ make windows    # bin/crucible-debug-recorder.exe, cross-built
 make run-sim    # the app with a simulated radio whose backlight goes off after 90 s
 ```
 
-Linux needs `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` (Debian and Ubuntu names) and a C compiler. Run the build
+Linux needs a C compiler, GTK 4.10 or later and WebKitGTK 6.0 (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`: Debian 13 or
+Ubuntu 24.04; Debian 12's GTK 4.8 is too old). Wails' own C code prints deprecation warnings there. Run the build
 inside the Crucible tree: `cmd/vendorjs` reads `../../site/static/js`.
 
 ## MD-9600 validation (on the owner's hardware)
@@ -112,7 +113,7 @@ what the screen showed.
 |---|---|---|
 | macOS arm64 | yes | unit tests, the simulated radio in the GUI (connect, record, markers, disconnect and reconnect, stop, summary) |
 | Windows amd64 | cross-built | no |
-| Linux amd64 | see the pull request | no GUI run |
+| Linux amd64 | yes, in Docker (Debian 13) | Go tests pass there; no GUI run |
 | A real radio | | no: the validation above is still to do |
 
 The save dialog is native, and the GUI smoke test did not drive it; the export it calls is covered by the Go tests.
