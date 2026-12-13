@@ -431,12 +431,11 @@ test("accepts bulletin satellites with manually supplied frequency profiles", ()
 	const customText = `Manual satellite\n1 99001U 26001A   26317.20662175  .00008559  00000+0  16132-3 0  9998\n2 99001  51.6325 282.6584 0007349  20.2588 339.8690 15.49346920594858\n`;
 	const catalog = parseTleCatalog(customText);
 	const profile = { catalog_id: 99001, rx_hz: 145900000, tx_hz: 435100000, tx_tone_tenths: 885 };
-	const bundle = buildTleBundle(catalog, [99001], {
-		now: new Date("2026-11-14T00:00:00Z"), profiles: [profile],
-	});
+	const now = new Date("2026-11-14T00:00:00Z");
+	const bundle = buildTleBundle(catalog, [99001], { now, profiles: [profile] });
 	assert.deepEqual(bundle.profiles, [profile]);
-	assert.throws(() => buildTleBundle(catalog, [99001], { profiles: [] }), /enter valid RX/);
+	assert.throws(() => buildTleBundle(catalog, [99001], { now, profiles: [] }), /enter valid RX/);
 	assert.throws(() => buildTleBundle(catalog, [99001], {
-		profiles: [{ ...profile, tx_hz: 1000000000 }],
+		now, profiles: [{ ...profile, tx_hz: 1000000000 }],
 	}), /enter valid RX/);
 });
