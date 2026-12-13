@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { frame, parseFrames, CMD, Link } from "../shared/flasher/link.js";
 import { concat, fromHex, toHex } from "../shared/flasher/bytes.js";
 import { GoStream } from "../gostream.js";
-import { Sampler, why } from "../sampler.js";
+import { Sampler, why, hearingDmrCall, callerLabel } from "../sampler.js";
 
 const enc = (s) => new TextEncoder().encode(s);
 const PLAN = { sections: [{ id: 0, name: "core", every: 1 }, { id: 6, name: "link", every: 1 }, { id: 44, name: "scan", every: 2 }] };
@@ -35,7 +35,12 @@ class FakePeer {
 		if (cmd === CMD.GET_VIEW) {
 			const up = this.uptime;
 			const head = Uint8Array.of(0, up & 0xFF, (up >> 8) & 0xFF, (up >> 16) & 0xFF, up >>> 24, 0xFF);
-			const text = { 0: "section=core\nstate=rx\nsql_close=1\n", 6: `section=link\nuptime_ms=${up}\nui.backlight=1\n`,
+			const o = this.opts;
+			if (p[0] === 3 && (o.old || o.noCall)) return status(2);
+			const text = { 0: `section=core\nstate=${o.state || "rx"}\nmode=${o.mode || "fm"}\nsql_close=${o.sql ?? 1}\nrx_hz=442100000\nrssi_dbm=-85\n`,
+				2: `section=dmr\ndmr.state=${o.dmrState || "idle"}\n`,
+				3: `section=dmr_call\ncall.src=3119999\ncall.src_name=${o.callName ?? "SIM CALLER"}\ncall.alias=SIM ALIAS\ncall.alias_complete=1\nlast.src_name=OLD CALLER\ncall.gps_valid=1\ncall.gps_lat=42.1234567\n`,
+				6: `section=link\nuptime_ms=${up}\nui.backlight=1\n`,
 				44: this.opts.wrongSection ? "section=power\n" : "section=scan\nscan.quiet=2\n" }[p[0]];
 			if (p[0] === 44 && this.opts.old) return status(2);
 			return frame(cmd | 0x80, seq, concat(head, enc(text)));
@@ -195,4 +200,60 @@ test("the stream keeps its buffer bounded and drops nothing in order", () => {
 
 test("why names the status", () => {
 	assert.equal(why(new Error("x")), "x");
+});
+
+const DMR_PLAN = { sections: [{ id: 0, name: "core", every: 1 }, { id: 2, name: "dmr", every: 1 }], display: [{ id: 3, name: "dmr_call", every: 0 }] };
+
+// Runs n samples and returns what the sink and the window got
+async function runSamples(peer, n, onEach = () => {}) {
+	const { link, stream } = bridge(peer);
+	const sink = memorySink();
+	const shown = [];
+	const sm = new Sampler({ link, stream, plan: DMR_PLAN, sink, intervalMs: 5, onSample: (rec, extra) => {
+		shown.push(extra.caller);
+		onEach(shown.length, peer);
+		if (shown.length >= n) sm.stop();
+	} });
+	await sm.run({ facts: false });
+	return { sink, shown, asked: peer.asked };
+}
+
+const views = (asked, n) => asked.filter((c) => c === CMD.GET_VIEW).length;
+
+test("the caller is read only during a received DMR call, and only for the window", async () => {
+	const { sink, shown, asked } = await runSamples(new FakePeer({ mode: "dmr", dmrState: "rx" }), 3);
+	assert.deepEqual(shown, ["SIM CALLER", "SIM CALLER", "SIM CALLER"]);
+	assert.equal(views(asked), 3 * 3, "core, dmr and dmr_call each sample");
+	const recorded = JSON.stringify(sink.samples);
+	for (const s of ["SIM CALLER", "SIM ALIAS", "OLD CALLER", "3119999", "dmr_call", "42.1234567"]) {
+		assert.ok(!recorded.includes(s), `the recording got ${s}`);
+	}
+});
+
+for (const [name, opts] of [["another slot's call (rx_other)", { mode: "dmr", dmrState: "rx_other" }],
+	["a DMR transmission", { mode: "dmr", state: "tx", dmrState: "tx" }],
+	["a refused transmission", { mode: "dmr", state: "tx_denied", dmrState: "rx" }],
+	["DMR idle", { mode: "dmr", dmrState: "idle" }],
+	["an FM channel whose DMR view says rx", { mode: "fm", dmrState: "rx", sql: 0 }]]) {
+	test(`no caller read on ${name}`, async () => {
+		const { shown, asked } = await runSamples(new FakePeer(opts), 3);
+		assert.deepEqual(shown, ["", "", ""]);
+		assert.equal(views(asked), 3 * 2, "no dmr_call request");
+	});
+}
+
+test("a firmware without dmr_call is asked once, then not again", async () => {
+	const { shown, asked } = await runSamples(new FakePeer({ mode: "dmr", dmrState: "rx", noCall: true }), 4);
+	assert.deepEqual(shown, ["", "", "", ""]);
+	assert.equal(views(asked), 4 * 2 + 1);
+});
+
+test("the caller label: a name, else a complete alias; never a number, the last call or a position", () => {
+	assert.equal(callerLabel({ "call.src_name": " SIM CALLER ", "call.alias": "X", "call.alias_complete": "1" }), "SIM CALLER");
+	assert.equal(callerLabel({ "call.src_name": "", "call.alias": "SIM ALIAS", "call.alias_complete": "1" }), "SIM ALIAS");
+	assert.equal(callerLabel({ "call.src_name": "", "call.alias": "SIM AL", "call.alias_complete": "0" }), "");
+	assert.equal(callerLabel({ "call.src": "3119999", "last.src_name": "OLD CALLER", "call.dst_name": "TG", "call.gps_lat": "1" }), "");
+	assert.equal(callerLabel({ "call.src_name": "A\u0007B" + "x".repeat(80) }).length, 40);
+	assert.ok(hearingDmrCall({ core: { mode: "dmr", state: "rx" }, dmr: { "dmr.state": "rx" } }));
+	assert.ok(!hearingDmrCall({ core: { mode: "dmr", state: "rx" } }), "an older firmware without the dmr section");
 });

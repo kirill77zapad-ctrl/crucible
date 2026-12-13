@@ -20,11 +20,34 @@ export function why(e) {
 
 const noAnswer = (e) => e instanceof LinkError && e.status === undefined;
 
+// The longest caller label the status line shows
+const CALLER_MAX = 40;
+
+// Whether a sample shows the radio receiving a DMR call: the channel is DMR, the radio receives, and the DMR layer
+// has a call for us (dmr.state rx; rx_other is another slot or color code, so it names nobody we hear)
+export function hearingDmrCall(sections) {
+	const core = sections?.core, dmr = sections?.dmr;
+	return core?.mode === "dmr" && core?.state === "rx" && dmr?.["dmr.state"] === "rx";
+}
+
+// The caller's label from a dmr_call reply: the name the radio found for the caller, else the talker alias once it
+// is complete. Never the number, the destination, the last call or the position.
+export function callerLabel(kv) {
+	const clean = (v) => String(v || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, CALLER_MAX);
+	const name = clean(kv?.["call.src_name"]);
+	if (name) return name;
+	if (kv?.["call.alias_complete"] === "1") return clean(kv?.["call.alias"]);
+	return "";
+}
+
 export class Sampler {
 	// link: a Link on the stream; plan: { sections: [{id, name, every}] }; sink: { facts(f), sample(s), status(state,
-	// detail) }, each may return a promise; intervalMs: time between sample starts
+	// detail) }, each may return a promise; intervalMs: time between sample starts. onSample(record, { caller }) gets
+	// each sample as recorded, and the caller label read for the status line only: it never goes to the sink.
 	constructor({ link, stream, plan, sink, intervalMs = 2000, now = () => Date.now(), onSample = () => {} }) {
 		Object.assign(this, { link, stream, plan, sink, intervalMs, now, onSample });
+		this.callerSection = (plan.display || []).find((s) => s.name === "dmr_call") || null;
+		this.callerOk = true;	// false once the firmware said it has no such section: it is not asked again
 		this.stopped = false;
 		this.wakeUp = null;
 		this.seq = 0;
@@ -92,6 +115,25 @@ export class Sampler {
 		return { seq: n, sections, radio_ms, errors, duration_ms: this.now() - t0, asked, silent };
 	}
 
+	// The caller of the DMR call this sample shows being received, for the status line. One GET_VIEW dmr_call, only
+	// then; a firmware that refuses it is not asked again. "" when there is no label.
+	async readCaller(sections) {
+		if (!this.callerSection || !this.callerOk || !hearingDmrCall(sections) || this.stopped || this.stream.lost) return "";
+		try {
+			const r = await this.link.request(CMD.GET_VIEW, Uint8Array.of(this.callerSection.id));
+			if (r.length < 5) return "";
+			const kv = parseKv(new TextDecoder().decode(r.subarray(5)));
+			if (kv.section !== this.callerSection.name) {
+				this.callerOk = false;
+				return "";
+			}
+			return callerLabel(kv);
+		} catch (e) {
+			if (e instanceof LinkError && e.status !== undefined) this.callerOk = false;
+			return "";
+		}
+	}
+
 	// Waits ms, or less when stopped
 	wait(ms) {
 		return new Promise((ok) => {
@@ -124,7 +166,8 @@ export class Sampler {
 			}
 			const { asked, silent, ...record } = s;
 			await this.sink.sample(record);
-			this.onSample(record);
+			const caller = await this.readCaller(s.sections);
+			this.onSample(record, { caller });
 			this.seq++;
 			const up = Number(s.sections.link?.uptime_ms);
 			if (Number.isFinite(up) && s.sections.link) {

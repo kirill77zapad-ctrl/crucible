@@ -27,7 +27,7 @@ const Version = "0.1.0"
 // frontend/shared is the site's link.js and its imports, copied by `go run ./cmd/vendorjs` (make does it): the
 // build fails here without it
 //
-//go:embed frontend/index.html frontend/style.css frontend/app.js frontend/gostream.js frontend/sampler.js frontend/shared
+//go:embed frontend/index.html frontend/style.css frontend/app.js frontend/gostream.js frontend/sampler.js frontend/livelog.js frontend/radiostatus.js frontend/shared
 var assets embed.FS
 
 func main() {
@@ -37,7 +37,7 @@ func main() {
 
 	var driver serialbridge.Driver = serialbridge.System{}
 	if *simulate {
-		driver = &simpeer.Driver{Radio: &simpeer.Radio{Start: time.Now(), Opts: simpeer.Options{BlankAfter: *blank}}}
+		driver = &simpeer.Driver{Radio: &simpeer.Radio{Start: time.Now(), Opts: simpeer.Options{BlankAfter: *blank, Traffic: true}}}
 	}
 	cache, err := os.UserCacheDir()
 	if err != nil {

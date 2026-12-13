@@ -9,6 +9,8 @@ import { Link } from "./shared/flasher/link.js";
 import { readMode } from "./shared/flasher/serialread.js";
 import { GoStream } from "./gostream.js";
 import { Sampler } from "./sampler.js";
+import { LiveLog } from "./livelog.js";
+import { radioStatus, LABEL } from "./radiostatus.js";
 
 const call = (method, ...args) => Call.ByName(`main.App.${method}`, ...args);
 const $ = (id) => document.getElementById(id);
@@ -38,6 +40,13 @@ let samplerDone = null;
 let recording = false;
 let lastSample = null;
 let ticker = null;
+let lastSampleAt = 0;
+let lastCaller = "";
+let shownState = "";
+let statusTimer = null;
+let logBusy = false;
+let logAgain = false;
+const liveLog = new LiveLog({ list: $("log"), jump: $("log-jump"), note: $("log-note") });
 
 function clock(ms) {
 	if (!Number.isFinite(ms)) return "–";
@@ -63,9 +72,13 @@ function connected() {
 function update() {
 	const on = connected();
 	$("connect").textContent = on ? "Disconnect" : "Connect";
+	$("conn-card").classList.toggle("on", on);
 	$("port").disabled = on;
 	$("refresh").disabled = on;
+	// one record action at a time: Start before, Stop while recording
+	$("start").hidden = recording;
 	$("start").disabled = !on || recording;
+	$("stop").hidden = !recording;
 	$("stop").disabled = !recording;
 	$("interval").disabled = recording;
 	for (const b of document.querySelectorAll(".mark")) b.disabled = !recording;
@@ -145,7 +158,8 @@ function startSampler(facts) {
 			sample: (s) => call("Sample", s),
 			status: (state, detail) => call("Status", state, detail),
 		},
-		onSample: (s) => { lastSample = s; renderLive(); },
+		// the caller label is for the status line only: it lives in lastCaller until the next sample, nowhere else
+		onSample: (s, extra) => { lastSample = s; lastCaller = extra?.caller || ""; lastSampleAt = Date.now(); renderLive(); renderStatus(); },
 	});
 	setRec("Recording. Leave this window open; you can keep using the radio.", "");
 	samplerDone = sampler.run({ facts }).then(() => {}, (e) => {
@@ -161,11 +175,15 @@ async function start() {
 		return;
 	}
 	recording = true;
+	lastSample = null;
+	liveLog.clear();
 	$("mark-list").replaceChildren();
 	$("export-card").hidden = true;
 	update();
 	startSampler(true);
 	ticker = setInterval(poll, 1000);
+	clearInterval(statusTimer);
+	statusTimer = setInterval(renderStatus, 1000);
 	poll();
 }
 
@@ -174,6 +192,8 @@ async function stop() {
 	await samplerDone;
 	recording = false;
 	clearInterval(ticker);
+	clearInterval(statusTimer);
+	clearStatus("Not recording. Start a recording to see what the radio does.");
 	try {
 		await call("StopRecording");
 	} catch (e) {
@@ -194,6 +214,49 @@ async function poll() {
 		$("restarts").textContent = String(l.restarts);
 		if (l.full) setRec("The recording reached its size limit. Markers are still kept; select Stop to save it.", "err");
 	} catch (e) { /* the window keeps the last values */ }
+	await pullLog();
+}
+
+// Fetches the log lines after the last one shown. One fetch at a time; a call while one runs asks for one more after it.
+async function pullLog() {
+	if (logBusy) {
+		logAgain = true;
+		return;
+	}
+	logBusy = true;
+	try {
+		do {
+			logAgain = false;
+			liveLog.apply(await call("LogSince", liveLog.cursor));
+		} while (logAgain);
+	} catch (e) { /* the next poll tries again */ }
+	logBusy = false;
+}
+
+function showStatus(st) {
+	const box = $("radio-status");
+	box.dataset.state = st.state;
+	$("rs-state").textContent = st.label;
+	$("rs-mode").textContent = st.mode;
+	$("rs-freq").textContent = st.freq;
+	$("rs-signal").textContent = st.signal;
+	$("rs-caller").textContent = st.caller ? `from ${st.caller}` : "";
+	$("rs-why").textContent = st.why;
+	// announce a change of state only, not every new frequency or signal reading
+	if (st.state !== shownState) {
+		shownState = st.state;
+		$("rs-announce").textContent = st.state === "unknown" ? "" : `Radio: ${st.label}`;
+	}
+}
+
+function clearStatus(why) {
+	lastCaller = "";
+	showStatus({ state: "unknown", label: LABEL.unknown, mode: "", freq: "", signal: "", caller: "", why });
+}
+
+function renderStatus() {
+	if (!connected()) return clearStatus("Not connected.");
+	showStatus(radioStatus(lastSample, { at: lastSampleAt, now: Date.now(), intervalMs: Number($("interval").value), caller: lastCaller }));
 }
 
 function renderLive() {
@@ -263,6 +326,7 @@ async function discard() {
 	if (!confirm("Discard this recording? It cannot be recovered.")) return;
 	await call("Discard");
 	$("export-card").hidden = true;
+	liveLog.clear();
 	setRec("Recording discarded.");
 }
 
@@ -273,6 +337,8 @@ Events.On("serial:closed", (ev) => {
 	sampler?.stop();
 	setConn(reason === "closed" ? "off" : "bad", reason === "closed" ? "Disconnected." : `Disconnected: ${reason}`);
 	$("radio-id").textContent = "";
+	lastSample = null;
+	clearStatus("The radio is disconnected.");
 	if (recording) setRec("The radio is disconnected. What was recorded is kept. Connect again to continue this recording, or select Stop.", "err");
 	update();
 });

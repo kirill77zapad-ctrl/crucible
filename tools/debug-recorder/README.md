@@ -24,6 +24,7 @@ Only these debug link requests reach the port. The native side refuses every oth
 | GET_VIEW `core`, `dmr`, `link`, `features` (3.7) | Every sample | Uptime, screen, input idle time, backlight on and level, scan state and counters, squelch, signal, DMR state |
 | GET_VIEW `scan`, `watchdog` | Every 5th sample | Scan stop statistics, watchdog gaps |
 | GET_VIEW `reset`, `crash` | Every 15th sample | Why the radio last started, the crash record |
+| GET_VIEW `dmr_call` | Only after a sample that shows a DMR call being received (`core.mode=dmr`, `core.state=rx`, `dmr.state=rx`) | The caller's name or complete talker alias, for the status line only (below). Never recorded |
 
 Requests go one at a time, each with link.js's 1.5 s reply time-out. The interval is 1, 2 (default), 5 or 10 s; a
 late sample moves the schedule on instead of bursting to catch up. Not used: keys, PTT, reboot, memory reads, the log
@@ -33,6 +34,40 @@ A section a firmware does not have is recorded as missing with the radio's answe
 `status 2 (bad argument)`), and the summary names the key fields an older firmware never reported. A reply whose
 `section=` line names another section is not recorded, so a firmware with a different section table can't fill a
 field with the wrong data.
+
+## While recording
+
+The window's right side shows what the radio does now and what the recording has captured so far.
+
+**Status line.** Built from each sample as the radio sent it (GET_VIEW `core`, `dmr`, `features`), so it can show
+values the file never keeps. Nothing knows a radio model: a key a firmware lacks only leaves that part out.
+
+| State | When |
+|---|---|
+| Transmitting | `core.state=tx`, or on a DMR channel `dmr.state` `tx`, `tx_ending` or `tx_data` (never while `core.state=tx_denied`) |
+| Receiving | The squelch is open (`core.sql_close=0`), or on a DMR channel `dmr.state` `rx` or `rx_other` |
+| Scanning | `features.scan` is `zone`, `vfo` or `dual` and nothing is heard (between scan hops the core is often idle) |
+| Listening | `core.state` `rx` or `tx_denied`, squelch closed, no scan |
+| Idle | `core.state=idle` and no scan |
+| No current status | No sample yet, a sample older than 3 intervals (at least 5 s), no `core.state`, or disconnected |
+
+With it: the channel mode, the receive or transmit frequency in MHz, and while receiving, the signal in S units on
+the radio's own meter scale (S9 at -93 dBm, 6 dB a unit, [ui.md](../../docs/spec/ui.md)) with dBm, when `rssi_dbm`
+is not 0. During a received DMR call on our slot (`dmr.state=rx`), one GET_VIEW `dmr_call` read gives the caller:
+`call.src_name`, else `call.alias` once `call.alias_complete=1`. Never the number, the destination, the last call or
+a position. A firmware that refuses `dmr_call` is not asked again on that connection. The frequency and the caller
+live in the window only, are shown with `textContent`, and are cleared on the next sample, when the sample goes stale
+and on disconnect. The recording's allowlist has no frequency and no `dmr_call` section, so neither reaches the
+file, the summary or the capture log.
+
+**Capture log.** One line per record the file keeps: start, the radio's identity, each sample, markers, connection
+changes, restarts, gaps and stop, each with the local time and the time into the recording. Go builds the lines from
+the values after the allowlist ([livelog.go](internal/recording/livelog.go)), so the log shows nothing the file does
+not hold. They live in memory only (the newest 500), are not part of the file or the export, and the window reads
+them once a second, after the last line it has, so no line shows twice. The log follows the newest line at the
+bottom. Scroll up and it keeps your place while new lines arrive and old ones leave the top; Jump to latest (or
+scrolling back to the bottom) follows again. The log is a focusable `role="log"` region: Tab to it, then use the arrow
+keys, Page Up, Page Down, Home and End. A new recording clears it; Stop and a reconnect within the recording keep it.
 
 ## What the file holds
 
@@ -70,10 +105,29 @@ everything captured so far, and memory use stays flat. The file stops taking sam
 ```
 make            # bin/crucible-debug-recorder for this machine (runs cmd/vendorjs first)
 make test       # go vet, go test -race, node --test frontend/test/
-make app        # macOS: bin/Crucible Debug Recorder.app (unsigned: Control-click > Open the first time)
+make app        # macOS: bin/Crucible Debug Recorder.app with Crucible's icon (unsigned unless SIGN_ID is set)
 make windows    # bin/crucible-debug-recorder.exe, cross-built
 make run-sim    # the app with a simulated radio whose backlight goes off after 90 s
 ```
+
+`cmd/vendorjs` also copies Crucible's mark from `docs/crucible/brand` (the header logo and the macOS app icon), so the
+brand has one source. The Windows build has no icon yet: the build has no resource step.
+
+`make app BIN=bin/<dir>` builds into another folder, so an app that is open stays untouched.
+
+## Signing and first open
+
+No build is notarized, and none is uploaded anywhere by these commands.
+
+- **macOS.** `SIGN_ID="<identity>" make app` signs the bundle with that identity and the hardened runtime
+  (`codesign --options runtime --timestamp=none`), then checks it with `codesign --verify --strict`. Nothing signs
+  without `SIGN_ID`. A Developer ID identity and notarization are what let Gatekeeper open a downloaded app without
+  asking; an Apple Development signature runs on the build machine, and elsewhere Gatekeeper still asks. On first
+  open of a download, Control-click the app, then select Open.
+- **Windows.** The `.exe` is unsigned, so Microsoft Defender SmartScreen may show "Windows protected your PC". Only
+  for a file you downloaded from the official Crucible release and checked against its published checksum, select
+  More info, then Run anyway, if Windows offers it. A managed computer's policy or Smart App Control can block
+  unsigned apps with no such option; then the app cannot run on that computer. Do not turn off those protections.
 
 Linux needs a C compiler, GTK 4.10 or later and WebKitGTK 6.0 (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`: Debian 13 or
 Ubuntu 24.04; Debian 12's GTK 4.8 is too old). Wails' own C code prints deprecation warnings there. Run the build
@@ -91,6 +145,9 @@ For whoever has a radio that shows the blackout; nothing here transmits.
    key, Screen, Scan, Radio state. Note any "not reported" row.
 4. Press a key on the radio and select Pressed a key. Since the last key drops to near 0 s on the next sample.
 5. Start a zone scan on the radio. Scan shows `zone`, Scan phase changes, Scan probes climbs.
+   The status line says Scanning with the frequency the radio is on. When a call is heard it says Receiving with the
+   signal, and on a DMR call the caller's name when the radio shows one. Transmit briefly, if allowed, and check it
+   says Transmitting with the transmit frequency. The capture log adds a line each sample.
 6. Wait for the backlight time-out (or the blackout). Select Screen went blank when the screen goes dark. Check that
    Backlight shows off (or the level drops) on the next sample. If the screen is dark but the app says on, that is a
    finding: note it in the marker text.
@@ -111,7 +168,7 @@ what the screen showed.
 
 | | Built | Tested |
 |---|---|---|
-| macOS arm64 | yes | unit tests, the simulated radio in the GUI (connect, record, markers, disconnect and reconnect, stop, summary) |
+| macOS arm64 | yes | unit tests, the simulated radio in the GUI (connect, record, markers, disconnect and reconnect, stop, summary). The status line and capture log: unit tests and the window in headless Chrome against a stand-in runtime (760x600 and 980x760) |
 | Windows amd64 | cross-built | no |
 | Linux amd64 | yes, in Docker (Debian 13) | Go tests pass there; no GUI run |
 | A real radio | | no: the validation above is still to do |

@@ -45,6 +45,14 @@ var Sections = []Section{
 	{21, "crash", 15},
 }
 
+// Display lists the sections the window may read for its status line only, never for the recording: the caller of a
+// DMR call the radio is receiving (dmr_call, debuglink.md 3.7). The window reads it only while the sample it just took
+// shows a DMR call being received, and keeps nothing of it; the recording's allowlist has no such section, so its
+// values could not reach the file even if sent there.
+var Display = []Section{
+	{3, "dmr_call", 0},
+}
+
 const (
 	sof1 = 0xA5
 	sof2 = 0x5A
@@ -56,7 +64,7 @@ const (
 var ErrRefused = errors.New("request not allowed by the recorder")
 
 func sectionAllowed(id byte) bool {
-	for _, s := range Sections {
+	for _, s := range append(Sections[:len(Sections):len(Sections)], Display...) {
 		if s.ID == int(id) {
 			return true
 		}

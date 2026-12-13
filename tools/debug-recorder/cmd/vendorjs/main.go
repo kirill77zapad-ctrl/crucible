@@ -33,13 +33,25 @@ const Source = "../../site/static/js"
 // Dest is where the frontend imports them from.
 const Dest = "frontend/shared"
 
+// Brand is Crucible's mark, as the site uses it (docs/crucible/brand: the hot-core mark and its icon), copied the same
+// way so the app shows the project's own logo and its source stays the one in docs: from -> to, from this module's
+// directory. The window shows the SVG; scripts/macos-app.sh makes the app icon from the PNG.
+var Brand = [][2]string{
+	{"../../docs/crucible/brand/mark-hot-core.svg", "frontend/shared/brand/mark.svg"},
+	{"../../docs/crucible/brand/hot-core-icon-512.png", "frontend/shared/brand/icon-512.png"},
+}
+
 func run(root string, check bool) error {
+	copies := [][2]string{}
 	for _, f := range Files {
-		src, err := os.ReadFile(filepath.Join(root, Source, f))
+		copies = append(copies, [2]string{filepath.Join(Source, f), filepath.Join(Dest, f)})
+	}
+	for _, c := range append(copies, Brand...) {
+		src, err := os.ReadFile(filepath.Join(root, c[0]))
 		if err != nil {
-			return fmt.Errorf("read the site's %s: %w (run from tools/debug-recorder inside the Crucible tree)", f, err)
+			return fmt.Errorf("read %s: %w (run from tools/debug-recorder inside the Crucible tree)", c[0], err)
 		}
-		dst := filepath.Join(root, Dest, f)
+		dst := filepath.Join(root, c[1])
 		if check {
 			got, err := os.ReadFile(dst)
 			if err != nil || !bytes.Equal(got, src) {

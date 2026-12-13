@@ -56,7 +56,7 @@ func TestSectionsMatchViewTable(t *testing.T) {
 	if len(table) < 40 {
 		t.Fatalf("DL_VIEW_TABLE not found (%d entries)", len(table))
 	}
-	for _, s := range Sections {
+	for _, s := range append(append([]Section{}, Sections...), Display...) {
 		if id, ok := table[s.Name]; !ok || id != s.ID {
 			t.Errorf("section %s: table %d (present %v), guard %d", s.Name, id, ok, s.ID)
 		}
@@ -76,6 +76,7 @@ func TestCheck(t *testing.T) {
 		frame(CmdSupport, SupportOpHash),
 		frame(CmdGetView, 6),
 		frame(CmdGetView, 44),
+		frame(CmdGetView, 3), // dmr_call, for the status line only
 	}
 	for _, f := range ok {
 		if err := Check(f); err != nil {
@@ -83,27 +84,29 @@ func TestCheck(t *testing.T) {
 		}
 	}
 	bad := map[string][]byte{
-		"ping":             frame(0x01, 1, 2),
-		"key":              frame(0x06, 1, 2),
-		"ptt":              frame(0x07, 1),
-		"get_log":          frame(0x08),
-		"screenshot":       frame(0x05),
-		"read_mem":         frame(0x0C, 0, 0, 0, 8, 16, 0),
-		"reboot":           frame(0x0D, 0, 1, 2, 3, 4),
-		"info_chip uid":    frame(0x0B),
-		"link_hold":        frame(0x2A, 1),
-		"version payload":  frame(CmdVersion, 1),
-		"support op 2":     frame(CmdSupport, 2),
-		"support long":     frame(CmdSupport, 0, 0),
-		"view aprs":        frame(CmdGetView, 13),
-		"view channel":     frame(CmdGetView, 1),
-		"view paged":       frame(CmdGetView, 6, 0, 0, 200, 0, 'u'),
-		"two frames":       append(frame(CmdVersion), frame(0x07, 1)...),
-		"trailing byte":    append(frame(CmdVersion), 0x07),
-		"short":            {sof1, sof2, CmdVersion},
-		"wrong sof":        {0x7E, sof2, CmdVersion, 0, 0, 0, 0, 0},
-		"cps":              []byte("R\x00\x00\x00\x00\x00\x00\x00"),
-		"length too large": {sof1, sof2, CmdVersion, 0, 0xFF, 0, 0, 0},
+		"ping":                frame(0x01, 1, 2),
+		"key":                 frame(0x06, 1, 2),
+		"ptt":                 frame(0x07, 1),
+		"get_log":             frame(0x08),
+		"screenshot":          frame(0x05),
+		"read_mem":            frame(0x0C, 0, 0, 0, 8, 16, 0),
+		"reboot":              frame(0x0D, 0, 1, 2, 3, 4),
+		"info_chip uid":       frame(0x0B),
+		"link_hold":           frame(0x2A, 1),
+		"version payload":     frame(CmdVersion, 1),
+		"support op 2":        frame(CmdSupport, 2),
+		"support long":        frame(CmdSupport, 0, 0),
+		"view aprs":           frame(CmdGetView, 13),
+		"view channel":        frame(CmdGetView, 1),
+		"view paged":          frame(CmdGetView, 6, 0, 0, 200, 0, 'u'),
+		"view dmr_stats":      frame(CmdGetView, 4),
+		"view dmr_call paged": frame(CmdGetView, 3, 0, 0, 200, 0, 'u'),
+		"two frames":          append(frame(CmdVersion), frame(0x07, 1)...),
+		"trailing byte":       append(frame(CmdVersion), 0x07),
+		"short":               {sof1, sof2, CmdVersion},
+		"wrong sof":           {0x7E, sof2, CmdVersion, 0, 0, 0, 0, 0},
+		"cps":                 []byte("R\x00\x00\x00\x00\x00\x00\x00"),
+		"length too large":    {sof1, sof2, CmdVersion, 0, 0xFF, 0, 0, 0},
 	}
 	for name, f := range bad {
 		if err := Check(f); !errors.Is(err, ErrRefused) {

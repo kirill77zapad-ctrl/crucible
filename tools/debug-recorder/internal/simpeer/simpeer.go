@@ -36,6 +36,9 @@ type Options struct {
 	RebootAfter time.Duration // uptime starts again from 0 after this long (0: never)
 	DropAfter   time.Duration // the port ends as if unplugged after this long (0: never)
 	Silent      bool          // never answers
+	// Traffic, when set, repeats a minute of radio activity: 40 s scanning, 12 s receiving a call (squelch open,
+	// -85 dBm, the scan holding), 5 s transmitting, 3 s idle. For the window's status line; off, the radio only scans.
+	Traffic bool
 	// Mangle, when set, may change a reply before it is sent (tests: wrong sequence, bad CRC, split chunks)
 	Mangle func(reply []byte) [][]byte
 }
@@ -126,18 +129,62 @@ func (r *Radio) blank() bool {
 	return r.Opts.BlankAfter > 0 && r.now().Sub(r.Start) >= r.Opts.BlankAfter
 }
 
+// activity is what the radio does now: "scan", "rx", "tx" or "idle"
+func (r *Radio) activity() string {
+	if !r.Opts.Traffic {
+		return "scan"
+	}
+	switch t := r.now().Sub(r.Start) % time.Minute; {
+	case t < 40*time.Second:
+		return "scan"
+	case t < 52*time.Second:
+		return "rx"
+	case t < 57*time.Second:
+		return "tx"
+	}
+	return "idle"
+}
+
 func text(status byte, s string) []byte { return append([]byte{status}, s...) }
 
 func (r *Radio) view(id byte) []byte {
 	up := r.uptime()
 	head := []byte{statusOK, byte(up), byte(up >> 8), byte(up >> 16), byte(up >> 24), 0xFF}
 	var s string
+	act := r.activity()
 	switch id {
 	case 0:
-		s = "section=core\nview=8\nstate=rx\ntx_deny=none\ncan_tx=1\nmode=dmr\nzone_name=Home zone\nchannel_name=W8XYZ rptr\n" +
-			"rx_hz=442100000\ntx_hz=447100000\nsquelch=3\nmonitor=0\nrssi_dbm=-112\nnoise=40\nsql_close=1\nclock.utc=1797100000\nclock.src=host\n"
+		state, sql, rssi := "rx", 1, -112
+		switch act {
+		case "rx":
+			sql, rssi = 0, -85
+		case "tx":
+			state = "tx"
+		case "idle":
+			state = "idle"
+		}
+		s = fmt.Sprintf("section=core\nview=8\nstate=%s\ntx_deny=none\ncan_tx=1\nmode=dmr\nzone_name=Home zone\nchannel_name=W8XYZ rptr\n"+
+			"rx_hz=442100000\ntx_hz=447100000\nsquelch=3\nmonitor=0\nrssi_dbm=%d\nnoise=40\nsql_close=%d\nclock.utc=1797100000\nclock.src=host\n",
+			state, rssi, sql)
 	case 2:
-		s = "section=dmr\ndmr.built=1\ndmr.active=1\ndmr.codec=1\ndmr.state=idle\ndmr.own_id=3112345\ndmr.cc=1\n"
+		dmr := map[string]string{"rx": "rx", "tx": "tx"}[act]
+		if dmr == "" {
+			dmr = "idle"
+		}
+		s = "section=dmr\ndmr.built=1\ndmr.active=1\ndmr.codec=1\ndmr.state=" + dmr + "\ndmr.own_id=3112345\ndmr.cc=1\n"
+	case 3:
+		// a received call's caller: a name, a talker alias, a number and the last call, all of which the window must
+		// keep out of the recording
+		if r.Opts.Old {
+			return []byte{statusBadArg}
+		}
+		if act == "rx" {
+			s = "section=dmr_call\ncall.src=3119999\ncall.dst=91\ncall.group=1\ncall.src_name=SIM CALLER\ncall.dst_name=Sim group\n" +
+				"call.alias=SIM ALIAS\ncall.alias_complete=1\ncall.gps_valid=0\nlast.src=3118888\nlast.src_name=OLD CALLER\n"
+		} else {
+			s = "section=dmr_call\ncall.src=0\ncall.dst=0\ncall.src_name=\ncall.alias=\ncall.alias_complete=0\n" +
+				"last.src=3119999\nlast.src_name=SIM CALLER\n"
+		}
 	case 6:
 		bl, lvl := 1, 8
 		if r.blank() {
@@ -147,8 +194,11 @@ func (r *Radio) view(id byte) []byte {
 			"input.idle_ms=%d\nui.backlight=%d\nui.backlight_level=%d\nui.backlight_ramp=0\ninput.source=keys\n", up, up%60000, bl, lvl)
 	case 7:
 		scan, phase := "zone", "listen"
-		if r.blank() {
+		if r.blank() || act == "rx" {
 			phase = "hold"
+		}
+		if act == "tx" || act == "idle" {
+			scan, phase = "off", "listen"
 		}
 		s = fmt.Sprintf("section=features\nscan.built=1\nscan=%s\nscan_phase=%s\nscan_skipped=0\nscan_probes=%d\nscan_synced=3\n"+
 			"dual.built=1\ndual.a=-\n", scan, phase, up/250)
