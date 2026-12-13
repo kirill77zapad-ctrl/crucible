@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
 # The desktop tools on the Tools page (tools/crucible_site.py tools_page): one table each, pinned to a GitHub release of
 # its own (never a firmware release). The site build names these files, sizes and SHA-256 sums only; with GitHub it

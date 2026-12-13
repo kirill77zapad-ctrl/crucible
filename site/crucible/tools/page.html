@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 <!-- The Tools page: tools/crucible_site.py tools_page fills {{...}} from tools.toml and puts it in Crucible's shell -->
 <main id="main">
@@ -19,7 +19,7 @@
 <section class="wrap section tool" id="debug-recorder" aria-labelledby="debug-recorder-title">
 	<h2 id="debug-recorder-title">Debug Recorder</h2>
 	<p class="tool-lead">Record the diagnostics of a radio over its USB cable for a support report. The app only reads from the radio and sends nothing over the internet. You choose where to save the recording, and you decide whether to attach it to an issue.</p>
-	<p class="tool-version">Version <b>{{version}}</b> · <a href="{{release_url}}">Release page</a> · <a href="{{readme_url}}">What it records</a></p>
+	<p class="tool-version">Version <b>{{version}}</b> · {{links}}</p>
 	<div class="notice info"><p>{{tested}}</p></div>
 	{{downloads}}
 

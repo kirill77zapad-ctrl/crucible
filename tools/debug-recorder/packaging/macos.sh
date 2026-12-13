@@ -24,9 +24,10 @@ for arch in arm64 amd64; do
 done
 lipo -create -output "$tmp/crucible-debug-recorder" "$tmp/bin-arm64" "$tmp/bin-amd64"
 lipo "$tmp/crucible-debug-recorder" -verify_arch arm64 && lipo "$tmp/crucible-debug-recorder" -verify_arch x86_64
-MIT="Crucible's debug link client (site/static/js/flasher/link.js and its imports) and Crucible's mark (MIT)=$tmp/$P-source/LICENSE-MIT"
+sh packaging/embedded-notice.sh "$tmp/$P-source" >"$tmp/embedded.txt"
+EMBEDDED="Files of the Crucible tree in the app's window (RadioFoundry and Crucible)=$tmp/embedded.txt"
 for arch in arm64 amd64; do
-	GOARCH= go run ./cmd/notices -goos darwin -goarch $arch -label darwin/arm64+amd64 -o "$tmp/notices-$arch.txt" -extra "$MIT"
+	GOARCH= go run ./cmd/notices -goos darwin -goarch $arch -label darwin/arm64+amd64 -o "$tmp/notices-$arch.txt" -extra "$EMBEDDED"
 	got=$(go version -m "$tmp/bin-$arch" | awk '$1 == "dep" { print $2 " " $3 }' | sort)
 	want=$(grep -E '^[a-z0-9.-]+\.[a-z]+/[^ ]+ v[0-9][^ ]*$' "$tmp/notices-$arch.txt" | sort)
 	[ "$got" = "$want" ] || { printf 'notices do not match the %s binary:\n%s\n--\n%s\n' $arch "$got" "$want" >&2; exit 1; }
@@ -39,6 +40,8 @@ ln -s /Applications "$stage/Applications"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@COMMIT@/$COMMIT/g" packaging/README-macos.txt >"$stage/README.txt"
 cp "$tmp/$P-source/LICENSE" "$stage/LICENSE.txt"
 cp "$tmp/notices-arm64.txt" "$stage/THIRD_PARTY_NOTICES.txt"
+for f in LICENSE-MIT AUTHORS CONTRIBUTORS; do cp "$tmp/$P-source/$f" "$stage/$f.txt"; done
+cp "$tmp/$P-source/CREDITS.md" "$stage/CREDITS.md"
 rm -f "$out/$P-macos-universal.dmg"
 hdiutil create -quiet -volname "Crucible Debug Recorder $VERSION" -srcfolder "$stage" -fs HFS+ -format UDZO \
 	-imagekey zlib-level=9 "$out/$P-macos-universal.dmg"

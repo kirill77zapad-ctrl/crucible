@@ -15,10 +15,17 @@ It refuses a tree with uncommitted changes and uploads nothing. The output:
 | File | What |
 |---|---|
 | `debug-recorder-v<version>-linux-x86_64.AppImage` | Linux x86_64. Uses the system's GTK 4.10+ and WebKitGTK 6.0 |
-| `debug-recorder-v<version>-windows-amd64.zip` | `crucible-debug-recorder-<version>/`: the `.exe` (unsigned), `README.txt`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` |
-| `debug-recorder-v<version>-macos-universal.dmg` | The app (arm64 and x86_64, macOS 13+), signed with `SIGN_ID` and the hardened runtime, not notarized; `README.txt`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` |
+| `debug-recorder-v<version>-windows-amd64.zip` | `crucible-debug-recorder-<version>/`: the `.exe` (unsigned), `README.txt` and the notices (below) |
+| `debug-recorder-v<version>-macos-universal.dmg` | The app (arm64 and x86_64, macOS 13+), signed with `SIGN_ID` and the hardened runtime, not notarized; `README.txt` and the notices (below) |
 | `debug-recorder-v<version>-source.tar.gz` | The corresponding source of all three ([SOURCE.txt](SOURCE.txt)) |
 | `debug-recorder-v<version>-SHA256SUMS` | The SHA-256 of the four files above |
+
+Each package carries the notices [FORKING.md](../../../FORKING.md) asks of RadioFoundry's code beside the GPL:
+`LICENSE`, `LICENSE-MIT`, `AUTHORS`, `CONTRIBUTORS` (`.txt` on Windows and in the disk image, the AppImage in
+`usr/share/doc/crucible-debug-recorder/`), `CREDITS.md`, and `THIRD_PARTY_NOTICES.txt`: every Go module in the binary
+and each embedded file of the Crucible tree with the license and copyright of its own header
+([embedded-notice.sh](embedded-notice.sh)). The source package adds `LICENSES/` and `REUSE.toml`. `verify.sh` checks
+that each package's copies match the source package's.
 
 Every name starts with `debug-recorder-`, so the site's firmware release reader (`github_releases` in
 `tools/crucible_site.py`, which takes only `crucible-*.zip` with a `.sha256` sidecar) never takes a recorder release
@@ -64,10 +71,10 @@ without GTK), and the disk image (it mounts, `codesign --verify --strict` passes
 A recorder release is a GitHub release of its own, apart from the firmware's:
 
 ```
-gh -R wc8mi/crucible release create debug-recorder-v<version> --target <commit on main> --latest=false \
+gh -R wc8mi/crucible release create debug-recorder-v<version> --target <the commit release.sh printed, on main> --latest=false \
 	--title "Crucible Debug Recorder <version>" --notes-file <notes> dist/debug-recorder-v<version>/*
 ```
 
 `--latest=false` keeps the newest firmware release the latest. The site's Tools page names the files from
-[site/crucible/tools/tools.toml](../../../site/crucible/tools/tools.toml), and the site build checks them against the
-release's assets.
+[site/crucible/tools/tools.toml](../../../site/crucible/tools/tools.toml), and links them only after the site build
+checked them against the release's assets (CRUCIBLE.md, [Desktop tools](../../../CRUCIBLE.md#desktop-tools)).

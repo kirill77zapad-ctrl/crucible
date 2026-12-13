@@ -87,7 +87,9 @@ dropped and only counted. The ZIP holds three files:
 
 Never included: chip UIDs and serial numbers, this computer's serial port names, location, network details, DMR IDs
 and call fields, channel, zone and contact names, frequencies and other codeplug data, keys, UI text that can carry
-names, the radio's log, raw traffic, memory, screenshots and audio. The window shows the summary and the allowlist
+names, the radio's log, raw traffic, memory, screenshots and audio. From the crash record, the file keeps the fault's
+kind, cause, flags, `pc`, `lr`, `sp`, `psr`, status words, task, uptime and build, and leaves out the general
+registers (`crash.r0` .. `crash.r13`), the raw stack words and the other tasks' entries. The window shows the summary and the allowlist
 before the user saves.
 
 The recording is written to the user's cache folder as it is made, one flushed line per record

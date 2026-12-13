@@ -25,7 +25,10 @@ OUT=$(cd "$OUT" && pwd)
 in=$(mktemp -d)
 trap 'rm -rf "$in"' EXIT
 # The tree the source package holds: the recorder, and the files of the Crucible tree it builds from (cmd/vendorjs)
-files="tools/debug-recorder LICENSE LICENSE-MIT docs/crucible/brand/mark-hot-core.svg docs/crucible/brand/hot-core-icon-512.png"
+# with the notices FORKING.md asks of RadioFoundry's code (LICENSE-MIT, AUTHORS, CONTRIBUTORS, CREDITS.md) and the
+# license texts and REUSE.toml that give the license of each file without a header
+files="tools/debug-recorder LICENSE LICENSE-MIT AUTHORS CONTRIBUTORS CREDITS.md LICENSES REUSE.toml"
+files="$files docs/crucible/brand/mark-hot-core.svg docs/crucible/brand/hot-core-icon-512.png"
 for f in $(sed -n 's/^\t"\(.*\.js\)",$/\1/p' cmd/vendorjs/main.go); do files="$files site/static/js/$f"; done
 (cd "$root" && git archive --format=tar -o "$in/tree.tar" HEAD $files)
 tar -xOf "$in/tree.tar" tools/debug-recorder/packaging/pins.sh >"$in/pins.sh"

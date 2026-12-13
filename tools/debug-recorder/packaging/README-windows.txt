@@ -1,5 +1,5 @@
 Crucible Debug Recorder @VERSION@ for Windows
-=============================================
+=========================================
 
 Crucible Debug Recorder records the diagnostics of a radio that runs Crucible or RadioFoundry over its USB cable,
 for a support report. It only reads from the radio and sends nothing over the internet. You choose where to save the
@@ -27,8 +27,10 @@ Connect the radio, select Connect, then Start recording. Mark what happens while
 summary, and select Save recording. Attach the ZIP file it saves to your issue.
 
 Source and licenses
-The recorder is free software under the GNU General Public License, version 3 or later (LICENSE.txt). The software
-it contains keeps its own licenses (THIRD_PARTY_NOTICES.txt). The source of this release, commit @COMMIT@, is
-debug-recorder-v@VERSION@-source.tar.gz on the release page, and at https://github.com/wc8mi/crucible
+The recorder is free software under the GNU General Public License, version 3 or later (LICENSE.txt). Its window uses
+files from RadioFoundry under the MIT license (LICENSE-MIT.txt), whose authors AUTHORS.txt and CONTRIBUTORS.txt
+name. CREDITS.md says where the code comes from, and THIRD_PARTY_NOTICES.txt holds the license of every other part.
+The source of this release, commit @COMMIT@, is debug-recorder-v@VERSION@-source.tar.gz on the release page, and at
+https://github.com/wc8mi/crucible
 
 Help: https://github.com/wc8mi/crucible/issues

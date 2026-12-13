@@ -32,10 +32,38 @@ forbidden "$ev/source.files" "source package"
 grep -q "^$P-source/tools/debug-recorder/vendor/modules.txt$" "$ev/source.files" || bad "the source package has no vendor/"
 grep -q "^$P-source/appimage-runtime/fuse-3.15.0.tar.xz$" "$ev/source.files" || bad "the source package lacks the runtime source"
 
+# the notices FORKING.md asks of RadioFoundry's code, as the source package holds them: every download must carry the
+# same text (the Windows ZIP with CRLF line ends)
+ref=$(mktemp -d)
+tar -xzf "$dist/$P-source.tar.gz" -C "$ref" --strip-components 1 "$P-source/LICENSE" "$P-source/LICENSE-MIT" \
+	"$P-source/AUTHORS" "$P-source/CONTRIBUTORS" "$P-source/CREDITS.md"
+for f in LICENSE LICENSE-MIT AUTHORS CONTRIBUTORS CREDITS.md REUSE.toml LICENSES/GPL-3.0-or-later.txt LICENSES/MIT.txt; do
+	grep -qx "$P-source/$f" "$ev/source.files" || bad "the source package has no $f"
+done
+grep -q 'The RadioFoundry Authors' "$ref/LICENSE-MIT" && grep -q 'The RadioFoundry Authors' "$ref/AUTHORS" || bad "attribution text"
+ok "source package: LICENSE, LICENSE-MIT, AUTHORS, CONTRIBUTORS, CREDITS.md, LICENSES/ and REUSE.toml"
+# attribution <dir> <suffix> <what>: LICENSE, LICENSE-MIT, AUTHORS, CONTRIBUTORS (each + suffix) and CREDITS.md match the
+# source package's; the notices name each embedded file with its own license and RadioFoundry's authors
+attribution() {
+	for f in LICENSE LICENSE-MIT AUTHORS CONTRIBUTORS; do
+		[ -f "$1/$f$2" ] || bad "$3 has no $f$2"
+		tr -d '\r' <"$1/$f$2" | cmp -s - "$ref/$f" || bad "$3: $f$2 differs from the source package's $f"
+	done
+	cmp -s "$1/CREDITS.md" "$ref/CREDITS.md" || bad "$3: CREDITS.md differs from the source package's"
+	n=$1/THIRD_PARTY_NOTICES.txt
+	for want in 'site/static/js/flasher/link.js: MIT' 'site/static/js/flasher/serialread.js: GPL-3.0-or-later' \
+		'site/static/js/diag.js: MIT' 'Copyright (c) 2026 The RadioFoundry Authors' 'docs/crucible/brand/mark-hot-core.svg: MIT'; do
+		tr -d '\r' <"$n" | grep -qF "$want" || bad "$3: the notices lack \"$want\""
+	done
+	! grep -q "Crucible's debug link client" "$n" || bad "$3: the notices call RadioFoundry's files Crucible's"
+	ok "$3: LICENSE, LICENSE-MIT, AUTHORS, CONTRIBUTORS and CREDITS.md match the source package; notices name each embedded file's license"
+}
+
 echo "== Windows ZIP"
 unzip -Z1 "$dist/$P-windows-amd64.zip" | sort >"$ev/windows.files"
 forbidden "$ev/windows.files" "Windows ZIP"
-want=$(printf '%s\n' LICENSE.txt README.txt THIRD_PARTY_NOTICES.txt crucible-debug-recorder.exe | sed "s|^|crucible-debug-recorder-$VERSION/|")
+want=$(printf '%s\n' AUTHORS.txt CONTRIBUTORS.txt CREDITS.md LICENSE-MIT.txt LICENSE.txt README.txt THIRD_PARTY_NOTICES.txt \
+	crucible-debug-recorder.exe | sed "s|^|crucible-debug-recorder-$VERSION/|" | sort)
 [ "$(cat "$ev/windows.files")" = "$want" ] || bad "the ZIP should hold exactly: $want"
 unzip -tq "$dist/$P-windows-amd64.zip" >/dev/null || bad "the ZIP does not test clean"
 t=$(mktemp -d)
@@ -56,8 +84,9 @@ PY
 go version -m "$t/crucible-debug-recorder-$VERSION/crucible-debug-recorder.exe" >"$ev/windows-buildinfo.txt"
 grep -q 'GOOS=windows' "$ev/windows-buildinfo.txt" && grep -q 'GOARCH=amd64' "$ev/windows-buildinfo.txt" || bad "build info"
 grep -q 'WebView2' "$t/crucible-debug-recorder-$VERSION/README.txt" || bad "the README does not name WebView2"
+attribution "$t/crucible-debug-recorder-$VERSION" .txt "Windows ZIP"
 rm -rf "$t"
-ok "Windows ZIP: four files, PE32+ x86-64 GUI, the README names WebView2 (not run: no Windows here)"
+ok "Windows ZIP: eight files, PE32+ x86-64 GUI, the README names WebView2 (not run: no Windows here)"
 
 echo "== macOS disk image"
 mnt=$(mktemp -d)
@@ -66,7 +95,8 @@ trap 'hdiutil detach -quiet "$mnt" 2>/dev/null || true' EXIT
 app="$mnt/Crucible Debug Recorder.app"
 (cd "$mnt" && find . | sed 's|^\./||') | sort >"$ev/macos.files"
 forbidden "$ev/macos.files" "disk image"
-for f in README.txt LICENSE.txt THIRD_PARTY_NOTICES.txt Applications; do [ -e "$mnt/$f" ] || bad "the disk image has no $f"; done
+for f in README.txt THIRD_PARTY_NOTICES.txt Applications; do [ -e "$mnt/$f" ] || bad "the disk image has no $f"; done
+attribution "$mnt" .txt "disk image"
 codesign --verify --strict --deep --verbose=2 "$app" 2>&1 | tee "$ev/macos-codesign-verify.txt"
 codesign -dvv "$app" 2>&1 | grep -E '^(Identifier|Format|Authority|TeamIdentifier|Timestamp|Runtime Version|CodeDirectory)' | tee "$ev/macos-codesign.txt"
 grep -q 'flags=0x10000(runtime)' "$ev/macos-codesign.txt" || bad "no hardened runtime"
@@ -127,8 +157,9 @@ run_linux() {
 			objdump -T squashfs-root/usr/bin/crucible-debug-recorder | grep -o "GLIBC_[0-9.]*" | sort -uV | tail -1 >>log.txt
 			ldd squashfs-root/usr/bin/crucible-debug-recorder | grep -E "gtk|webkit|not found" >>log.txt || true
 			find squashfs-root | sort | sed "s|^squashfs-root/||" >files.txt
+			cp -R squashfs-root/usr/share/doc/crucible-debug-recorder doc
 		fi
-		tar -cf - *.txt *.png 2>/dev/null' | (mkdir -p "$ev/linux-$1" && tar -xf - -C "$ev/linux-$1")
+		tar -cf - *.txt *.png doc 2>/dev/null' | (mkdir -p "$ev/linux-$1" && tar -xf - -C "$ev/linux-$1")
 	cat "$ev/linux-$1/log.txt"
 }
 gui="libgtk-4-1 libwebkitgtk-6.0-4 dbus-x11 xvfb x11-utils imagemagick binutils ca-certificates"
@@ -137,6 +168,7 @@ grep -q "running after 25 s" "$ev/linux-debian13/log.txt" && grep -qi "crucible 
 run_linux ubuntu2404 ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 "$gui"
 grep -q "running after 25 s" "$ev/linux-ubuntu2404/log.txt" && grep -qi "crucible debug recorder" "$ev/linux-ubuntu2404/log.txt" || bad "Ubuntu 24.04 run"
 forbidden "$ev/linux-debian13/files.txt" "AppImage"
+attribution "$ev/linux-debian13/doc" "" "AppImage"
 run_linux nogtk debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 "ca-certificates"
 grep -q "libgtk-4-1 libwebkitgtk-6.0-4" "$ev/linux-nogtk/log.txt" && grep -q "exit 127" "$ev/linux-nogtk/log.txt" || bad "no hint without GTK"
 ok "AppImage: runs with no FUSE on Debian 13 and Ubuntu 24.04 and draws its window; names the packages without GTK"

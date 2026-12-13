@@ -40,7 +40,13 @@ go run -mod=vendor ./cmd/vendorjs
 LDFLAGS="-s -w -buildid="
 CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -mod=vendor -buildvcs=false -ldflags "$LDFLAGS" -o $W/linux/crucible-debug-recorder .
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -mod=vendor -buildvcs=false -ldflags "$LDFLAGS -H windowsgui" -o $W/windows/crucible-debug-recorder.exe .
-MIT="Crucible's debug link client (site/static/js/flasher/link.js and its imports) and Crucible's mark (MIT)=$B/$P-source/LICENSE-MIT"
+sh packaging/embedded-notice.sh "$B/$P-source" >$W/embedded.txt
+EMBEDDED="Files of the Crucible tree in the app's window (RadioFoundry and Crucible)=$W/embedded.txt"
+# attribution <dir> <suffix>: the notices every download carries beside LICENSE (FORKING.md)
+attribution() {
+	for f in LICENSE-MIT AUTHORS CONTRIBUTORS; do cp "$B/$P-source/$f" "$1/$f$2"; done
+	cp "$B/$P-source/CREDITS.md" "$1/CREDITS.md"
+}
 
 # check_notices <binary> <notices>: every module go version -m finds in the binary has its section, and no other
 check_notices() {
@@ -66,7 +72,7 @@ tar -xOzf $R/type2-runtime-$RUNTIME_COMMIT.tar.gz type2-runtime-$RUNTIME_COMMIT/
 tar -xOJf $R/fuse-3.15.0.tar.xz fuse-3.15.0/LGPL2.txt >$T/lic/fuse
 tar -xOzf $R/squashfuse-0.5.2.tar.gz squashfuse-0.5.2/LICENSE >$T/lic/squashfuse
 RT="AppImage type2 runtime 20251108"
-CGO_ENABLED=1 go run ./cmd/notices -goos linux -goarch amd64 -o $W/linux/THIRD_PARTY_NOTICES.txt -extra "$MIT" \
+CGO_ENABLED=1 go run ./cmd/notices -goos linux -goarch amd64 -o $W/linux/THIRD_PARTY_NOTICES.txt -extra "$EMBEDDED" \
 	-extra "The AppImage runtime: the start of the .AppImage file (packaging/README.md)=$M/packaging/RUNTIME.txt" \
 	-extra "$RT: type2-runtime, commit $RUNTIME_COMMIT (MIT)=$T/lic/runtime" \
 	-extra "$RT: libfuse 3.15.0, the library (LGPL-2.1)=$T/lic/fuse" \
@@ -88,6 +94,7 @@ install -d $D
 from_template packaging/README-linux.txt >$D/README.txt
 cp $B/$P-source/LICENSE $D/LICENSE
 cp $W/linux/THIRD_PARTY_NOTICES.txt $D/THIRD_PARTY_NOTICES.txt
+attribution $D ""
 desktop-file-validate $A/crucible-debug-recorder.desktop
 find $A -exec touch -h -d "@$EPOCH" {} +
 (cd $T && ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool --no-appstream --runtime-file $T/runtime-x86_64 \
@@ -95,7 +102,7 @@ find $A -exec touch -h -d "@$EPOCH" {} +
 chmod 755 "/out/$P-linux-x86_64.AppImage"
 
 echo "== Windows ZIP"
-CGO_ENABLED=0 go run ./cmd/notices -goos windows -goarch amd64 -o $W/windows/THIRD_PARTY_NOTICES.txt -extra "$MIT"
+CGO_ENABLED=0 go run ./cmd/notices -goos windows -goarch amd64 -o $W/windows/THIRD_PARTY_NOTICES.txt -extra "$EMBEDDED"
 check_notices $W/windows/crucible-debug-recorder.exe $W/windows/THIRD_PARTY_NOTICES.txt
 Z=$W/zip/crucible-debug-recorder-$VERSION
 mkdir -p $Z
@@ -103,6 +110,9 @@ cp $W/windows/crucible-debug-recorder.exe $Z/
 from_template packaging/README-windows.txt >$W/readme.txt && crlf $W/readme.txt $Z/README.txt
 crlf $B/$P-source/LICENSE $Z/LICENSE.txt
 crlf $W/windows/THIRD_PARTY_NOTICES.txt $Z/THIRD_PARTY_NOTICES.txt
+attribution $W ".win"
+for f in LICENSE-MIT AUTHORS CONTRIBUTORS; do crlf $W/$f.win $Z/$f.txt; done
+cp $W/CREDITS.md $Z/CREDITS.md
 find $W/zip -exec touch -h -d "@$EPOCH" {} +
 (cd $W/zip && find crucible-debug-recorder-$VERSION -type f | sort | zip -X -D -9 -q -@ "/out/$P-windows-amd64.zip")
 

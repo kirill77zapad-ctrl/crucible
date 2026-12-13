@@ -14,8 +14,9 @@ import (
 // ending in "*" allows every key with that prefix.
 //
 // Left out on purpose: channel, zone and contact names, frequencies, DMR IDs and call fields, APRS and GPS position,
-// network addresses, chip UIDs, the codeplug, keys, UI text that can carry names (toasts, banners, rows), register
-// dumps and raw stacks.
+// network addresses, chip UIDs, the codeplug, keys, UI text that can carry names (toasts, banners, rows), the crash
+// record's general registers (crash.r0 .. crash.r13), its raw stack words (crash.stack) and the other tasks' entries
+// (crash.tasks, crash.t*). The crash record's pc, lr, sp, psr and status words are kept: they locate the fault.
 var allow = map[string][]string{
 	"version": {"proto", "view", "git", "git_time", "release", "source", "repo", "board", "features", "codec",
 		"display", "inset", "uptime_ms", "req_max", "reply_max", "keys", "start", "preset", "off"},

@@ -8,6 +8,10 @@ repository at commit @COMMIT@ (https://github.com/wc8mi/crucible).
   tools/debug-recorder/packaging The scripts that made the release downloads (packaging/README.md)
   site/static/js/                The site's debug link client, which the app embeds (MIT, LICENSE-MIT)
   docs/crucible/brand/           Crucible's mark, the app's logo and icon (MIT, LICENSE-MIT)
+  LICENSE, LICENSE-MIT           The GPL-3.0 and Crucible's and RadioFoundry's MIT license
+  AUTHORS, CONTRIBUTORS          The RadioFoundry Authors, who hold the copyright of the MIT files from RadioFoundry
+  CREDITS.md                     Where Crucible's code comes from, and the Go modules the recorder uses
+  LICENSES/, REUSE.toml          The license texts, and the license of each file that has no header of its own
   appimage-runtime/              The source of the AppImage runtime at the start of the Linux download: type2-runtime at
                                  the commit of its 20251108 release, and the libfuse and squashfuse releases its build
                                  uses (packaging/RUNTIME.txt)

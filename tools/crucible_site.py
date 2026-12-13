@@ -894,14 +894,15 @@ def check_tool_release(tool, assets):
 
 
 def tools_page(tools, project, assets, built, published=None):
-    """The Tools page in Crucible's shell. published: {tool id: False} for a tool whose release is not out yet, so the
-    page shows no dead download link; a tool not named is taken as published."""
+    """The Tools page in Crucible's shell. published: {tool id: True} for a tool whose release the build checked against
+    tools.toml (check_tool_release). Fails closed: a tool not named True (no GitHub, or no release yet) gets no link to
+    its release, its files or its tag, so the page never points at a file that may not be there."""
     published = published or {}
     t = tools[0]
     repo = project['repo'].rstrip('/')
     url = f'{repo}/releases/download/{urllib.parse.quote(t["tag"])}/'
     e = html.escape
-    out = published.get(t['id'], True)
+    out = published.get(t['id']) is True
     if out:
         plates = []
         for d in t['download']:
@@ -926,9 +927,12 @@ def tools_page(tools, project, assets, built, published=None):
         downloads = '<div class="notice"><p>The downloads of this version are not on the release page yet.</p></div>'
         files = f'<ul class="tool-files">\n\t\t<li><a href="{repo}">The source on GitHub</a></li>\n\t</ul>'
     by = {d['system']: d['file'] for d in t['download']}
-    fill = {'name': e(project['name']), 'version': e(t['version']), 'tested': e(t['status']),
-            'release_url': f'{repo}/releases/tag/{urllib.parse.quote(t["tag"])}',
-            'readme_url': f'{repo}/blob/{urllib.parse.quote(t["tag"])}/{e(t["readme"])}',
+    # the release page and the README at the tag only once the release is checked; before, the README on main (the site
+    # is built from main, which holds it)
+    readme = f'{repo}/blob/{urllib.parse.quote(t["tag"]) if out else "main"}/{e(t["readme"])}'
+    links = (f'<a href="{repo}/releases/tag/{urllib.parse.quote(t["tag"])}">Release page</a> · ' if out else '') + \
+        f'<a href="{readme}">What it records</a>'
+    fill = {'name': e(project['name']), 'version': e(t['version']), 'tested': e(t['status']), 'links': links,
             'downloads': downloads, 'files': files,
             'file_windows': e(by['Windows']), 'file_macos': e(by['macOS']), 'file_linux': e(by['Linux'])}
     main = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m.group(1)], (TOOLS_DIR / 'page.html').read_text())
@@ -1351,13 +1355,15 @@ def build(out, packages, github, site_out=None):
                                                    '\n'.join(items[:NEWS_FIRST]), more))
     releases = [local_release(p) for p in packages]
     tools = read_tools()
-    published = {}
+    published = {}		# fails closed: without GitHub no tool counts as released (tools_page)
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
         for t in tools:
             published[t['id']] = check_tool_release(t, tool_release(repo_slug, t['tag']))
             if not published[t['id']]:
                 print(f'crucible site: {t["tag"]} is not released yet; the Tools page shows no downloads', file=sys.stderr)
+    else:
+        print('crucible site: no GitHub check; the Tools page shows no downloads', file=sys.stderr)
     (out / TOOLS_PAGE).write_text(tools_page(tools, project, assets, built, published))
     index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT),
                                      crucible.variants(ROOT))
@@ -1441,8 +1447,9 @@ def test_tools(proj, banned, sentences):
     names = [f['file'] for f in tool_files(t)]
     # the firmware reader takes only crucible-*.zip with a .sha256 sidecar: a tool release is never firmware
     assert not [n for n in names if n.startswith('crucible-') and n.endswith('.zip')], names
-    page = tools_page(tools, proj, '1', 'v')
+    page = tools_page(tools, proj, '1', 'v', {t['id']: True})		# the release checked against tools.toml
     url = f'{proj["repo"].rstrip("/")}/releases/download/{t["tag"]}/'
+    assert f'{proj["repo"]}/releases/tag/{t["tag"]}' in page and f'{proj["repo"]}/blob/{t["tag"]}/{t["readme"]}' in page
     for f in tool_files(t):
         assert f'href="{url}{f["file"]}"' in page, f'the Tools page links {f["file"]}'
     for d in t['download']:
@@ -1454,8 +1461,13 @@ def test_tools(proj, banned, sentences):
     for para in re.findall(r'<(?:p|li|h[1-4]|dd|span)[^>]*>(.*?)</(?:p|li|h[1-4]|dd|span)>', main, re.S):
         for x in sentences(re.sub(r'<code[^>]*>.*?</code>', 'X', para, flags=re.S)):
             assert not re.search(banned, x, re.I) and len(x.split()) <= 25, f'Tools page: {x}'
-    quiet = tools_page(tools, proj, '1', 'v', {t['id']: False})
-    assert url not in quiet and 'not on the release page yet' in quiet, 'no download link before the release'
+    # fails closed: no GitHub check (None, as --no-github builds), no release yet (False), or anything but True
+    for state in (None, {}, {t['id']: False}, {t['id']: 'yes'}):
+        quiet = tools_page(tools, proj, '1', 'v', state)
+        main = one(r'<main id="main">.*</main>', quiet, 'tools main').group(0)
+        assert '/releases/' not in main and t['tag'] not in re.sub(r'<code>.*?</code>', '', main), f'{state}: a link to the release'
+        assert 'not on the release page yet' in main and f'{proj["repo"]}/blob/main/{t["readme"]}' in main, state
+        assert not [f for f in tool_files(t) if f'href="{url}{f["file"]}"' in quiet], state
     assets = {f['file']: (f['size'], f['sha256']) for f in tool_files(t)}
     assert check_tool_release(t, assets) and check_tool_release(t, None) is False
     for bad in ({**assets, names[0]: (1, assets[names[0]][1])}, {k: v for k, v in assets.items() if k != names[-1]}):
