@@ -122,8 +122,10 @@ No build is notarized, and none is uploaded anywhere by these commands.
 - **macOS.** `SIGN_ID="<identity>" make app` signs the bundle with that identity and the hardened runtime
   (`codesign --options runtime --timestamp=none`), then checks it with `codesign --verify --strict`. Nothing signs
   without `SIGN_ID`. A Developer ID identity and notarization are what let Gatekeeper open a downloaded app without
-  asking; an Apple Development signature runs on the build machine, and elsewhere Gatekeeper still asks. On first
-  open of a download, Control-click the app, then select Open.
+  asking; an Apple Development signature runs on the build machine, and elsewhere Gatekeeper still asks. Only for a
+  copy you downloaded from the official Crucible release and checked against its published checksum: open the app
+  once, close the warning, then open System Settings > Privacy & Security and select Open Anyway, as Apple describes
+  in [Safely open apps on your Mac](https://support.apple.com/en-us/102445).
 - **Windows.** The `.exe` is unsigned, so Microsoft Defender SmartScreen may show "Windows protected your PC". Only
   for a file you downloaded from the official Crucible release and checked against its published checksum, select
   More info, then Run anyway, if Windows offers it. A managed computer's policy or Smart App Control can block
