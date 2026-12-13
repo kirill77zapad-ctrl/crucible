@@ -8578,6 +8578,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_VOICE_PROMPTS
 	KEYFN_SAY_AGAIN, KEYFN_SAY_STATUS,
 #endif
+#if CONFIG_YSF
+	KEYFN_YSF_DGID_UP, KEYFN_YSF_DGID_DOWN,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_MONITOR_HOLD, "Monitor (hold)"),
@@ -8618,6 +8621,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_VOICE_PROMPTS
 	TRN(KEYFN_VALUE_SAY_AGAIN, "Say again"), TRN(KEYFN_VALUE_SAY_STATUS, "Say status"),
 #endif
+#if CONFIG_YSF
+	TRN(KEYFN_VALUE_YSF_DGID_UP, "DG-ID up"), TRN(KEYFN_VALUE_YSF_DGID_DOWN, "DG-ID down"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -8649,6 +8655,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #endif
 #if CONFIG_VOICE_PROMPTS
 	KEYFN_SAY_AGAIN, KEYFN_SAY_STATUS,
+#endif
+#if CONFIG_YSF
+	KEYFN_YSF_DGID_UP, KEYFN_YSF_DGID_DOWN,
 #endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -8687,6 +8696,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 #if CONFIG_VOICE_PROMPTS
 	TRN(KEYFN_VALUE_SAY_AGAIN, "Say again"), TRN(KEYFN_VALUE_SAY_STATUS, "Say status"),
+#endif
+#if CONFIG_YSF
+	TRN(KEYFN_VALUE_YSF_DGID_UP, "DG-ID up"), TRN(KEYFN_VALUE_YSF_DGID_DOWN, "DG-ID down"),
 #endif
 };
 #endif

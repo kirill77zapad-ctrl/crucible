@@ -44,6 +44,7 @@ typedef enum {
 	// Upstream's one repeater key (#1234): repeat, talkaround, reverse in turn on a duplex channel. After Crucible's
 	// numbers, which releases and the debug link use
 	ACT_SPLIT,
+	ACT_YSF_DGID_UP, ACT_YSF_DGID_DOWN,	// YSF: the next / previous DG-ID (side key functions, on a YSF channel)
 	ACT_COUNT
 } input_action_t;
 

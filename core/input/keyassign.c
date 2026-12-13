@@ -31,6 +31,7 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_MONITOR_HOLD] = ACT_MONITOR_HOLD,
 #if CONFIG_YSF
 	[KEYFN_YSF_ROOMS] = ACT_YSF_ROOMS,
+	[KEYFN_YSF_DGID_UP] = ACT_YSF_DGID_UP, [KEYFN_YSF_DGID_DOWN] = ACT_YSF_DGID_DOWN,
 #endif
 #if CONFIG_SATELLITE_TLE
 	[KEYFN_SATELLITE] = ACT_SATELLITE,
@@ -51,7 +52,7 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 	}
 #endif
 #if !CONFIG_YSF
-	if (fn == KEYFN_YSF_ROOMS) {
+	if (fn == KEYFN_YSF_ROOMS || fn == KEYFN_YSF_DGID_UP || fn == KEYFN_YSF_DGID_DOWN) {
 		return false;
 	}
 #endif

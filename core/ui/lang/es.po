@@ -639,6 +639,11 @@ msgid "M17: set in the channel"
 msgstr "M17: se ajusta en el canal"
 
 #: core/ui/ui_app.c
+msgctxt "KEYFN_TOAST_YSF_DGID_ONLY"
+msgid "DG-ID needs a YSF channel"
+msgstr "DG-ID necesita un canal YSF"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "Ancho de banda 25 kHz"
@@ -4672,6 +4677,16 @@ msgstr "Repetir voz"
 msgctxt "KEYFN_VALUE_SAY_STATUS"
 msgid "Say status"
 msgstr "Decir estado"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_YSF_DGID_UP"
+msgid "DG-ID up"
+msgstr "DG-ID siguiente"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_YSF_DGID_DOWN"
+msgid "DG-ID down"
+msgstr "DG-ID anterior"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"

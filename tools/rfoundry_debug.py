@@ -247,7 +247,8 @@ ACTIONS = {"up": 1, "down": 2, "left": 3, "right": 4, "select": 5, "ok": 5, "gre
            "volume": 36, "vfo_toggle": 37, "select_ab": 49, "knob_zone": 50,
            "selector_toggle": 51, "satellite": 52, "tg_next": 53, "tg_prev": 54,
            "talkaround": 55, "repeater_reverse": 56, "say_again": 57, "say_status": 58,
-           "monitor_hold": 59, "split": 60}
+           "monitor_hold": 59, "split": 60, "ysf_dgid_up": 61,
+           "ysf_dgid_down": 62}
 ACTIONS.update({str(d): 9 + d for d in range(10)})
 PRESS, LONG, REPEAT, DOWN, UP = range(5)
 

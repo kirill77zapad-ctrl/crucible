@@ -2620,8 +2620,9 @@ CPS     := $(CORE)/cps/cps_openfw.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug
            $(CORE)/storage/storage.c sim/sim_flash.c
 TESTS   += cpsTest
 
-cpsTest: cpsTest.c $(CPS) $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DRFOUNDRY_GIT_STAMP='"20261125093007"' -o $@ cpsTest.c $(CPS)
+cpsTest: cpsTest.c $(CPS) $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DRFOUNDRY_GIT_STAMP='"20261125093007"' -DCONFIG_YSF=1 \
+		-o $@ cpsTest.c $(CPS) $(CORE)/input/keyassign.c
 
 run: run-cps
 run-cps: cpsTest

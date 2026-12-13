@@ -4059,6 +4059,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "skipkey", ACT_SCAN_SKIP },
 	{ "monkey", ACT_MONITOR_TOGGLE },
 	{ "splitkey", ACT_SPLIT },
+	{ "dgid+", ACT_YSF_DGID_UP }, { "dgid-", ACT_YSF_DGID_DOWN },	// side keys set to DG-ID up / down
 	{ "volkey", ACT_VOLUME },
 	{ "knobkey", ACT_KNOB_ZONE },		// a side key set to Knob: zones
 	{ "selkey", ACT_SELECTOR_TOGGLE },		// a side key set to Selector toggle
@@ -4175,7 +4176,7 @@ static bool on_map(uint8_t action, bool lng)
 	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_KNOB_ZONE ||
 	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE || action == ACT_TG_NEXT || action == ACT_TG_PREV ||
 	    action == ACT_TALKAROUND || action == ACT_REPEATER_REVERSE ||
-	    action == ACT_SPLIT)
+	    action == ACT_SPLIT || action == ACT_YSF_DGID_UP || action == ACT_YSF_DGID_DOWN)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -4212,6 +4213,10 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		return press_built(K_VOL, lng, "VOL", err, len);
 	if (strcmp(name, "mp5") == 0 || strcmp(name, "mp6") == 0 || strcmp(name, "mp7") == 0)
 		return press_built((uint8_t)(K_MIC_B + (name[2] - '5')), lng, name, err, len);
+	// "bsk1"-"bsk3": side key 1-3 itself, with what the key map built from the slots sends (a function the user set
+	// in Settings > Keys or a CPS wrote)
+	if (strcmp(name, "bsk1") == 0 || strcmp(name, "bsk2") == 0 || strcmp(name, "bsk3") == 0)
+		return press_built((uint8_t)(K_SK1 + (name[3] - '1')), lng, name, err, len);
 #endif
 	// "sk2": the key itself, whatever the key map gives it (keys[] are actions, which any side key can send)
 	if (strcmp(name, "sk2") == 0) {

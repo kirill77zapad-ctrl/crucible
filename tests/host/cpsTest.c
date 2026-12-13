@@ -14,6 +14,7 @@
 #include "settings/settings.h"
 #include "storage/storage.h"
 #include "sim/sim_flash.h"
+#include "input/keyassign.h"
 
 static int failures;
 
@@ -353,6 +354,47 @@ static void test_write_session(void)
 	CHECK(qdmr_write(back, false));
 	storage_get_stats(&s1);
 	CHECK(s1.sector_writes == s0.sector_writes && s1.sector_skips > s0.sector_skips);
+	CHECK(sim_flash_violations() == 0);
+	free(img);
+	free(back);
+}
+
+// The side key assignment through a CPS read / write (Regula u226): a codeplug with an existing assignment and both
+// DG-ID functions (KEYFN_YSF_DGID_UP 37, KEYFN_YSF_DGID_DOWN 38) written, the radio reads the same functions, a change
+// made on the radio keeps the others, and a read gives back what the radio holds
+static void test_key_assignment_round_trip(void)
+{
+	uint8_t *img = calloc(1, FLASH_SIZE);
+	uint8_t *back = calloc(1, FLASH_SIZE);
+	uint16_t slots[CODEPLUG_QUICK_KEYS];
+	// layout 2: SK1 press Scan, hold Power; SK2 press DG-ID up, hold DG-ID down; SK3 press Monitor, hold Emergency
+	static const uint16_t cps[CODEPLUG_QUICK_KEYS] = { KEYASSIGN_MARKER, 0x0407, 0x2625, 0x0802 };
+
+	codeplug_accept(true);
+	CHECK(qdmr_read(img));
+	for (unsigned i = 0; i < CODEPLUG_QUICK_KEYS; i++) {
+		img[EE + 0x7524 + 2 * i] = (uint8_t)cps[i];
+		img[EE + 0x7525 + 2 * i] = (uint8_t)(cps[i] >> 8);
+	}
+	CHECK(qdmr_write(img, true));
+	codeplug_accept(false);
+	CHECK(codeplug_quick_keys(slots) && memcmp(slots, cps, sizeof slots) == 0);
+	CHECK(keyassign_get(slots, 0, false) == KEYFN_SCAN && keyassign_get(slots, 0, true) == KEYFN_POWER);
+	CHECK(keyassign_get(slots, 1, false) == KEYFN_YSF_DGID_UP && keyassign_get(slots, 1, true) == KEYFN_YSF_DGID_DOWN);
+	CHECK(keyassign_get(slots, 2, false) == KEYFN_MONITOR && keyassign_get(slots, 2, true) == KEYFN_EMERGENCY);
+	CHECK(keyassign_get(slots, 3, false) == KEYFN_DEFAULT && keyassign_get(slots, 3, true) == KEYFN_DEFAULT);
+	// Settings > Keys on the radio: SK1 press set to DG-ID down; the rest stays
+	keyassign_set(slots, 0, false, KEYFN_YSF_DGID_DOWN);
+	CHECK(codeplug_set_quick_keys(slots));
+	CHECK(qdmr_read(back));
+	CHECK(back[EE + 0x7524] == 0x02 && back[EE + 0x7525] == 0x4B);
+	CHECK(back[EE + 0x7526] == KEYFN_YSF_DGID_DOWN && back[EE + 0x7527] == KEYFN_POWER);
+	CHECK(back[EE + 0x7528] == KEYFN_YSF_DGID_UP && back[EE + 0x7529] == KEYFN_YSF_DGID_DOWN);
+	CHECK(back[EE + 0x752A] == KEYFN_MONITOR && back[EE + 0x752B] == KEYFN_EMERGENCY);
+	// Written back as read: the radio's slots are unchanged
+	CHECK(qdmr_write(back, true));
+	CHECK(codeplug_quick_keys(slots) && keyassign_get(slots, 0, false) == KEYFN_YSF_DGID_DOWN &&
+	      keyassign_get(slots, 1, false) == KEYFN_YSF_DGID_UP && keyassign_get(slots, 1, true) == KEYFN_YSF_DGID_DOWN);
 	CHECK(sim_flash_violations() == 0);
 	free(img);
 	free(back);
@@ -772,6 +814,7 @@ int main(void)
 	test_read_session();
 	test_qdmr_framing();
 	test_write_session();
+	test_key_assignment_round_trip();
 	test_protected();
 	test_assembly();
 	test_bad_requests();
