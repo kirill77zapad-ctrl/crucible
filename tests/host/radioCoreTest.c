@@ -11287,9 +11287,9 @@ static void test_p25_denied(void)
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM && !radio_p25_running());
 }
 
-// Leaving P25 for FM and DMR, and back: P25 stops, the provider closes, the other mode starts on the modem
 // u225: a P25 receiver start that the provider refuses while it still lets go of the last mode (a DMR or FM handoff)
-// is tried again on the same tune, every 50 ms and at most 10 times, and given up on a new tune or PTT
+// is tried again on the same tune, every 50 ms and at most 10 times, and given up on a new tune. PTT held pauses it:
+// a press refused while P25 had not started does not leave the tune deaf
 static void test_p25_busy_start(void)
 {
 	radio_p25_stats_t st;
@@ -11382,7 +11382,52 @@ static void test_p25_busy_start(void)
 	run(500);
 	CHECK(air_open_calls == 2 && !radio_p25_running() && !fair[0].open && hw_mode == RADIO_MODE_FM);
 
-	// PTT ends them: nothing opens while it is held, nothing keys
+	// PTT pauses them: nothing opens while it is held and nothing keys, then the same tune starts a full interval
+	// after the release, with no retune
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	air_open_calls = 0;
+	air_open_fails = 1;
+	req(RREQ_ZONE_POS, 2);
+	rx_calls = hw.rx_calls;
+	run(20);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && !hw.keyed);
+	run(500);
+	CHECK(air_open_calls == 1 && !radio_p25_running() && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(30);
+	CHECK(air_open_calls == 1 && !radio_p25_running() && sm.view.state != RS_TX_DENIED);
+	run(40);
+	CHECK(air_open_calls == 2 && radio_p25_running() && fair[0].open && !hw.keyed && hw.rx_calls == rx_calls);
+	CHECK(sm.view.channel_number == 3);
+	// ... and PTT works on it now
+	req(RREQ_PTT, 1);
+	run(200);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && radio_p25_running());
+
+	// A press during a provider that stays busy does not use up retries or add any: still 10 in all
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	air_open_calls = 0;
+	air_open_fails = 100;
+	req(RREQ_ZONE_POS, 2);
+	run(160);
+	CHECK(air_open_calls == 1 + 3);
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(air_open_calls == 1 + 3 && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(2000);
+	CHECK(!radio_p25_running() && air_open_calls == 1 + 10);
+	air_open_fails = 0;
+	run(500);
+	CHECK(!radio_p25_running() && air_open_calls == 1 + 10);
+
+	// A retune after a press still ends them
 	req(RREQ_ZONE_POS, 3);
 	run(100);
 	air_open_calls = 0;
@@ -11390,12 +11435,11 @@ static void test_p25_busy_start(void)
 	req(RREQ_ZONE_POS, 2);
 	run(20);
 	req(RREQ_PTT, 1);
-	CHECK(sm.view.state == RS_TX_DENIED && !hw.keyed);
-	run(500);
-	CHECK(air_open_calls == 1 && !radio_p25_running() && !hw.keyed);
+	run(100);
 	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, 3);
 	run(500);
-	CHECK(air_open_calls == 1 && !radio_p25_running() && !hw.keyed);
+	CHECK(air_open_calls == 1 && !radio_p25_running() && sm.dmr_running);
 
 	// A provider that can't carry P25 at all is not retried
 	req(RREQ_ZONE_POS, 3);
@@ -11412,6 +11456,7 @@ static void test_p25_busy_start(void)
 	run(50);
 }
 
+// Leaving P25 for FM and DMR, and back: P25 stops, the provider closes, the other mode starts on the modem
 static void test_p25_leave(void)
 {
 	setup_codeplug_p25();

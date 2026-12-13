@@ -8661,13 +8661,19 @@ static bool p25_start(radio_sm_t *sm)
 	return ok;
 }
 
-// Radio tick, while a retry is pending. A new tune, PTT, the hotspot or the bench taking the modem, or an engine
-// started another way ends it: the start it retries belonged to the receiver as it was
+// Radio tick, while a retry is pending. A new tune (tune), leaving the air mode (air_stop), the hotspot or the bench
+// taking the modem, or an engine started another way ends it: the start it retries belonged to the receiver as it
+// was. PTT held or a transmission on air only pauses it: a press refused because P25 had not started yet must not
+// leave this tune deaf. The tries left stay as they were, and the next one comes a full interval after the release
 static void p25_open_retry(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (sm->view.ch.mode != RADIO_MODE_P25 || sm->board_mode != RADIO_MODE_DMR || sm->ptt || sm->hotspot ||
+	if (sm->view.ch.mode != RADIO_MODE_P25 || sm->board_mode != RADIO_MODE_DMR || sm->hotspot ||
 	    BENCH_HELD(sm) || air_running()) {
 		sm->p25_open_tries = 0;
+		return;
+	}
+	if (sm->ptt || sm->view.state == RS_TX) {
+		sm->p25_open_ms = now_ms;
 		return;
 	}
 	if (now_ms - sm->p25_open_ms < RADIO_P25_OPEN_RETRY_MS)
