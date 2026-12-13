@@ -5,13 +5,14 @@
 // (tools/cps_client.py --exec) can be tested without a radio. The debug link's frames on the same stream get VERSION
 // and the fast codeplug protocol (CODEPLUG, docs/spec/cps-fast.md; tools/cps_fast.py --exec):
 //
-//   cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--kinds] [--detail] [--iddb ID]... [--no-staging]
+//   cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--kinds] [--detail] [--iddb ID]... [--nxdn ID]... [--no-staging]
 //          [--features LIST]
 //
 // --populate stores a small codeplug first, --image loads a flash image (file offset = flash address), --dump
 // writes the flash to FILE when stdin closes, --list prints the stored channels, contacts and zones and exits, --kinds
 // prints the channel kinds this build runs and exits.
 // --detail prints every record the radio reads, with all its fields, and the ID database's text for each --iddb ID
+// (the NXDN ID directory's callsign for each --nxdn unit ID, nxdn-iddb.md, when a --nxdn is given)
 // (the web codeplug editor's tests compare their decoder with it, site/tests/codeplug.test.mjs). With the channel
 // tags it prints each tagged channel's mode as the radio reads it, the radio-wide mode records and another editor's
 // signs: the codeplug regression check's dump (cpdump, docs/dev/cps-and-codeplug.md), whose twin is
@@ -305,6 +306,9 @@ static void kinds(void)
 #undef KIND_BUILT
 
 // Every record with every field the radio reads, one line each (--detail)
+static uint32_t units[64];
+static unsigned unit_count;
+
 static void detail(const uint32_t *ids, unsigned id_count)
 {
 	char name[CODEPLUG_NAME_LEN + 1], line2[CODEPLUG_NAME_LEN + 1];
@@ -376,6 +380,19 @@ static void detail(const uint32_t *ids, unsigned id_count)
 			printf("iddb %u -\n", (unsigned)ids[i]);
 		}
 	}
+#if CONFIG_NXDN_ID_LOOKUP
+	if (unit_count != 0u) {
+		printf("nxdn count %u\n", (unsigned)nxdn_iddb_count());
+	}
+	for (unsigned i = 0; i < unit_count; i++) {
+		char call[NXDN_IDDB_CALL_MAX + 1];
+		if (nxdn_iddb_lookup(units[i], call, sizeof(call))) {
+			printf("nxdn %u \"%s\"\n", (unsigned)units[i], call);
+		} else {
+			printf("nxdn %u -\n", (unsigned)units[i]);
+		}
+	}
+#endif
 #else
 	(void)ids;
 	(void)id_count;
@@ -393,6 +410,9 @@ static const char *features = SIM_FEATURES;
 static const char *features = "FM,DMR,CPS_FAST,"
 #if CONFIG_IDDB_COMPACT
 	"IDDB_COMPACT,"
+#endif
+#if CONFIG_NXDN_ID_LOOKUP
+	"NXDN_ID_LOOKUP,"
 #endif
 #if CONFIG_VOICE_PROMPTS
 	"VOICE_PACK,"
@@ -493,6 +513,8 @@ int main(int argc, char **argv)
 			details = true;
 		} else if (strcmp(argv[i], "--iddb") == 0 && i + 1 < argc && id_count < 64) {
 			ids[id_count++] = (uint32_t)strtoul(argv[++i], NULL, 10);
+		} else if (strcmp(argv[i], "--nxdn") == 0 && i + 1 < argc && unit_count < 64) {
+			units[unit_count++] = (uint32_t)strtoul(argv[++i], NULL, 10);
 		} else if (strcmp(argv[i], "--dump") == 0 && i + 1 < argc) {
 			dump = argv[++i];
 		} else if (strcmp(argv[i], "--no-staging") == 0) {
@@ -504,7 +526,7 @@ int main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--master") == 0 && i + 1 < argc) {
 			master = atoi(argv[++i]);
 		} else {
-			fprintf(stderr, "usage: cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--kinds] [--detail] [--iddb ID]... "
+			fprintf(stderr, "usage: cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--kinds] [--detail] [--iddb ID]... [--nxdn ID]... "
 				"[--no-staging] [--features LIST] [--board-name NAME] [--master LEVEL]\n");
 			return 2;
 		}

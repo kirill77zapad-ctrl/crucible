@@ -53,6 +53,33 @@ On a saved NXDN channel, keys **3** and **8** show the values of the channel. Ch
 The radio sends 200 ms of lead-in before each transmission. The digital monitor plays all RANs.
 <!-- spec: docs/crucible/adr/007-nxdn-conventional.md -->
 
+## Callsigns of NXDN callers
+<!-- requires: NXDN_ID_LOOKUP -->
+
+The radio can show the callsign of an NXDN caller in place of the unit ID. On the **Codeplug** page, open **DMR ID
+Database**.
+
+1. Download `nxdn.csv` from RadioID.
+2. In **NXDN caller ID**, click **Choose nxdn.csv** and select the file.
+3. Read the result. It shows the rows that the page did not use and the space that is necessary for the callsigns.
+4. Click **Add NXDN Callsigns**, then write to the radio.
+
+The page reads the file on your computer. It does not send the file to a different site.
+
+The callsigns go after the DMR ID database. When they do not fit, the page does not add them. The page does not
+make the DMR ID database smaller for them.
+
+When you change only the NXDN callsigns, the write does not change the DMR ID database on the radio. If the write
+stops before it is complete, the DMR ID database stays the same, and you can write again. Before the write, the page
+reads the start of the DMR ID database on the radio. If it is different from the DMR ID database on the page, the page
+does not write. Read the radio again, then add the callsigns.
+
+A private contact with the same ID has priority. An NXDN unit ID and a DMR ID with the same number are two different
+stations. Thus the radio does not use the DMR ID database for NXDN callers. When the radio does not find the ID, it
+shows the number.
+<!-- spec: docs/spec/nxdn-iddb.md -->
+<!-- unsure: Confirmed on a radio? Host and simulator tests only so far. -->
+
 ## Scrambler
 <!-- requires: NXDN_SCRAMBLER -->
 

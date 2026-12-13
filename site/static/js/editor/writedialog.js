@@ -26,13 +26,15 @@ export const identityText = (g) => g.radioName && g.dmrId ? t("editor.write.id_b
 const duration = (s) => s < 90 ? t("editor.write.seconds", { n: s }) : t("editor.write.minutes", { n: Math.ceil(s / 60) });
 
 // A part's line for its box as it stands: {text, warn}
-function detail(part, on, { db, header, parts, channels, keyLines }) {
+function detail(part, on, { db, header, nxdn, parts, channels, keyLines }) {
 	if (part === "iddb") {
 		if (db.state === "same") return { text: t("editor.write.same") };
 		if (db.state === "none") return { text: t("editor.write.iddb_none") };
 		if (db.state === "unread") return { text: t("editor.write.iddb_unread") };
 		if (db.state === "erase") return on ? { text: t("editor.write.iddb_erase"), warn: true } : { text: t("editor.write.iddb_keep") };
-		const what = t("editor.write.iddb_count", { n: header.count });
+		const counts = [header ? t("editor.write.iddb_count", { n: header.count }) : null,
+			nxdn ? t(header ? "editor.write.nxdn_count" : "editor.write.nxdn_only", { n: nxdn.count }) : null].filter(Boolean);
+		const what = counts.join(" ");
 		return { text: `${what} ${t(on ? "editor.write.iddb_sent" : "editor.write.iddb_keep")}` };
 	}
 	if (!parts[part].differs) return { text: t("editor.write.same") };
@@ -115,8 +117,8 @@ function identityRow({ parts, general, person, ownIds, ticked }, changed) {
 }
 
 // ticked: {other, identity, radio, keys, iddb, person}, changed here as the boxes are; choose(): what they send (app.js planWrite)
-export function writeForm({ radio, parts, db, header, general, channels, keyLines, person, ownIds, ticked, choose, fast }) {
-	const facts = { db, header, parts, channels, keyLines };
+export function writeForm({ radio, parts, db, header, nxdn = null, general, channels, keyLines, person, ownIds, ticked, choose, fast }) {
+	const facts = { db, header, nxdn, parts, channels, keyLines };
 	const known = general.radio.radioName || general.radio.dmrId;
 	const intro = h("p", { id: "ed-write-intro" }, t(known ? "editor.write.intro_id" : "editor.write.intro", { radio, id: identityText(general.radio) }));
 	// the list is announced as it appears: it stands in a live region of its own, named in the keys box's description

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DMR ID database: names for DMR IDs that aren't contacts, in one of two formats. Format N
 // (docs/spec/open-firmware-cps.md 7.5): a 12-byte header, then records sorted by ID, each a 3-byte LE ID and text
 // packed at 6 bits per character (4 characters in 3 bytes). Area 1 holds the header and as many whole records as fit in
@@ -10,6 +11,7 @@
 
 import { FL } from "./image.js";
 import { foldLetters } from "./fields.js";
+import * as nxdn from "./nxdnid.js";
 
 export const AREA1 = FL + 0x30000;
 export const AREA1_SIZE = 0x40000;
@@ -73,9 +75,13 @@ function prepare(records, max) {
 // texts are cleaned and cut to textLen (format N) or TEXT_MAX (C). Format C is written against a format C database
 // already in the image (iddb-compact.md 4.2) unless fresh. Returns {count, top (the image address it reaches),
 // dropped, format}
+// The NXDN ID directory that follows the database (nxdnid.js) moves with its end: put back after it, or removed when it no
+// longer fits (nxdnDropped)
 export function write(image, records, { format = "N", textLen = 32, end = Infinity, fresh = false } = {}) {
-	if (format === "C") return writeCompact(image, records, { end, fresh });
-	return writeN(image, records, { textLen, end });
+	const units = nxdn.keep(image.bytes);
+	const res = format === "C" ? writeCompact(image, records, { end, fresh }) : writeN(image, records, { textLen, end });
+	const moved = nxdn.restore(image, units, end);
+	return moved.dropped ? { ...res, nxdnDropped: units.length } : res;
 }
 
 function writeN(image, records, { textLen, end }) {
@@ -101,7 +107,9 @@ function writeN(image, records, { textLen, end }) {
 
 // No database: the header's tag erased (the radio then ignores the records)
 export function erase(image) {
+	const units = nxdn.keep(image.bytes);
 	image.bytes.fill(0xFF, AREA1, AREA1 + HEADER);
+	nxdn.restore(image, units);
 }
 
 function packRecord(b, a, id, text, textLen) {

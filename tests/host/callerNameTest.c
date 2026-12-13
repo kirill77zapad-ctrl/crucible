@@ -42,6 +42,17 @@ bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 	snprintf(out, len, id == 800 ? "Q1ABC Joe Smith Springfield Massachusetts" : "DB caller %u", (unsigned)id);
 	return true;
 }
+#if CONFIG_NXDN_ID_LOOKUP
+static unsigned nxdn_reads;
+// The NXDN ID directory: unit 100 is someone else than DMR ID 100; unit 42 is only there
+bool nxdn_iddb_lookup(uint32_t id, char *out, size_t len)
+{
+	nxdn_reads++;
+	if (id != 42 && id != 100 && id != 800) return false;
+	snprintf(out, len, "NX%u", (unsigned)id);
+	return true;
+}
+#endif
 static void poll(void) { ui_svc_caller_poll(&view); }
 static void finish(void)
 {
@@ -158,6 +169,45 @@ int main(void)
 	finish();
 	CHECK(strcmp(ui_svc_caller_text(RADIO_MODE_DMR, 0xFFFFFCu, &from_database), "Local caller") == 0);
 	CHECK(named(0xFFFFFCu, ""));
+#if CONFIG_NXDN_ID_LOOKUP
+	// NXDN: the source unit in its own namespace. A private contact still names it; the DMR ID database never does
+	enabled = false;
+	view.ch.mode = RADIO_MODE_NXDN;
+	view.nxdn.flags = RADIO_NXDN_RX;
+	view.nxdn.src = 800;
+	unsigned dmr_reads = database;
+	poll(); CHECK(busy); finish();
+	CHECK(strcmp(ui_svc_caller_text(RADIO_MODE_NXDN, 800, &from_database), "NX800") == 0 && from_database);
+	// the same number as a DMR caller keeps its own label, cached beside it
+	CHECK(strcmp(ui_svc_caller_text(RADIO_MODE_DMR, 800, &from_database), "NX800") != 0);
+	CHECK(database == dmr_reads);
+	view.nxdn.src = 100;
+	poll(); finish();
+	CHECK(strcmp(ui_svc_caller_text(RADIO_MODE_NXDN, 100, &from_database), "Local caller") == 0 && !from_database);
+	view.nxdn.src = 7;	// in neither: no label, the screen shows the number
+	poll(); finish();
+	CHECK(strcmp(ui_svc_caller_text(RADIO_MODE_NXDN, 7, &from_database), "") == 0 && !from_database);
+	unsigned nreads = nxdn_reads;
+	for (unsigned i = 0; i < 20; i++) poll();
+	CHECK(nxdn_reads == nreads && !busy);	// a miss is cached too
+	view.ch.mode = RADIO_MODE_DMR; view.dmr.state = RDMR_RX; view.dmr.call.src = 42;
+	poll(); finish();
+	CHECK(strcmp(ui_svc_caller_text(RADIO_MODE_DMR, 42, &from_database), "") == 0);	// not in the DMR database
+	view.ch.mode = RADIO_MODE_NXDN; view.nxdn.src = 42;
+	poll(); finish();
+	CHECK(strcmp(ui_svc_caller_text(RADIO_MODE_NXDN, 42, &from_database), "NX42") == 0);
+	CHECK(strcmp(ui_svc_caller_text(RADIO_MODE_DMR, 42, &from_database), "") == 0);
+	// special and out-of-range unit IDs are never looked up
+	nreads = nxdn_reads;
+	view.nxdn.src = 65520; poll(); CHECK(!busy);
+	ui_svc_caller_request(RADIO_MODE_NXDN, 0xFFFF); CHECK(!busy);
+	ui_svc_caller_request(RADIO_MODE_NXDN, 0); CHECK(!busy && nxdn_reads == nreads);
+	// a rewrite (the codeplug serial moves) drops the NXDN labels with the rest
+	revision++; view.nxdn.src = 0; poll();
+	CHECK(strcmp(ui_svc_caller_text(RADIO_MODE_NXDN, 42, &from_database), "") == 0);
+	// no call: nothing asked
+	view.nxdn.flags = 0; view.nxdn.src = 42; poll(); CHECK(!busy);
+#endif
 	printf("callerNameTest: %u checks, %u failures\n", checks, fails);
 	return fails != 0;
 }

@@ -5,11 +5,15 @@
 // ("Id", format, record size + 0x4A, version, LE record count) at the start of area 1, records sorted by ID, area 1
 // holding as many whole records as fit in 256 KB with the header, the rest from the start of area 2. With
 // CONFIG_IDDB_COMPACT also format C (docs/spec/iddb-compact.md): pages of records found through an index, names coded
-// through a dictionary.
+// through a dictionary. With CONFIG_NXDN_ID_LOOKUP also the NXDN ID directory that follows the database in the same space
+// (docs/spec/nxdn-iddb.md).
 #include <string.h>
 #include "codeplug/dmr_iddb.h"
 #include "codeplug/codeplug.h"
 #include "board.h"
+#if CONFIG_NXDN_ID_LOOKUP
+#include "storage/storage.h"
+#endif
 
 #if CONFIG_DMR
 
@@ -504,5 +508,160 @@ bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 	}
 	return false;
 }
+
+#if CONFIG_NXDN_ID_LOOKUP
+// --- The NXDN ID directory (docs/spec/nxdn-iddb.md) ---
+#define NX_PAGE		4096u
+#define NX_HEADER	16u
+#define NX_UNIT_MAX	65519u
+
+static struct {
+	bool checked;
+	uint32_t serial;	// codeplug_serial() when checked
+	uint8_t width;		// callsign bytes per record
+	uint32_t count;		// 0: no directory
+	uint32_t records;	// database offset of the first record
+} nx;
+
+// A database offset's flash address (iddb-compact.md 2): area 1, then area 2
+static uint32_t space_addr(uint32_t off)
+{
+	return off < IDDB_AREA1_SIZE ? IDDB_AREA1 + off : IDDB_AREA2 + (off - IDDB_AREA1_SIZE);
+}
+
+static bool space_read(uint32_t off, uint8_t *buf, uint32_t len)
+{
+	while (len > 0u) {
+		uint32_t n = off < IDDB_AREA1_SIZE && off + len > IDDB_AREA1_SIZE ? IDDB_AREA1_SIZE - off : len;
+		if (!rd(space_addr(off), buf, n)) {
+			return false;
+		}
+		off += n;
+		buf += n;
+		len -= n;
+	}
+	return true;
+}
+
+static uint32_t get32le(const uint8_t *b)
+{
+	return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+}
+
+// Where the directory starts (a database offset, on a page): the page after the DMR database, or page 1 with none.
+// False when a DMR database header is there but this build can't tell where it ends (format n, too big, unreadable):
+// the directory is then not looked for, so nothing is read from inside another database
+static bool nx_start(uint32_t *start)
+{
+	uint32_t end;
+	dmr_iddb_count();
+	if (!db.valid) {
+		if (db.format != '\0' || db.too_big) {
+			return false;
+		}
+		*start = NX_PAGE;
+		return true;
+	}
+#if CONFIG_IDDB_COMPACT
+	if (db.compact) {
+		end = db.size;
+	} else
+#endif
+	{
+		if (db.format == 'n') {
+			return false;
+		}
+		end = db.count <= db.per_area1 ? IDDB_HEADER + db.count * db.rec :
+		      IDDB_AREA1_SIZE + (db.count - db.per_area1) * db.rec;
+	}
+	*start = (end + NX_PAGE - 1u) / NX_PAGE * NX_PAGE;
+	return true;
+}
+
+static void nx_init(void)
+{
+	uint8_t h[NX_HEADER], buf[64];
+	uint32_t start;
+
+	memset(&nx, 0, sizeof(nx));
+	nx.checked = true;
+	nx.serial = codeplug_serial();
+	if (board.flash == NULL || board.flash->size == 0 || !nx_start(&start)) {
+		return;
+	}
+	uint32_t space = room(IDDB_AREA2);
+	if (space < start + NX_PAGE || !space_read(start, h, sizeof(h)) || h[0] != 'N' || h[1] != 'X' || h[2] != 1u ||
+	    get32le(h + 12) != storage_crc32(0, h, 12)) {
+		return;
+	}
+	uint32_t width = h[3], count = get32le(h + 4), rec = 2u + width;
+	// count and width are bounded first, so the product can't wrap
+	if (width == 0u || width > NXDN_IDDB_CALL_MAX || count == 0u || count > NX_UNIT_MAX ||
+	    count * rec > space - start - NX_PAGE) {
+		return;
+	}
+	uint32_t crc = 0, off = start + NX_PAGE;
+	for (uint32_t left = count * rec; left > 0u;) {
+		uint32_t n = left < sizeof(buf) ? left : (uint32_t)sizeof(buf);
+		if (!space_read(off, buf, n)) {
+			return;
+		}
+		crc = storage_crc32(crc, buf, n);
+		off += n;
+		left -= n;
+	}
+	if (crc != get32le(h + 8)) {
+		return;
+	}
+	nx.width = (uint8_t)width;
+	nx.records = start + NX_PAGE;
+	nx.count = count;
+}
+
+uint32_t nxdn_iddb_count(void)
+{
+	if (!nx.checked || nx.serial != codeplug_serial()) {
+		nx_init();
+	}
+	return nx.count;
+}
+
+bool nxdn_iddb_lookup(uint32_t id, char *out, size_t len)
+{
+	uint8_t r[2u + NXDN_IDDB_CALL_MAX];
+	uint32_t lo = 0, hi;
+
+	if (len == 0u || id == 0u || id > NX_UNIT_MAX || nxdn_iddb_count() == 0u) {
+		return false;
+	}
+	uint32_t rec = 2u + nx.width;
+	hi = nx.count;
+	while (lo < hi) {
+		uint32_t mid = lo + (hi - lo) / 2u;
+		if (!space_read(nx.records + mid * rec, r, rec)) {
+			return false;
+		}
+		uint32_t rid = (uint32_t)r[0] | (uint32_t)r[1] << 8;
+		if (rid == id) {
+			size_t n = 0;
+			for (unsigned i = 2; i < rec && n + 1u < len; i++) {
+				uint8_t c = r[i];
+				if (c == 0u) {
+					break;
+				}
+				out[n++] = (c > 0x20u && c < 0x7Fu) ? (char)c : '?';
+			}
+			out[n] = '\0';
+			return n > 0u;
+		}
+		if (rid < id) {
+			lo = mid + 1u;
+		} else {
+			hi = mid;
+		}
+	}
+	return false;
+}
+#endif
 
 #endif

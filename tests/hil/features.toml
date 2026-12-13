@@ -193,6 +193,12 @@ switch = "NXDN_SCRAMBLER"
 spec = "docs/spec/nxdn.md"
 source = ["core/nxdn/nxdn_scramble.c", "core/nxdn/nxdn_call.c", "core/nxdn/nxdn_engine.c"]
 
+[feature.nxdn_id_lookup]
+switch = "NXDN_ID_LOOKUP"
+spec = "docs/spec/nxdn-iddb.md"
+source = ["core/codeplug/dmr_iddb.c", "core/ui/ui_svc_caller.c", "core/debuglink/debuglink_iddb.c"]
+manual = ["Load nxdn.csv in the Codeplug Editor's NXDN caller ID section, write the radio, and receive an NXDN call from a unit in the file: the call screen shows its callsign; from a unit not in it, the number."]
+
 [feature.ysf]
 switch = "YSF"
 spec = "docs/spec/ysf.md"
