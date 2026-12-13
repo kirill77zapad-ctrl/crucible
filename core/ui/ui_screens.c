@@ -3210,6 +3210,10 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		c->dst_name = v->air_dst_name;
 		c->src = n->src;
 		c->dst = n->dst;
+#if CONFIG_NXDN_ID_LOOKUP
+		bool database;	// the cached callsign (a contact or the NXDN ID directory), "" until the lookup answers
+		c->name = ui_svc_caller_text(RADIO_MODE_NXDN, n->src, &database);
+#endif
 		c->ran_only = !c->unit && n->dst == 0u;	// the Null Group ID (TS 1-B 8.1.1.1)
 		return true;
 	}
@@ -4294,13 +4298,16 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 	} else
 	{
 #if CONFIG_P25
-		if (!CONFIG_CALLER_BIG || gfx_height() > 64) {	// no room there under the big callsign
+		// an NXDN call drawn here (without the big callsign) has no NAC, and its caller is an NXDN unit, not a P25 ID
+		bool nxdn = CONFIG_NXDN && v->ch.mode == RADIO_MODE_NXDN;
+		if (!nxdn && (!CONFIG_CALLER_BIG || gfx_height() > 64)) {	// no room there under the big callsign
 			sb_str(&b, "  NAC ");	// on the ID line, a row more for the caller
 			ui_sb_nac(&b, v->p25.nac);
 		}
 		if (c->enc)
 			sb_str(&b, " ENC");
-		y = draw_caller_identity(RADIO_MODE_P25, c->src, "", 0, y, L->hint_y - 2 * L->small->h, buf, ui_col.fg);
+		y = draw_caller_identity(nxdn ? RADIO_MODE_NXDN : RADIO_MODE_P25, c->src, "", 0, y,
+					 L->hint_y - 2 * L->small->h, buf, ui_col.fg);
 		buf[0] = 0;
 #endif
 	}

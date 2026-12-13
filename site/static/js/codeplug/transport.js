@@ -13,6 +13,7 @@
 
 import { CodeplugImage, EDITOR_REGIONS, IDDB_HEADER, CODEPLUG_SPAN } from "./image.js";
 import { readHeader, extent, AREA1, AREA1_SIZE, AREA2 } from "./iddb.js";
+import * as nxdn from "./nxdnid.js";
 import { GENERAL, BOOT_TEXT } from "./records.js";
 import { Link, CMD, probe, whyNoAnswer } from "../flasher/link.js";
 import { crc32, sleep } from "../flasher/bytes.js";
@@ -77,6 +78,16 @@ export function idDbEnd(b) {
 	return extent(b) || IDDB_HEADER[1];
 }
 
+// The ID database's bytes with the NXDN ID directory after it (nxdnid.js): what a database read or write covers
+export function dbRanges(image) {
+	return [...iddbRanges(image), ...nxdn.ranges(image.bytes)];
+}
+
+// The image address the database and the directory reach together: what must fit the radio's room
+export function dbEnd(b) {
+	return Math.max(idDbEnd(b), nxdn.extent(b));
+}
+
 // The 4 KB blocks ranges touch, each with the parts of the ranges inside it: [[addr, [[a, b]]]]
 export function blocksOf(ranges) {
 	const out = new Map();
@@ -134,6 +145,7 @@ export class CpsSerial {
 		this.fast = null;	// the fast protocol's INFO, when the radio speaks it
 		this.flash = null;	// the radio's memory chip in bytes, from its radio info (null: it didn't say)
 		this.compact = false;	// the radio reads a format C ID database (iddb-compact.md)
+		this.nxdn = false;	// the radio shows NXDN callers from the NXDN ID directory (nxdn-iddb.md)
 		this.moved = 0;		// bytes the reads took from the radio (not blank or cached blocks): its read rate
 	}
 
@@ -175,6 +187,7 @@ export class CpsSerial {
 		} catch { /* optional metadata, never blocks reading a codeplug */ }
 		const features = String(p.features || "").split(",");
 		this.compact = features.includes("IDDB_COMPACT");
+		this.nxdn = features.includes("NXDN_ID_LOOKUP");
 		this.fast = null;
 		if (features.includes("CPS_FAST") && !this.noFast) {
 			const fl = new FastLink(this.link);
@@ -217,28 +230,35 @@ export class CpsSerial {
 
 	// The ID database's records into img, a read() without iddb (it holds the header): iddbBytes(img) bytes
 	async readIddb(img, { progress = () => {}, signal, cache = null } = {}) {
-		if (!readHeader(img.bytes)) return img;
+		if (!readHeader(img.bytes) && !nxdn.readHeaderAt(img.bytes)) return img;
 		return this.fastOr(() => this.fastReadIddb(img, { progress, signal, cache }), () => this.cpsReadIddb(img, { progress, signal }));
 	}
 
 	// What readIddb() reads, in bytes (0 without a database)
 	iddbBytes(img) {
-		return readHeader(img.bytes) ? this.iddbRest(img).reduce((n, [a, b]) => n + b - a, 0) : 0;
+		return readHeader(img.bytes) || nxdn.readHeaderAt(img.bytes) ? this.iddbRest(img).reduce((n, [a, b]) => n + b - a, 0) : 0;
 	}
 
-	// The database's ranges after its header, cut at the end of the radio's flash
+	// The database's ranges after its header, and the NXDN ID directory's, cut at the end of the radio's flash
 	iddbRest(img) {
-		return iddbRanges(img).map(([a, b]) => [Math.max(a, IDDB_HEADER[1]), Math.min(b, this.end)]).filter(([a, b]) => b > a);
+		return dbRanges(img).map(([a, b]) => [Math.max(a, IDDB_HEADER[1]), Math.min(b, this.end)]).filter(([a, b]) => b > a);
+	}
+
+	// The NXDN ID directory's records, once its header is in img: a read covers its header page only until then
+	nxdnRest(img) {
+		return nxdn.readHeaderAt(img.bytes) ? nxdn.ranges(img.bytes).map(([a, b]) => [a, Math.min(b, this.end)]).filter(([a, b]) => b > a) : [];
 	}
 
 	// The database's header first, so the progress covers the whole read, database too
 	async cpsRead({ iddb, progress, signal }) {
 		const img = await this.cpsGet(CodeplugImage.from(new Uint8Array(0)), [IDDB_HEADER], { signal });
-		return this.cpsGet(img, [...EDITOR_REGIONS, ...(iddb ? this.iddbRest(img) : [])], { signal, progress });
+		await this.cpsGet(img, [...EDITOR_REGIONS, ...(iddb ? this.iddbRest(img) : [])], { signal, progress });
+		return iddb ? this.cpsGet(img, this.nxdnRest(img), { signal }) : img;
 	}
 
-	cpsReadIddb(img, { progress, signal }) {
-		return this.cpsGet(img, this.iddbRest(img), { progress, signal });
+	async cpsReadIddb(img, { progress, signal }) {
+		await this.cpsGet(img, this.iddbRest(img), { progress, signal });
+		return this.cpsGet(img, this.nxdnRest(img), { signal });
 	}
 
 	async cpsGet(img, ranges, { signal, progress = () => {} }) {
@@ -260,7 +280,11 @@ export class CpsSerial {
 	// The ID database's header alone (iddbBytes() then says what reading the rest takes)
 	async readIddbHeader({ signal } = {}) {
 		const img = CodeplugImage.from(new Uint8Array(0));
-		return this.fastOr(() => this.fastBlocks(img, [IDDB_HEADER], { signal }).then(() => img), () => this.cpsGet(img, [IDDB_HEADER], { signal }));
+		await this.fastOr(() => this.fastBlocks(img, [IDDB_HEADER], { signal }).then(() => img), () => this.cpsGet(img, [IDDB_HEADER], { signal }));
+		// the NXDN ID directory's header, where the DMR database's end puts it: iddbBytes() then counts the directory too
+		const at = nxdn.headAddr(img.bytes);
+		if (at === null || at + nxdn.HEADER > this.end) return img;
+		return this.fastOr(() => this.fastBlocks(img, [[at, at + nxdn.HEADER]], { signal }).then(() => img), () => this.cpsGet(img, [[at, at + nxdn.HEADER]], { signal }));
 	}
 
 	// What a write sends. Fast: the blocks whose CRC on the radio differs from want's (have: the radio's bytes as last
@@ -288,7 +312,7 @@ export class CpsSerial {
 
 	cpsPlan(want, have, { iddb = false } = {}) {
 		const plan = changes(want.bytes, have?.bytes ?? null, writeRanges());
-		if (iddb) plan.push(...changes(want.bytes, null, iddbRanges(want)));
+		if (iddb) plan.push(...changes(want.bytes, null, dbRanges(want)));
 		plan.sort((x, y) => x[0] - y[0]);
 		const bytes = plan.reduce((n, [, runs]) => n + runs.reduce((m, [, d]) => m + d.length, 0), 0);
 		return { plan, bytes };
@@ -329,7 +353,7 @@ export class CpsSerial {
 
 	// Write the plan; throws when the radio refuses a sector
 	async write(want, have, { iddb = false, progress = () => {}, signal, cache = null } = {}) {
-		if (iddb && idDbEnd(want.bytes) > this.end) throw new TransportError("iddb_too_big");
+		if (iddb && dbEnd(want.bytes) > this.end) throw new TransportError("iddb_too_big");
 		return this.fastOr(() => this.fastWrite(want, have, { iddb, progress, signal, cache }), () => this.cpsWrite(want, have, { iddb, progress, signal }));
 	}
 
@@ -337,12 +361,14 @@ export class CpsSerial {
 		const { plan, bytes: total } = this.cpsPlan(want, have, { iddb });
 		// the ID database's header erased before the rest of it and its sector written last (iddb-compact.md 4.3), so a
 		// write cut short leaves no database rather than a new header over old records
+		// The NXDN ID directory's header the same way, inside the DMR header's bracket
 		let order = plan;
 		const head = iddb ? plan.find(([s]) => s === AREA1) : null;
-		if (head) {
-			await this.writeSector(AREA1, [[AREA1, new Uint8Array(IDDB_HEADER[1] - AREA1).fill(0xFF)]]);
-			order = [...plan.filter((p) => p !== head), head];
-		}
+		const nxAt = iddb ? nxdn.headAddr(want.bytes) : null;
+		const nxHead = nxAt !== null ? plan.find(([s]) => s === nxAt) : null;
+		if (head) await this.writeSector(AREA1, [[AREA1, new Uint8Array(IDDB_HEADER[1] - AREA1).fill(0xFF)]]);
+		if (nxHead) await this.writeSector(nxAt, [[nxAt, new Uint8Array(nxdn.HEADER).fill(0xFF)]]);
+		order = [...plan.filter((p) => p !== head && p !== nxHead), ...(nxHead ? [nxHead] : []), ...(head ? [head] : [])];
 		let done = 0;
 		for (const [sector, runs] of order) {
 			if (signal?.aborted) throw new TransportError("stopped");
@@ -408,7 +434,17 @@ export class CpsSerial {
 	async fastRead({ iddb, progress, signal, cache }) {
 		const img = CodeplugImage.from(new Uint8Array(0));
 		await this.fastBlocks(img, [IDDB_HEADER], { cache, signal });
-		return this.fastReadIddb(img, { cache, progress, signal, regions: true, iddb });
+		await this.fastReadIddb(img, { cache, progress, signal, regions: true, iddb });
+		return iddb ? this.fastNxdn(img, { cache, signal }) : img;
+	}
+
+	// The NXDN ID directory's blocks after its header page (read with the database), now that its header says how many
+	async fastNxdn(img, { cache, signal }) {
+		const at = nxdn.headAddr(img.bytes);
+		const rest = this.nxdnRest(img);
+		const ranges = blocksOf(rest).filter(([a]) => a !== at).map(([a]) => [a, a + BLOCK]);
+		if (ranges.length) await this.fastBlocks(img, ranges, { cache, signal });
+		return img;
 	}
 
 	// Whole blocks of the database after its header's block (read whole with the header), and with regions the
@@ -417,7 +453,7 @@ export class CpsSerial {
 		const ranges = blocksOf([...(regions ? EDITOR_REGIONS : []), ...(iddb ? this.iddbRest(img) : [])])
 			.filter(([a]) => a < IDDB_HEADER[0] || a >= IDDB_HEADER[0] + BLOCK).map(([a]) => [a, a + BLOCK]);
 		await this.fastBlocks(img, ranges, { cache, progress, signal, total: ranges.length * BLOCK });
-		return img;
+		return regions || !iddb ? img : this.fastNxdn(img, { cache, signal });
 	}
 
 	// [[addr, bytes, base]] for every block of ranges whose bytes on the radio differ from want's within the ranges:
@@ -438,42 +474,58 @@ export class CpsSerial {
 	}
 
 	async fastPlan(want, have, { iddb = false, cache = null } = {}) {
-		const cp = writeRanges(), db = iddb ? iddbRanges(want) : [];
-		want.ensure(Math.max(...[...cp, ...db].map(([, b]) => b)));
-		const sums = await this.fastSums(blocksOf([...cp, ...db]).map(([a]) => a));
+		const cp = writeRanges(), db = iddb ? iddbRanges(want) : [], nx = iddb ? nxdn.ranges(want.bytes) : [];
+		want.ensure(Math.max(...[...cp, ...db, ...nx].map(([, b]) => b)));
+		const sums = await this.fastSums(blocksOf([...cp, ...db, ...nx]).map(([a]) => a));
 		const codeplug = await this.fastChanged(want, have, cp, sums, cache);
 		const ids = iddb ? await this.fastChanged(want, have, db, sums, cache) : [];
+		const dir = nx.length ? await this.fastChanged(want, have, nx, sums, cache) : [];
 		// the database's header block: rewritten first erased and again last whenever any of it changes (iddb-compact.md
-		// 4.3), so a write cut short leaves no database rather than a mix
-		if (ids.length && !ids.some(([a]) => a === AREA1)) {
-			const s = sums.get(AREA1);
-			const base = s.blank ? new Uint8Array(BLOCK).fill(0xFF) : known(have, AREA1, s.crc) || known(cache, AREA1, s.crc);
-			ids.unshift([AREA1, want.bytes.slice(AREA1, AREA1 + BLOCK), base]);
-		}
-		const plan = [...codeplug, ...ids];
+		// 4.3), so a write cut short leaves no database rather than a mix. The NXDN ID directory's header page the same way
+		// when any of the directory changes (nxdn-iddb.md 4), on its own: a directory alone never touches the DMR database
+		const withHead = (list, at) => {
+			if (!list.length || list.some(([a]) => a === at)) return;
+			const s = sums.get(at);
+			const base = s.blank ? new Uint8Array(BLOCK).fill(0xFF) : known(have, at, s.crc) || known(cache, at, s.crc);
+			list.unshift([at, want.bytes.slice(at, at + BLOCK), base]);
+		};
+		withHead(ids, AREA1);
+		const nxAt = nxdn.headAddr(want.bytes);
+		if (dir.length) withHead(dir, nxAt);
+		const plan = [...codeplug, ...ids, ...dir];
 		plan.fast = true;
 		plan.codeplug = codeplug.length;
+		plan.ids = ids.length;
+		plan.nxAt = dir.length ? nxAt : null;
 		const bytes = plan.reduce((n, [, b, base]) => n + (b.every((x) => x === 0xFF) ? 0 : this.fl.encode(b, base).stream.length), 0);
 		return { plan, bytes, blocks: plan.length };
 	}
 
 	async fastWrite(want, have, { iddb, progress, signal, cache }) {
 		const { plan, bytes } = await this.fastPlan(want, have, { iddb, cache });
-		const codeplug = plan.slice(0, plan.codeplug), ids = plan.slice(plan.codeplug);
+		const codeplug = plan.slice(0, plan.codeplug), ids = plan.slice(plan.codeplug, plan.codeplug + plan.ids);
+		const dir = plan.slice(plan.codeplug + plan.ids);
 		let done = 0;
-		const total = plan.length + (ids.length ? 1 : 0);	// the header block goes twice
+		const total = plan.length + (ids.length ? 1 : 0) + (dir.length ? 1 : 0);	// each header block goes twice
 		const step = () => progress(++done, total);
 		const refused = [];
 		if (codeplug.length) {
 			const staged = this.fast.staging && codeplug.length <= this.fast.stageMax;
 			await this.fastSession(staged, codeplug, { signal, step, refused });
 		}
-		if (ids.length) {
+		if (ids.length || dir.length) {
 			// header block first with the header erased, the rest, then the header block as it should be
-			// each a patch of what the radio holds then: the header block's second write of its first
-			const head = ids.find(([a]) => a === AREA1), first = head[1].slice();
-			first.fill(0xFF, 0, 32);
-			const order = [[AREA1, first, head[2]], ...ids.filter(([a]) => a !== AREA1), [AREA1, head[1], first]];
+			// each a patch of what the radio holds then: the header block's second write of its first. The directory's
+			// header bracket sits inside the database's
+			const bracket = (list, at, n) => {
+				if (!list.length) return [[], [], []];
+				const head = list.find(([a]) => a === at), first = head[1].slice();
+				first.fill(0xFF, 0, n);
+				return [[[at, first, head[2]]], list.filter(([a]) => a !== at), [[at, head[1], first]]];
+			};
+			const [d0, dRest, d1] = bracket(ids, AREA1, 32);
+			const [n0, nRest, n1] = bracket(dir, plan.nxAt, nxdn.HEADER);
+			const order = [...d0, ...n0, ...dRest, ...nRest, ...n1, ...d1];
 			await this.fastSession(false, order, { signal, step, refused: null });
 		}
 		// a block the fast protocol refuses (outside what it serves on this radio) goes through the CPS

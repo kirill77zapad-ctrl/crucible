@@ -12,6 +12,7 @@ import { h, button, progressBar, num as fmtNum } from "../flasher/dom.js";
 import * as radioid from "../codeplug/sources/radioid.js";
 import { writeIddb, eraseIddb, convertIddb, addContacts, iddbEnd, iddbSize, iddbRecords } from "../codeplug/sources/output.js";
 import { TEXT_LENGTHS, unreadable } from "../codeplug/iddb.js";
+import { nxdnSection } from "./nxdnpart.js";
 
 const PREFS = "rfoundry-editor-radioid";
 const KEY = "rfoundry-radioid-api-key";
@@ -204,6 +205,9 @@ function build(api) {
 			h("p", { class: "small muted rid-help" }, t("editor.rid.contact_help")),
 			h("h4", {}, t("editor.rid.preview")), P.preview),
 		P.output);
+	// NXDN caller ID: a directory of its own, after the DMR database
+	P.nxdn = nxdnSection(api, { radio: targetRadio });
+	B.el.append(P.nxdn.el);
 	renderCountries();
 }
 
@@ -251,6 +255,7 @@ function update() {
 	P.radio.replaceChildren(...(conn ? [h("option", {}, conn.name)] : [h("option", { value: "" }, t("editor.rid.any_radio")),
 		...api.radios.filter((r) => r.codeplug).map((r) => h("option", { value: r.id, selected: r.id === pr.radio }, r.name))]));
 	renderOutput();
+	P.nxdn.update();
 }
 
 function selection() {
@@ -437,7 +442,9 @@ function output(kind) {
 				r = writeIddb(api.model, sel, { template: pr.template, upper: pr.upper, textLen: pr.textLen, end: iddbEnd(targetRadio()), fmt: idFormat() });
 			});
 			api.markIddb();
-			api.say(t("editor.rid.db_done", { n: r.count }) + (r.dropped ? " " + t("editor.rid.db_dropped", { n: r.dropped }) : ""), r.dropped ? "warn" : "ok");
+			const nx = r.nxdnDropped ? " " + t("editor.nxdn.dropped", { n: r.nxdnDropped }) : "";
+			api.say(t("editor.rid.db_done", { n: r.count }) + (r.dropped ? " " + t("editor.rid.db_dropped", { n: r.dropped }) : "") + nx,
+				r.dropped || r.nxdnDropped ? "warn" : "ok");
 		};
 		if (api.model.iddb) api.confirmDialog(t("editor.rid.replace_confirm", { n: api.model.iddb.count }), t("editor.rid.write_db"), go);
 		else go();

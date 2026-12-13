@@ -196,6 +196,9 @@ static const char features[] =
 #if CONFIG_IDDB_COMPACT
 	"IDDB_COMPACT,"
 #endif
+#if CONFIG_NXDN_ID_LOOKUP
+	"NXDN_ID_LOOKUP,"
+#endif
 #if CONFIG_SNMP
 	"SNMP,"
 #endif

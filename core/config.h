@@ -443,6 +443,10 @@
 #ifndef CONFIG_NXDN_SCRAMBLER
 #define CONFIG_NXDN_SCRAMBLER		0
 #endif
+// Received NXDN caller callsigns from the NXDN ID directory (docs/spec/nxdn-iddb.md)
+#ifndef CONFIG_NXDN_ID_LOOKUP
+#define CONFIG_NXDN_ID_LOOKUP		CONFIG_NXDN
+#endif
 // YSF (C4FM) DN voice (core/ysf, docs/spec/ysf.md)
 #ifndef CONFIG_YSF
 #define CONFIG_YSF			0
@@ -865,6 +869,9 @@
 #endif
 #if CONFIG_P25_PHASE2 && !(CONFIG_P25_TRUNK && CONFIG_DMR)
 #error "CONFIG_P25_PHASE2 needs CONFIG_P25_TRUNK and CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_NXDN_ID_LOOKUP && !CONFIG_NXDN
+#error "CONFIG_NXDN_ID_LOOKUP needs CONFIG_NXDN"
 #endif
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"

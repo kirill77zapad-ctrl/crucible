@@ -3818,7 +3818,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_HOME_KEYS
 	ui_svc_home_keys_poll();
 #endif
-#if CONFIG_CALLER_DETAILS || CONFIG_P25_ID_LOOKUP
+#if CONFIG_CALLER_DETAILS || CONFIG_P25_ID_LOOKUP || CONFIG_NXDN_ID_LOOKUP
 	if (ui_svc_caller_poll(v))
 		dirty = true;
 #endif

@@ -10,7 +10,8 @@ import { CodeplugImage, EDITOR_REGIONS } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, newChannel } from "../static/js/codeplug/model.js";
 import { decodeGeneral } from "../static/js/codeplug/records.js";
 import { areaForWrite, decodeArea, getValue, putArea, setValue, encodeArea } from "../static/js/codeplug/kv.js";
-import { CpsSerial, idDbEnd, iddbRanges } from "../static/js/codeplug/transport.js";
+import { CpsSerial, idDbEnd, iddbRanges, dbRanges, dbEnd } from "../static/js/codeplug/transport.js";
+import { readHeaderAt as nxdnHeader } from "../static/js/codeplug/nxdnid.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
 import { readHeader, write as writeDb, convert as convertDb } from "../static/js/codeplug/iddb.js";
 import { readSlots, writeSlots, MARKER } from "../static/js/codeplug/keys.js";
@@ -63,7 +64,7 @@ function editor() {
 	const e = { said: null, dialog: null, offered: null };
 	const S = { conn: null, areaSource: null, history: { reset() {} }, iddbChanged: false };
 	const ctx = {
-		S, ...P, areaForWrite, usableUid, encode, decodeArea, identityText: (g) => `${g.radioName} ${g.dmrId}`, idDbEnd, iddbRanges, equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
+		S, ...P, areaForWrite, usableUid, encode, decodeArea, identityText: (g) => `${g.radioName} ${g.dmrId}`, idDbEnd, iddbRanges, dbRanges, dbEnd, nxdnHeader, hasDb: (b) => !!readHeader(b) || !!nxdnHeader(b), equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
 		RADIOS, dbHeader: readHeader, readSlots, keysReview: () => null, estimate: () => 1, fmtNum: String, madeFor: () => [],
 		problems: () => [], t: (k) => k, list: (x) => x.join(), diag: { note() {} }, sizedRadio: (tr) => tr.radio,
 		loadRadioImage: async () => null, keepRadioImage() {}, otherLayoutNote() {}, refresh() {}, show() {},

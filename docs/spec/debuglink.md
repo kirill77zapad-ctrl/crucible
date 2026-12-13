@@ -113,7 +113,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x1C` | CODEPLUG | operation u8 + arguments (3.20); `CONFIG_CPS_FAST` builds, else status 4 | layout, block sums, an LZ4 stream, or a reason (3.20) |
 | `0x1D` | WATCHDOG | operation u8 + arguments (3.21); `CONFIG_WATCHDOG` builds, else status 4 | none (3.21) |
 | `0x1E` | RX2 | operation u8 + arguments (3.22) | flags, or the second SoC's reply (3.22) |
-| `0x1F` | IDDB | DMR ID u32 (3.23); `CONFIG_DMR` builds, else status 4 | format u8, records u32, found u8, text (3.23) |
+| `0x1F` | IDDB | DMR ID u32 [+ namespace u8] (3.23); `CONFIG_DMR` builds, else status 4 | format u8, records u32, found u8, text (3.23) |
 | `0x20` | CHIP_REG | chip u8, page u8, register u8 [+ value u32 or length u8]; or chip `0xFF`, address u32 [+ value u32]; or chip `0xFE`, operation u8 + arguments (3.24) | the register's value u32, or its bytes; for chip `0xFE`, the value read back or a pin's state (3.24) |
 | `0x21` | HWOPT | operation u8 + arguments (3.25) | the options as key=value text, or none (3.25) |
 | `0x22` | T3 | operation u8 + arguments (3.26); `CONFIG_DMR_TRUNK` builds, else status 4 | none |
@@ -929,8 +929,9 @@ lookup as a received call's name, without the cut to the screen's name length. `
 | Request | Reply after the status |
 |---|---|
 | DMR ID u32 (0: the database only) | format u8 (the header's letter: `N`, `n`, `C`; 0 for no database or one the build doesn't read), records u32, found u8, the text (up to 48 characters, no terminator) |
+| NXDN unit ID u32, then 1 | The NXDN ID directory instead ([nxdn-iddb.md](nxdn-iddb.md)): format `X` when the radio holds a valid one, else 0; its records, found, the callsign. `CONFIG_NXDN_ID_LOOKUP` builds, else `DL_ST_UNAVAILABLE`. Another fifth byte is `DL_ST_BAD_ARG` |
 
-`rfoundry_debug.py iddb [ID ...]`, `tools/cps_fast.py`'s `FastLink.iddb()`. `tests/hil/test_iddb.py` compares the
+`rfoundry_debug.py iddb [--nxdn] [ID ...]`, `tools/cps_fast.py`'s `FastLink.iddb()`. `tests/hil/test_iddb.py` compares the
 radio's answers with records read from the database by `tools/iddb_read.py`.
 
 ### 3.24 CHIP_REG

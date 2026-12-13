@@ -57,6 +57,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [cps-protocol.md](cps-protocol.md) | The host port's protocols and how they share it; the CPS protocol |
 | [cps-fast.md](cps-fast.md) | The fast codeplug protocol: block sums, LZ4, staged commit |
 | [iddb-compact.md](iddb-compact.md) | The compact DMR ID database (format C): dictionary, pages, compatibility |
+| [nxdn-iddb.md](nxdn-iddb.md) | The NXDN ID directory: callsigns by NXDN unit ID after the DMR ID database, its check, writes and room |
 | [mmdvm-protocol.md](mmdvm-protocol.md) | The MMDVM modem protocol (hotspot mode) |
 | [hotspot-air.md](hotspot-air.md) | The hotspot's raw air modes: what every mode the host codes itself shares (queues, keying, who holds the radio) |
 | [hotspot-m17.md](hotspot-m17.md) | The hotspot as an M17 modem: what M17 adds to the MMDVM protocol |

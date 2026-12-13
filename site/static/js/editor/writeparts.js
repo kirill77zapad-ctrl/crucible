@@ -184,10 +184,12 @@ export function partsState(file, own, have, base) {
 	return out;
 }
 
-// The ID database's box: header: the codeplug's (null: it has none), known: the radio's is known to be the one last
-// read or written, changed: edited or removed here, skipped: a read left it on the radio.
+// The ID database's box: header: the codeplug's (null: it has none), nxdn: its NXDN ID directory's (nxdnid.js; it goes
+// with the database), known: the radio's is known to be the one last read or written, changed: edited or removed here,
+// skipped: a read left it on the radio.
 // state: "same", "unknown", "changed", "erase", "unread" or "none"
-export function iddbState({ header, known, changed, skipped }) {
-	const state = header ? (changed ? "changed" : known ? "same" : "unknown") : changed ? "erase" : skipped ? "unread" : "none";
+export function iddbState({ header, nxdn = null, known, changed, skipped }) {
+	const any = header || nxdn;
+	const state = any ? (changed ? "changed" : known ? "same" : "unknown") : changed ? "erase" : skipped ? "unread" : "none";
 	return { state, offered: ["unknown", "changed", "erase"].includes(state), start: changed };
 }
