@@ -135,7 +135,8 @@ export function encode(units) {
 export function dmrEnd(b) {
 	const h = readHeader(b);
 	if (!h) return b[AREA1] === 0x49 && b[AREA1 + 1] === 0x64 ? null : 0;
-	if (h.format === "C") return h.size;
+	// format C's compact header; the letter C with a record size is a 4-byte BCD format, measured by its records
+	if (h.format === "C" && h.rec === null) return h.size;
 	if (h.format === "n") return null;
 	const per1 = Math.floor((AREA1_SIZE - 12) / h.rec);
 	return h.count <= per1 ? 12 + h.count * h.rec : AREA1_SIZE + (h.count - per1) * h.rec;

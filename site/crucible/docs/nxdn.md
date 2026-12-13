@@ -69,6 +69,11 @@ The page reads the file on your computer. It does not send the file to a differe
 The callsigns go after the DMR ID database. When they do not fit, the page does not add them. The page does not
 make the DMR ID database smaller for them.
 
+When you change only the NXDN callsigns, the write does not change the DMR ID database on the radio. If the write
+stops before it is complete, the DMR ID database stays the same, and you can write again. Before the write, the page
+reads the start of the DMR ID database on the radio. If it is different from the DMR ID database on the page, the page
+does not write. Read the radio again, then add the callsigns.
+
 A private contact with the same ID has priority. An NXDN unit ID and a DMR ID with the same number are two different
 stations. Thus the radio does not use the DMR ID database for NXDN callers. When the radio does not find the ID, it
 shows the number.

@@ -10,7 +10,7 @@ import { GENERAL, GENERAL_SIZE, BOOT_TEXT, LUCZ, decodeGeneral, encodeGeneral } 
 import { SLOTS_AT, SLOTS } from "../codeplug/keys.js";
 import { decodeArea, encodeArea, dedupe, getValue, setValue, deleteValue } from "../codeplug/kv.js";
 import { KINDS } from "../codeplug/modes.js";
-import { VFOS, writeRanges } from "../codeplug/transport.js";
+import { VFOS, writeRanges, NXDN_ONLY } from "../codeplug/transport.js";
 
 export const PARTS = ["other", "identity", "radio", "keys"];
 
@@ -192,4 +192,25 @@ export function iddbState({ header, nxdn = null, known, changed, skipped }) {
 	const any = header || nxdn;
 	const state = any ? (changed ? "changed" : known ? "same" : "unknown") : changed ? "erase" : skipped ? "unread" : "none";
 	return { state, offered: ["unknown", "changed", "erase"].includes(state), start: changed };
+}
+
+// What the ID database box sends (nxdn-iddb.md 5.3). iddb: the box is ticked; edits: {dmr, nxdn}, what was changed here
+// since the radio was read or written (or the codeplug opened); live: the DMR database's header bytes the radio holds
+// now (read just before), want: the codeplug's; known: the radio's database is the one last read or written; dmr: the
+// codeplug holds a DMR database. {scope: false, true (the database and the directory whole) or "nxdn" (the directory
+// alone), ask, refuse}:
+// - a DMR edit, or none (the box sends the codeplug's database as it is), is a full replacement, as before;
+// - an NXDN edit alone goes as the directory alone when the radio's DMR header is the codeplug's: its DMR database is
+//   never written, so a write cut short or tried again leaves it whole;
+// - otherwise the directory can't be placed after the radio's DMR database. A codeplug opened from a file with a DMR
+//   database of its own may replace the radio's whole (ask "replace"). One whose DMR database is the radio's as read
+//   earlier (the radio changed since), or that has none (skipped, missing), is refused: the directory would land in
+//   the radio's DMR database, or the write would erase it
+export function iddbScope({ iddb, edits, live, want, known, dmr }) {
+	if (!iddb) return { scope: false, ask: null, refuse: null };
+	if (edits.dmr || !edits.nxdn) return { scope: true, ask: null, refuse: null };
+	const same = !!live && !!want && live.length === want.length && live.every((x, i) => x === want[i]);
+	if (same) return { scope: NXDN_ONLY, ask: null, refuse: null };
+	if (known || !dmr) return { scope: NXDN_ONLY, ask: null, refuse: "nxdn_dmr_changed" };
+	return { scope: true, ask: "replace", refuse: null };
 }

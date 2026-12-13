@@ -16,6 +16,8 @@ import iddb_read
 PAGE = 4096
 UNIT_MAX = 65519
 CALL_MAX = 16
+RECORD_MAX = 4 + 3 * 48 // 4 + 8    # DMR_IDDB_RECORD_MAX: the longest DMR record the radio reads
+COUNT_MAX = 0x400000                # the most DMR records the radio takes
 
 
 class Directory:
@@ -24,15 +26,7 @@ class Directory:
         database's end can't be told (nothing is looked for then)"""
         self.db = iddb_read.Database(get, flash_start=flash_start)
         self.count, self.start, self.width = 0, None, 0
-        h = get(self.db.area1, 4)
-        if h[:2] != b"Id":
-            self.start = PAGE
-        elif self.db.format == "C":
-            self.start = self.db.size
-        elif self.db.format == "N":
-            per1, rec, n = self.db.per_area1, self.db.rec, self.db.count
-            end = iddb_read.HEADER + n * rec if n <= per1 else iddb_read.AREA1_SIZE + (n - per1) * rec
-            self.start = (end + PAGE - 1) // PAGE * PAGE
+        self.start = self._start(get(self.db.area1, iddb_read.HEADER))
         if self.start is None:
             return
         hd = self.db._db(self.start, 16)
@@ -43,6 +37,24 @@ class Directory:
             return
         self.width, self.crc = width, int.from_bytes(hd[8:12], "little")
         self.count = count
+
+    def _start(self, h):
+        """The directory's database offset after the DMR database whose header is h (nxdn-iddb.md 2), or None where the
+        radio doesn't look: format n, or a header it rejects (dmr_iddb.c). iddb_read.Database reads format C and N
+        records only; the directory's place needs just the record size and count, which every format but C gives the
+        same way (open-firmware-cps.md 7.5: N with 3-byte IDs, any other letter with 4-byte BCD IDs)"""
+        if h[:2] != b"Id":
+            return PAGE
+        if h[2:4] == b"C\0":
+            return self.db.size if self.db.format == "C" else None
+        if h[2:3] == b"n" or h[3] < 0x4A:
+            return None
+        rec, n = h[3] - 0x4A, int.from_bytes(h[8:12], "little")
+        if not (3 if h[2:3] == b"N" else 4) < rec <= RECORD_MAX or not 1 <= n <= COUNT_MAX:
+            return None
+        per1 = (iddb_read.AREA1_SIZE - iddb_read.HEADER) // rec
+        end = iddb_read.HEADER + n * rec if n <= per1 else iddb_read.AREA1_SIZE + (n - per1) * rec
+        return (end + PAGE - 1) // PAGE * PAGE
 
     def record(self, i):
         """Record i as (unit ID, callsign)"""

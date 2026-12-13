@@ -77,7 +77,7 @@ export function nxdnSection(api, { radio }) {
 		current.replaceChildren(...[h("p", {}, have ? t("editor.nxdn.present", { n: have.count, kb: kb(have.bytes) }) : t("editor.nxdn.absent")),
 			have ? button(t("editor.nxdn.remove"), () => api.confirmDialog(t("editor.nxdn.remove_confirm"), t("editor.nxdn.remove"), () => {
 				api.change(t("editor.nxdn.remove"), () => eraseNxdn(api.model));
-				api.markIddb();
+				api.markIddb("nxdn");
 			}), { danger: true }) : null,
 			api.nxdnShown === false ? h("p", { class: "notice" }, t("editor.nxdn.old_firmware", { radio: api.radio.name })) : null].filter(Boolean));
 		if (!S.file) {
@@ -120,7 +120,7 @@ export function nxdnSection(api, { radio }) {
 				}
 			});
 			if (err) return api.say(t(err.message === "nxdn_no_place" ? "editor.nxdn.no_place" : "editor.nxdn.refused"), "bad");
-			api.markIddb();
+			api.markIddb("nxdn");
 			S.file = null;
 			api.say(t("editor.nxdn.done", { n: r.count }), "ok");
 		};

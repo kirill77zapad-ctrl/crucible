@@ -11,17 +11,17 @@ import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browser
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
-import { CpsSerial, TransportError, estimate, dbRanges, dbEnd, idDbEnd } from "../codeplug/transport.js";
+import { CpsSerial, TransportError, estimate, dbRanges, iddbRanges, dbEnd, idDbEnd, NXDN_ONLY } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { usableUid } from "./identity.js";
 import { PARTS, copyRegions, mergeParts, areaAfter, partsState, partText, partTexts, iddbState, areaOf,
-	ownIdentity, identityKinds, personOf, withPerson, partDiffers } from "./writeparts.js";
+	ownIdentity, identityKinds, personOf, withPerson, partDiffers, iddbScope } from "./writeparts.js";
 import { writeForm, partNames, identityText } from "./writedialog.js";
 import { areaForWrite, decodeArea, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, eraseNxdn, iddbEnd } from "../codeplug/sources/output.js";
-import { readHeaderAt as nxdnHeader } from "../codeplug/nxdnid.js";
+import { readHeaderAt as nxdnHeader, ranges as nxdnRanges } from "../codeplug/nxdnid.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { FakePaTune, REFUSED_FIRST, UNUSED_ROWS } from "../codeplug/fakepatune.js";
 import { patuneDialog } from "./patune.js";
@@ -69,6 +69,7 @@ const S = {
 	areaBase: null,		// that baseline: the settings area as read or last written (kv.js areaForWrite)
 	texts: null,		// the Radio tab's settings and the keys as loaded or last written (writeparts.js partTexts)
 	iddbChanged: false,
+	dbEdits: { dmr: false, nxdn: false },	// what of the ID database was changed here (writeparts.js iddbScope)
 	sim: location.hash.startsWith("#sim"),		// #sim-foreign: a radio still holding stock data in its settings area
 	filter: {},		// per table: {text, column, mode, zone}; kept while the page is open, so a tab switch keeps it
 };
@@ -85,8 +86,16 @@ const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 // A DMR ID database or an NXDN ID directory in the image
 const hasDb = (b) => !!dbHeader(b) || !!nxdnHeader(b);
 
-// texts, iddbChanged: a restored draft's, from before the edits it holds. A removed database isn't kept as a change
-function load(model, name, { fromRadio = false, texts = partTexts(model.base.bytes), iddbChanged = false } = {}) {
+// The ID database changed here: kind "dmr" (the DMR database: a write replaces it whole) or "nxdn" (the NXDN ID
+// directory alone)
+function iddbEdited(kind) {
+	S.iddbChanged = true;
+	S.dbEdits = { ...S.dbEdits, [kind]: true };
+}
+
+// texts, iddbChanged, dbEdits: a restored draft's, from before the edits it holds. A removed database isn't kept as a
+// change. A draft from before dbEdits was kept counts its change as a DMR one (written whole, as it was then)
+function load(model, name, { fromRadio = false, texts = partTexts(model.base.bytes), iddbChanged = false, dbEdits = null } = {}) {
 	S.model = model;
 	S.areaSource = fromRadio ? S.conn : null;
 	S.areaBase = model.base;
@@ -95,6 +104,7 @@ function load(model, name, { fromRadio = false, texts = partTexts(model.base.byt
 	S.history.reset();
 	S.dirty = false;
 	S.iddbChanged = iddbChanged && hasDb(model.base.bytes);
+	S.dbEdits = S.iddbChanged ? { dmr: !!(dbEdits?.dmr ?? true), nxdn: !!dbEdits?.nxdn } : { dmr: false, nxdn: false };
 	S.iddbSkipped = null;
 	if (!fromRadio && S.conn) S.conn.dbKnown = false;
 	otherLayoutNote(model);
@@ -142,7 +152,7 @@ function draftSoon() {
 	clearTimeout(draftTimer);
 	draftTimer = setTimeout(() => {
 		try {
-			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, texts: S.texts, iddbChanged: S.iddbChanged, at: new Date().toISOString() });
+			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, texts: S.texts, iddbChanged: S.iddbChanged, dbEdits: S.dbEdits, at: new Date().toISOString() });
 		} catch {
 			// an invalid model can't be encoded yet; the next change saves it
 		}
@@ -1316,7 +1326,7 @@ async function readRadio() {
 			// the database's format against what this radio's firmware reads (iddb-compact.md 6)
 			const fmt = S.model.iddb?.format;
 			if (fmt === "C" && !c.transport.compact) {
-				S.iddbChanged = true;
+				iddbEdited("dmr");
 				say(t("editor.iddb.old_radio_reads_none"), "warn");
 			} else if (fmt === "N" && c.transport.compact && convertDue(c.radio.id)) {
 				confirmDialog(t("editor.iddb.upgrade", { radio: c.radio.name }), t("editor.iddb.convert"), upgradeIddb,
@@ -1413,6 +1423,8 @@ async function planWrite(ticks = null) {
 			c.transport.read({ iddb: false, signal, cache: c.image || c.cache, progress: (n, total) => bar.set(n, total) }));
 		if (c.image) copyRegions(c.image, now);
 		else c.image = now;
+		// the DMR database's header the radio holds now: an NXDN ID directory goes after it (iddbScope)
+		const liveHead = now.bytes.length >= IDDB_HEADER[1] ? now.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1]) : null;
 		stage = "plan write";
 		// An opened file (including a restored draft) is a replacement, not an edit of this radio's keys.
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
@@ -1455,7 +1467,7 @@ async function planWrite(ticks = null) {
 			const sent = Object.fromEntries(PARTS.map((p) => [p, ticked[p] || (!parts[p].differs && !(person && p === "identity"))]));
 			// an edit left out keeps the codeplug unsaved; the radio's own settings or keys kept over a file's are no edit
 			const unsent = PARTS.some((p) => !sent[p] && parts[p].changed);
-			const out = { sent, unsent, iddb, own, person, same, older: d.older, tooBig, want: null, bytes: 0, seconds: 0 };
+			const out = { sent, unsent, iddb, own, person, same, older: d.older, tooBig, want: null, bytes: 0, seconds: 0, scope: { scope: false } };
 			const boxes = iddb || PARTS.some((p) => ticked[p]);
 			if (!boxes && !person) return { ...out, nothing: true };
 			let whole = d.own.clone();
@@ -1469,8 +1481,10 @@ async function planWrite(ticks = null) {
 				return out;
 			}
 			if (!boxes && !partDiffers(out.want.bytes, c.image.bytes, "identity")) return { ...out, nothing: true };
+			out.scope = iddbScope({ iddb, edits: S.dbEdits, live: liveHead, want: out.want.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1]),
+				known: c.dbKnown, dmr: !!dbHeader(out.want.bytes) });
 			if (!tooBig) {
-				const { plan, bytes } = c.transport.cpsPlan(out.want, c.image, { iddb });
+				const { plan, bytes } = c.transport.cpsPlan(out.want, c.image, { iddb: out.scope.scope });
 				out.bytes = bytes;
 				out.seconds = estimate(bytes, c.cable, c.transport.fast ? plan.length : 0);
 			}
@@ -1496,9 +1510,16 @@ async function planWrite(ticks = null) {
 			if (x.nothing || !x.want) return;
 			close();
 			if (x.tooBig) return offerFit(c, ticked);
+			// an NXDN ID directory the radio's DMR database leaves no safe place for: nothing is written
+			if (x.scope.refuse) return say(t("editor.nxdn.dmr_changed", { radio: c.radio.name }), "bad");
 			const names = partNames({ parts, db, ticked });
-			diag.note("write plan", { sent: x.sent, iddb: x.iddb, bytes: x.bytes });
-			writeChosen(c, x, names, prepared);
+			const go = () => {
+				diag.note("write plan", { sent: x.sent, iddb: x.scope.scope, bytes: x.bytes });
+				writeChosen(c, { ...x, iddb: x.scope.scope }, names, prepared);
+			};
+			// a codeplug from a file with a DMR database of its own: the directory goes after it, so it replaces the radio's
+			if (x.scope.ask === "replace") return confirmDialog(t("editor.nxdn.replace_dmr", { radio: c.radio.name }), t("editor.nxdn.replace_dmr_go"), go);
+			go();
 		});
 		form.bind(d);
 	} catch (e) {
@@ -1514,7 +1535,7 @@ function upgradeIddb() {
 		return r ? undefined : false;
 	});
 	if (!r) return;
-	S.iddbChanged = true;
+	iddbEdited("dmr");
 	say(t("editor.iddb.converted", { n: r.count }), "ok");
 }
 
@@ -1527,7 +1548,7 @@ function offerFit(c, ticks) {
 		const label = t("editor.nxdn.remove");
 		return confirmDialog(t("editor.nxdn.too_big", { n, radio: c.radio.name }), label, () => {
 			change(label, () => eraseNxdn(S.model));
-			S.iddbChanged = true;
+			iddbEdited("nxdn");
 			writeRadio(ticks);
 		});
 	}
@@ -1540,7 +1561,7 @@ function offerFit(c, ticks) {
 			if (cut) r = fitIddb(S.model, c.transport.end);
 			else eraseIddb(S.model);
 		});
-		S.iddbChanged = true;
+		iddbEdited("dmr");
 		if (r) say(t("editor.iddb.fitted", { n: fmtNum(r.count), dropped: fmtNum(r.dropped) }), "warn");
 		writeRadio(ticks);
 	});
@@ -1553,7 +1574,9 @@ function writeChosen(c, { want, own, sent, iddb, unsent, person }, names, prepar
 		let step = "write codeplug";
 		try {
 			const res = await withProgress(t("editor.writing", { radio: c.radio.name }), async (bar, signal) => {
-				// the CPS rewrites the whole codeplug with a database; the fast protocol checks every block's CRC itself
+				// the CPS rewrites the whole codeplug with a database; the fast protocol checks every block's CRC itself. An
+				// NXDN ID directory alone (iddb "nxdn") never writes the DMR database: the transport checks the radio's DMR
+				// header again first
 				const r = await c.transport.write(want, iddb && !c.transport.fast ? null : c.image, { iddb, signal, cache: c.cache, progress: (n, total) => bar.set(n, total, t("editor.progress.write")) });
 				step = "verify codeplug";
 				await c.transport.verify(want, r.plan, { progress: (n, total) => bar.set(n, total, t("editor.progress.verify")) });
@@ -1562,10 +1585,20 @@ function writeChosen(c, { want, own, sent, iddb, unsent, person }, names, prepar
 				return r;
 			});
 			diag.note("write done", { bytes: res.bytes, sectors: res.sectors });
-			if (iddb) {
+			if (iddb === NXDN_ONLY) {
+				// the directory is the codeplug's now; the radio's DMR database is as it was, known or not
+				copyRegions(c.image, want);
+				for (const [a, b] of [IDDB_HEADER, ...nxdnRanges(want.bytes)]) {
+					c.image.ensure(b);
+					c.image.bytes.set(want.bytes.subarray(a, b), a);
+				}
+				S.iddbChanged = false;
+				S.dbEdits = { dmr: false, nxdn: false };
+			} else if (iddb) {
 				c.image = want.clone();
 				c.dbKnown = true;
 				S.iddbChanged = false;
+				S.dbEdits = { dmr: false, nxdn: false };
 				S.iddbSkipped = null;
 			} else copyRegions(c.image, want);	// not its database, which isn't this radio's
 			keepRadioImage(c);
@@ -1619,7 +1652,13 @@ function step(go) {
 	// another ID database than the one just held, so the next write offers it. None is no removal: a snapshot from
 	// before a database was read or built has none, and the radio's must not be erased for that
 	const now = S.model.base;
-	if (now !== was && ![...dbRanges(was), ...dbRanges(now)].every(([a, b]) => equal(was.bytes.subarray(a, b), now.bytes.subarray(a, b)))) S.iddbChanged = hasDb(now.bytes);
+	const same = (ranges) => ranges.every(([a, b]) => equal(was.bytes.subarray(a, b), now.bytes.subarray(a, b)));
+	if (now !== was && !same([...dbRanges(was), ...dbRanges(now)])) {
+		// the DMR database's bytes the same both ways: the step changed the NXDN ID directory alone
+		const dmr = !same([...iddbRanges(was), ...iddbRanges(now)]);
+		if (hasDb(now.bytes)) iddbEdited(dmr ? "dmr" : "nxdn");
+		else S.iddbChanged = false;
+	}
 	S.dirty = true;
 	refresh();
 	draftSoon();
@@ -1679,8 +1718,9 @@ function api() {
 		upgradeIddb,
 		get radios() { return S.radios; },
 		root: ROOT,
-		markIddb() {
-			S.iddbChanged = true;
+		// kind: "dmr" (the DMR database) or "nxdn" (the NXDN ID directory alone)
+		markIddb(kind = "dmr") {
+			iddbEdited(kind);
 			S.iddbSkipped = null;
 		},
 		// the radio's ID database when a read skipped it ({count, bytes, seconds}), and reading it now
@@ -1742,7 +1782,7 @@ async function start() {
 	const draft = await loadDraft();
 	if (draft?.bytes) {
 		// a draft from before the texts were kept: anything in it may be an edit
-		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug", { texts: draft.texts ?? (draft.dirty ? null : undefined), iddbChanged: !!draft.iddbChanged });
+		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug", { texts: draft.texts ?? (draft.dirty ? null : undefined), iddbChanged: !!draft.iddbChanged, dbEdits: draft.dbEdits ?? null });
 		S.dirty = !!draft.dirty;
 		refresh();
 		say(t("editor.draft_restored", { time: fmtDate(new Date(draft.at), { dateStyle: "medium", timeStyle: "short" }) }), "info");

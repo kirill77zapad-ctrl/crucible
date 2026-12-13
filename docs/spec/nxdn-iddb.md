@@ -15,7 +15,9 @@ browser and never sent anywhere. The directory is stored in the space of the DMR
   (the ID Database tab's NXDN caller ID section), `site/static/js/codeplug/transport.js` (reads and writes).
 - Tests: `tests/host/nxdnIddbTest.c` (the radio's reading), `tests/host/callerNameTest.c` built as
   `callerNameNxdnTest` (the cache), `site/tests/nxdnid.test.mjs` (the editor's encoder against the radio's lookup
-  through `cpsSim --nxdn`), `tests/hil/test_nxdn_iddb.py` (a radio's directory against its lookup).
+  through `cpsSim --nxdn`, and writes of the directory alone, cut short and tried again, over the fast protocol, the
+  CPS and the CPS fallback), `tests/host/nxdnIddbReadTest.py` (`tools/nxdn_iddb_read.py` against the radio's lookup
+  after each DMR layout), `tests/hil/test_nxdn_iddb.py` (a radio's directory against its lookup).
 
 ## 1. Namespace
 
@@ -40,8 +42,8 @@ Offsets here are database offsets (iddb-compact.md 2): area 1 (256 KB) and then 
 | DMR ID database | The directory's start |
 |---|---|
 | None (no `Id` tag at area 1) | Offset 4096 (page 1). Page 0 stays the DMR header's |
-| Format N or another format with 4-byte BCD IDs | The first page after its last record |
-| Format C | Its size (always on a page) |
+| Format N or another format with 4-byte BCD IDs (any letter but `n`, `C` included when byte 3 is a record size) | The first page after its last record |
+| Format C (byte 3 is 0) | Its size (always on a page) |
 | Format `n`, or a header the radio rejects (too big for the room, a record size it doesn't take) | None: the radio doesn't look, so it never reads from inside a database it can't measure |
 
 The start always lies on a 4 KB page, so the directory's header page is a flash block of its own. Old firmware never
@@ -123,8 +125,24 @@ radios with only base storage mounted.
 
 ### 5.3 Writes
 
-The directory goes with the ID database box of Write to Radio. Through the fast protocol only the 4 KB blocks that
-changed are written, in this order:
+The directory goes with the ID database box of Write to Radio. The editor keeps what of the ID database was changed
+since the radio was read or written, or the codeplug opened (`writeparts.js` `iddbScope`), and the box sends one of
+two writes (`transport.js`, `iddb` true or `"nxdn"`):
+
+| Changed here | Write |
+|---|---|
+| The DMR database (a RadioID import, a conversion, a cut to fit, a removal), or nothing | The DMR database and the directory, as below: a full replacement |
+| The directory alone (added, replaced or removed), and the radio's DMR header is the codeplug's | The directory alone. No byte of the DMR database is planned or sent, on the fast protocol, the CPS, or the CPS after the fast protocol refused a block |
+| The directory alone, the codeplug's DMR database from a file and another than the radio's | Asked first: writing the directory there replaces the radio's DMR database too (a full replacement) |
+| The directory alone, and the codeplug's DMR header differs from the radio's in any other way (the radio changed since it was read, a read that skipped the DMR database, no DMR header) | Refused: nothing is written. The directory would land inside the radio's DMR database, or the write would erase it |
+
+For the directory alone the transport reads the radio's DMR header again just before it writes, never trusting an
+image read earlier, and refuses the write (`nxdn_dmr_changed`) unless it is byte for byte the codeplug's and gives
+the directory a place (`nxdn_no_place` otherwise). It then checks that its plan holds no block outside the codeplug's
+regions and the directory's, and writes the directory's header page erased first and as it should be last. A write
+cut short or tried again leaves the DMR database as it was; the directory reads as none until a write completes.
+
+A full replacement through the fast protocol writes only the 4 KB blocks that changed, in this order:
 
 1. The DMR database's header block with the header erased, when any DMR block changed.
 2. The directory's header page with its header erased, when any directory block changed.
@@ -132,9 +150,8 @@ changed are written, in this order:
 4. The directory's header page as it should be.
 5. The DMR database's header block as it should be.
 
-A directory change alone never touches a DMR block, so a write cut short leaves the DMR database whole and the
-directory absent (the radio then shows numbers); the next write sends it again. Through the CPS (a radio without the
-fast protocol) the database and the directory are written whole in the same order.
+Through the CPS (a radio without the fast protocol) a full replacement writes the database and the directory whole
+in the same order, so a cut leaves no DMR database until the next write.
 
 TFTP (`tftp.md` 5) carries the DMR database only: `codeplug.bin` ends at the DMR database. A TFTP database that ends
 in another page leaves the directory where the radio no longer looks; it reads as none.
