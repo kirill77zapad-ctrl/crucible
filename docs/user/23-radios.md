@@ -821,6 +821,9 @@ image ([AT-D578UV (AT32)](#anytone-at-d578uv-at32)). It runs on the radio.
 update mode, or running RadioFoundry. The installer checks the radio's model again just before it writes, and refuses
 the other variant's image.
 
+Crucible v0.14.0 corrects garbled AES-256 voice on receive on both AT-D578UV variants. See [DMR privacy](09-dmr.md#privacy)
+for the key settings and firmware requirements.
+
 ### Installing on the AT-D578UV
 
 The radio's own update mode takes the image over its USB cable, so the original firmware's loader stays and the original firmware

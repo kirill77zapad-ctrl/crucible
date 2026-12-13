@@ -42,6 +42,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   The same holds on every radio. Not yet checked on a radio.
 - **DB25-D PRO: scan keeps its 150 ms listen per channel.** RadioFoundry's bench timing for this radio came in with the
   upstream merge, but its 110 ms listen is not used: the v0.13.2 scan fix was confirmed on a PRO at 150 ms.
+- **AT-D578UV AES receive keeps voice frames in order.** The SCT driver aligns the first burst with the privacy
+  header and gives the modem time to deliver the matching voice frames. From RadioFoundry. Replayed in the host
+  harness on Crucible. Upstream checked it on a radio.
 
 ## v0.13.2, December 12, 2026
 
