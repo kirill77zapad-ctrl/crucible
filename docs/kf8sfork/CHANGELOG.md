@@ -5,7 +5,7 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.13.2.
+v0.13.3.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
@@ -38,16 +38,20 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   tuning the channel for its CTCSS tone, as the MD-9600 has since v0.9.2. Before, the other radios gave the tone 425 to
   500 ms, and a slow match (a weak repeater) let the scan pass the channel. Empty channels are scanned
   as fast as before. Not yet checked on a radio.
-- **Battery percentage holds while you transmit.** On the MD-UV380, MD-UV390 (the Plus 10 W too) and DM-1701, the
-  percentage counted down while PTT was held, to 0 on a long transmission at high power, and climbed back slowly after.
-  The status line read the battery itself, under the transmitter's load. It now shows the radio's battery reading,
-  which is taken once a second but not while transmitting or for 3 s after, as the low battery warning already was.
-  The same holds on every radio. Not yet checked on a radio.
 - **DB25-D PRO: scan keeps its 150 ms listen per channel.** RadioFoundry's bench timing for this radio came in with the
   upstream merge, but its 110 ms listen is not used: the v0.13.2 scan fix was confirmed on a PRO at 150 ms.
 - **AT-D578UV AES receive keeps voice frames in order.** The SCT driver aligns the first burst with the privacy
   header and gives the modem time to deliver the matching voice frames. From RadioFoundry. Replayed in the host
   harness on Crucible. Upstream checked it on a radio.
+
+## v0.13.3, December 12, 2026
+
+- **Battery percentage holds while you transmit.** On the MD-UV380, MD-UV390 (the Plus 10 W too) and DM-1701, the
+  percentage counted down while PTT was held, to 0 on a long transmission at high power, and climbed back slowly after.
+  The status line read the battery itself, under the transmitter's load. It now shows the radio's battery reading,
+  which is taken once a second but not while transmitting or for 3 s after, as the low battery warning already was.
+  The same holds on every radio. KF8S confirmed on an MD-UV380/390 that the percentage holds; no DM-1701 result yet.
+  Published first as a test release, then as the latest release the same day.
 
 ## v0.13.2, December 12, 2026
 
