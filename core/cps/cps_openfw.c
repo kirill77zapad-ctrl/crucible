@@ -6,7 +6,8 @@
 // (cps_openfw.h). Requests are assembled from the byte stream: the host link sees no USB packet boundaries, so a
 // request ends when its header says it is complete (R, W/X, most C commands), or after CPS_GAP_MS of quiet for the rest
 // (C 2 text without a NUL, D, unknown bytes). A request still short of its header's length waits CPS_STALL_MS, so a
-// UART that delivers it in pieces doesn't cut it short; the PC waits for each reply before it sends again.
+// UART that delivers it in pieces doesn't cut it short; then a data write is taken with the data that came, and any
+// other request is refused. The PC waits for each reply before it sends again.
 #include <string.h>
 #include "cps/cps_openfw.h"
 #include "board.h"
@@ -569,11 +570,16 @@ static int needed(void)
 	}
 }
 
-static void handle(size_t n)
+static void count_request(void)
 {
 	stats.requests++;
 	stats.last = req[0];
 	stats.session = true;
+}
+
+static void handle(size_t n)
+{
+	count_request();
 	switch (req[0]) {
 	case 'R':
 		cmd_read();
@@ -596,6 +602,23 @@ static void handle(size_t n)
 	}
 }
 
+// A data write (W/X 2, 4, 7) whose 8-byte header came whole: its length field can be trusted and clipped
+static bool data_header_whole(void)
+{
+	return (req[0] == 'W' || req[0] == 'X') && (req[1] == 2 || req[1] == 4 || req[1] == 7) && req_len >= 8;
+}
+
+// Refuse a timed-out header before dispatch so missing fields cannot be interpreted as zero.
+// Drop the pending sector as on a refused X 1 or X 3.
+static void cut_short(void)
+{
+	count_request();
+	if (req[0] == 'X') {
+		drop_sector();
+	}
+	refuse();
+}
+
 bool cps_request_start(uint8_t b)
 {
 	return b == 'R' || b == 'W' || b == 'X' || b == 'C' || b == 'D';
@@ -610,7 +633,8 @@ static bool junk(uint8_t b)
 
 // Take complete requests off the front of the buffer, dropping noise in front of one (counted, never answered). After
 // the gap, a request whose length the header doesn't give is whatever came; one whose header gives its length (or
-// isn't whole yet) waits for the stall, so a UART that delivers it in pieces doesn't cut it short
+// isn't whole yet) waits for the stall, so a UART that delivers it in pieces doesn't cut it short. At the stall, a
+// data write with its whole header is taken with the data that came, and any other request is refused
 static void process(bool gap, bool stall)
 {
 	while (req_len > 0) {
@@ -636,7 +660,11 @@ static void process(bool gap, bool stall)
 			req_len -= (size_t)n;
 			memset(req + req_len, 0, (size_t)n);	// clear behind, as a radio on the aftermarket firmware does
 		} else if (n < 0 ? gap : stall) {
-			handle(req_len);	// gap-terminated, or incomplete for too long: whatever came is the request
+			if (n < 0 || data_header_whole()) {
+				handle(req_len);	// gap-terminated, or a data write whose data stopped short: whatever came
+			} else {
+				cut_short();
+			}
 			memset(req, 0, req_len);
 			req_len = 0;
 		} else {

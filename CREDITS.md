@@ -11,6 +11,7 @@ wrote it, and this page names each project Crucible builds on or takes code from
 
 | Project | Authors | License | What Crucible uses |
 |---|---|---|---|
+| [RadioFoundry #1790](https://github.com/RadioFoundry/RadioFoundry/pull/1790) | Spencer Fowler N4NQV (sfowlr), as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | CPS rejects incomplete headers at the stall timeout, from `dc2b52340`. |
 | [DM32-nxdn-p25 `b5a52b9c7`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/b5a52b9c7bae43a1b80dd443ffe2851c57d852f2) | Henri Lavikainen OH6HL | GPL-3.0-or-later ([LICENSE](LICENSE)) | Divert the analog FM microphone during DTMF, adapted to preserve mode-selected routing and share microphone mute with AFSK. |
 | [RadioFoundry #1400](https://github.com/RadioFoundry/RadioFoundry/pull/1400) | AF (andrewsf), as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | Independent USB CDC FIFO defaults from `f8f2a0db1`, with each default set to 512 bytes. |
 | [RadioFoundry #1399](https://github.com/RadioFoundry/RadioFoundry/pull/1399) | Alan Barrow KM4BA (pinztrek), as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | The MD-9600 supplemental DMR mic gain guard from `33e07055`, with Crucible's fixed Mic input calibration. |
