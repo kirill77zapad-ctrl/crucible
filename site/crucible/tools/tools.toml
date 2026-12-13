@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 David Behnke
+# The desktop tools on the Tools page (tools/crucible_site.py tools_page): one table each, pinned to a GitHub release of
+# its own (never a firmware release). The site build names these files, sizes and SHA-256 sums only; with GitHub it
+# checks them against the release's assets and fails on a difference. It never downloads or runs a tool.
+
+[[tool]]
+id = "debug-recorder"
+name = "Debug Recorder"
+version = "0.1.0"
+tag = "debug-recorder-v0.1.0"
+readme = "tools/debug-recorder/README.md"
+status = "This is the first version. We tested it with a simulated radio only, not with a real radio yet."
+source = { file = "debug-recorder-v0.1.0-source.tar.gz", size = 7661863, sha256 = "9fcb59ab4278e3c40c3ad6cb337a4a75c642e9e1f00fe8b000dcb4c89d542ecd" }
+sums = { file = "debug-recorder-v0.1.0-SHA256SUMS", size = 426, sha256 = "626ec3702eef9d476007e3894be49cf725581746ade2b92b87715227ba7c8419" }
+
+[[tool.download]]
+system = "Windows"
+file = "debug-recorder-v0.1.0-windows-amd64.zip"
+size = 5120643
+sha256 = "1baa6b922a8e2b6691503c0d7190744233c959c5965d7714e9cdf474e1e70512"
+arch = "64-bit PC (x64)"
+needs = "Windows 10 or 11 and the Microsoft Edge WebView2 Runtime"
+tested = "Not yet tested on a Windows computer."
+
+[[tool.download]]
+system = "macOS"
+file = "debug-recorder-v0.1.0-macos-universal.dmg"
+size = 10454384
+sha256 = "0056f680fcd1960024b98c0fd13a6b849e9f66807dfa71876a7fdf13761aa024"
+arch = "Apple silicon and Intel (universal)"
+needs = "macOS 13 Ventura or later"
+tested = "Started with a simulated radio on a Mac with Apple silicon, also as Intel code under Rosetta. Not yet tried on an Intel Mac."
+
+[[tool.download]]
+system = "Linux"
+file = "debug-recorder-v0.1.0-linux-x86_64.AppImage"
+size = 5609976
+sha256 = "d3360c00332610cc3232b864d0120a84c417ef7ab75d3040827ff11fb851d1b8"
+arch = "64-bit PC (x86_64)"
+needs = "GTK 4.10 or later and WebKitGTK 6.0, as in Debian 13 or Ubuntu 24.04"
+tested = "Started with a simulated radio on Debian 13 and Ubuntu 24.04."
