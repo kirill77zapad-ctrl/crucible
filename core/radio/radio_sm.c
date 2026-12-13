@@ -1561,6 +1561,9 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 	#endif
 	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
+#if CONFIG_P25
+	sm->p25_open_tries = 0;	// a refused P25 start of the last tune is not retried on this one (air_begin)
+#endif
 #if CONFIG_SFR_CWID
 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
 #endif
@@ -8641,9 +8644,56 @@ static void air_hear_all(radio_sm_t *sm)
 	(void)on;
 }
 
+#if CONFIG_P25
+// A P25 receiver start the provider refused while the modem was still busy letting go of the last mode (the DMR
+// stack's end of transmission, FM receive audio: HR_C7000 air_take, the HR_C6000 glue's transmission check, a sample
+// tap's rx_start) is tried again on the same tune, every RADIO_P25_OPEN_RETRY_MS up to RADIO_P25_OPEN_RETRIES times,
+// instead of leaving the channel deaf until the next tune. Its p25-retry-rx-open source is in CREDITS.md
+#define RADIO_P25_OPEN_RETRY_MS		50u
+#define RADIO_P25_OPEN_RETRIES		10u
+
+static bool p25_start(radio_sm_t *sm)
+{
+	bool ok = radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
+
+	radio_p25_poll(&sm->view.p25);
+	air_names(sm);
+	return ok;
+}
+
+// Radio tick, while a retry is pending. A new tune (tune), leaving the air mode (air_stop), the hotspot or the bench
+// taking the modem, or an engine started another way ends it: the start it retries belonged to the receiver as it
+// was. PTT held or a transmission on air only pauses it: a press refused because P25 had not started yet must not
+// leave this tune deaf. The tries left stay as they were, and the next one comes a full interval after the release
+static void p25_open_retry(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->view.ch.mode != RADIO_MODE_P25 || sm->board_mode != RADIO_MODE_DMR || sm->hotspot ||
+	    BENCH_HELD(sm) || air_running()) {
+		sm->p25_open_tries = 0;
+		return;
+	}
+	if (sm->ptt || sm->view.state == RS_TX) {
+		sm->p25_open_ms = now_ms;
+		return;
+	}
+	if (now_ms - sm->p25_open_ms < RADIO_P25_OPEN_RETRY_MS)
+		return;
+	sm->p25_open_ms = now_ms;
+	sm->p25_open_tries--;
+	if (p25_start(sm)) {
+		sm->p25_open_tries = 0;
+		outputs(sm);
+		changed(sm);
+	}
+}
+#endif
+
 // On an air mode's channel, the board in its digital mode and tuned: the engine starts (dmr_end stopped any before)
 static void air_begin(radio_sm_t *sm)
 {
+#if CONFIG_P25
+	sm->p25_open_tries = 0;
+#endif
 	air_hear_all(sm);
 #if CONFIG_DSTAR
 	if (sm->view.ch.mode == RADIO_MODE_DSTAR) {
@@ -8675,9 +8725,11 @@ static void air_begin(radio_sm_t *sm)
 	}
 #endif
 #if CONFIG_P25
-	radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
-	radio_p25_poll(&sm->view.p25);
-	air_names(sm);
+	// A provider that can't carry P25 at all (no fit) is not retried: only a busy one
+	if (!p25_start(sm) && radio_p25_fits()) {
+		sm->p25_open_tries = RADIO_P25_OPEN_RETRIES;
+		sm->p25_open_ms = sm->led_now;
+	}
 #endif
 }
 
@@ -8686,6 +8738,7 @@ static void air_begin(radio_sm_t *sm)
 static void air_stop(radio_sm_t *sm)
 {
 #if CONFIG_P25
+	sm->p25_open_tries = 0;
 	radio_p25_end();
 #endif
 #if CONFIG_NXDN
@@ -14437,6 +14490,11 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #endif
 #if CONFIG_AIR
+#if CONFIG_P25
+	if (sm->p25_open_tries) {
+		p25_open_retry(sm, now_ms);
+	}
+#endif
 	if (air_running()) {
 		air_tick(sm, now_ms);
 	}
