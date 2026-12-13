@@ -30,4 +30,16 @@ char dmr_iddb_format(void);
 bool dmr_iddb_lookup(uint32_t id, char *out, size_t len);
 #endif
 
+#if CONFIG_NXDN_ID_LOOKUP
+// The NXDN ID directory (docs/spec/nxdn-iddb.md): a callsign per NXDN unit ID, a namespace of its own, stored in the
+// same database space just after the DMR database. Checked whole (CRC-32) once per codeplug serial; a directory that is
+// missing, cut short or corrupt is none, and the radio shows the number
+#define NXDN_IDDB_CALL_MAX	16	// the longest callsign a directory holds, characters
+// Units in the directory, 0 if none. Reads and checks it after a codeplug change: call from the storage job, never a
+// drawing or decoder path
+uint32_t nxdn_iddb_count(void);
+// The callsign for an NXDN unit ID (1-65519), cut to len - 1 characters. False if not in the directory or none
+bool nxdn_iddb_lookup(uint32_t id, char *out, size_t len);
+#endif
+
 #endif

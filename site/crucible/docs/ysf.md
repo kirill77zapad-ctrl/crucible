@@ -46,6 +46,8 @@ refuses **PTT**. When the field is empty on the **Codeplug** page, the radio use
 ## On the radio
 
 - Quick setting **3** opens the rooms. Quick setting **8** sets the DG-ID.
+- Set a key to **DG-ID up** or **DG-ID down** in **Settings > Keys**. Each push changes the DG-ID by 1. After 99, the
+  DG-ID goes to 0. Before 0, it goes to 99. On a channel that is not YSF, the DG-ID does not change.
 - **Tools > Rooms**, or **#** on the Home screen, opens the rooms.
 - In the VFO, **Settings > Talk & listen > YSF** sets the values.
 

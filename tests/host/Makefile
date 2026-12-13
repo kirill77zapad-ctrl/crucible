@@ -2620,8 +2620,9 @@ CPS     := $(CORE)/cps/cps_openfw.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug
            $(CORE)/storage/storage.c sim/sim_flash.c
 TESTS   += cpsTest
 
-cpsTest: cpsTest.c $(CPS) $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DRFOUNDRY_GIT_STAMP='"20261125093007"' -o $@ cpsTest.c $(CPS)
+cpsTest: cpsTest.c $(CPS) $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DRFOUNDRY_GIT_STAMP='"20261125093007"' -DCONFIG_YSF=1 \
+		-o $@ cpsTest.c $(CPS) $(CORE)/input/keyassign.c
 
 run: run-cps
 run-cps: cpsTest
@@ -2692,8 +2693,9 @@ ifneq ($(PYTHON),)
 	$(PYTHON) -B cpsClientTest.py
 	$(PYTHON) -B cpsFastClientTest.py
 	$(PYTHON) -B iddbLookupClientTest.py
+	$(PYTHON) -B nxdnIddbReadTest.py
 else
-	@echo "# cpsClientTest, cpsFastClientTest, iddbLookupClientTest skipped (no python3)"
+	@echo "# cpsClientTest, cpsFastClientTest, iddbLookupClientTest, nxdnIddbReadTest skipped (no python3)"
 endif
 .PHONY: run-cpsclient
 
@@ -3026,9 +3028,24 @@ run-rx-agc-off: ambeVoiceNoAgcTest p25VoiceNoAgcTest uiFlowTestNoAgc
 TESTS += callerNameTest
 callerNameTest: callerNameTest.c $(CORE)/ui/ui_svc_caller.c $(CORE)/codeplug/contact_name.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ callerNameTest.c $(CORE)/ui/ui_svc_caller.c
+# The NXDN ID directory as the radio reads it (docs/spec/nxdn-iddb.md): placement after each DMR database format,
+# namespaces, and missing, cut short or corrupt directories
+TESTS += nxdnIddbTest
+nxdnIddbTest: nxdnIddbTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug.h $(CORE)/codeplug/dmr_iddb.c $(CORE)/codeplug/dmr_iddb.h $(CORE)/storage/storage.c
+	$(CC) $(CFLAGS) $(FLASH_HAL) -DCONFIG_NXDN=1 -DCONFIG_NXDN_ID_LOOKUP=1 -o $@ nxdnIddbTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c -lm
+run: run-nxdn-iddb
+run-nxdn-iddb: nxdnIddbTest
+	./nxdnIddbTest
+.PHONY: run-nxdn-iddb
+
+# The same with NXDN caller labels (docs/spec/nxdn-iddb.md): another namespace in the shared cache
+TESTS += callerNameNxdnTest
+callerNameNxdnTest: callerNameTest.c $(CORE)/ui/ui_svc_caller.c $(CORE)/codeplug/contact_name.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_ID_LOOKUP=1 -o $@ callerNameTest.c $(CORE)/ui/ui_svc_caller.c
 run: run-caller-name
-run-caller-name: callerNameTest
+run-caller-name: callerNameTest callerNameNxdnTest
 	./callerNameTest
+	./callerNameNxdnTest
 .PHONY: run-caller-name
 
 p25VoiceCodecTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/p25/p25_parrot.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(CORE)/dsp/tx_level.h $(MBE)

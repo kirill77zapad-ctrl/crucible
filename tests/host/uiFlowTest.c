@@ -3239,9 +3239,14 @@ static const flow_t flows_k[] = {
 	{ "K top key hold: Say again", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=33 shows=Say_again", 1, false },
 	{ "K top key hold: Say status last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=34 shows=Say_status", 1,
 	  false },
-	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
+	// (DG-ID up and DG-ID down are the last two in a build with YSF, KEYFN_YSF_DGID_UP / _DOWN)
+	{ "K top key hold: DG-ID up", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=37 shows=DG-ID_up", 1, false },
+	{ "K top key hold: DG-ID down last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=38 shows=DG-ID_down", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=0", 1, false },
 #else
-	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
+	{ "K top key hold: DG-ID up", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=37 shows=DG-ID_up", 1, false },
+	{ "K top key hold: DG-ID down last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=38 shows=DG-ID_down", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=0", 1, false },
 #endif
 #else
 	{ "K top key hold: Knob: zones last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
@@ -3396,6 +3401,37 @@ static const flow_t flows_k[] = {
 	  "split=0 toast=Hotspot_on:_OK_stops_it screen=hotspot", 1, false },
 	{ "K talkaround ends with BACK", "down splitkey wait:3000", "back", "split=0 txhz=147660000", 1, false },
 	{ "K talkaround ends with the channel", "down splitkey", "up down", "split=0 txhz=147660000", 2, false },
+#if CONFIG_YSF
+	// DG-ID up / down (KEYFN_YSF_DGID_UP 37, KEYFN_YSF_DGID_DOWN 38; Regula u226): on a key the user picks (keyfn: as
+	// a CPS or Settings > Keys stores it, then the key itself), the DG-ID one step, 0 to 99 and round, through quick
+	// settings' DG-ID request; nothing off a YSF channel. Fresh keys have neither
+	{ "K DG-ID: fresh keys have neither function", "", MK_KEYS,
+	  "set42=0 set43=0 set44=0 set45=0 set46=0 set47=0 hides=DG-ID_up hides=DG-ID_down", 3, false },
+	{ "K DG-ID: an unassigned key leaves the DG-ID", "dlmode:ysf", "bsk2", "dgid=-1", 1, false },
+	{ "K DG-ID up on a YSF channel", "dlmode:ysf keyfn:2,37", "bsk2", "dgid=1 dgchan=3 toast=DG-ID_01 screen=home", 1,
+	  false },
+	{ "K DG-ID up again", "dlmode:ysf keyfn:2,37 bsk2", "bsk2", "dgid=2 toast=DG-ID_02", 1, false },
+	{ "K DG-ID up wraps from 99 to 00", "dlmode:ysf keyfn:2,37 quick 8 9 9 ok back", "bsk2",
+	  "dgid=0 toast=DG-ID_00", 1, false },
+	{ "K DG-ID down wraps from 00 to 99", "dlmode:ysf keyfn:2,38", "bsk2", "dgid=99 toast=DG-ID_99", 1, false },
+	{ "K DG-ID down steps back", "dlmode:ysf keyfn:2,38 quick 8 2 5 ok back", "bsk2", "dgid=24 toast=DG-ID_24", 1,
+	  false },
+	{ "K DG-ID down on a long press", "dlmode:ysf keyfn:5,38", "long:bsk3", "dgid=99", 1, false },
+	{ "K DG-ID up and down on one key", "dlmode:ysf keyfn:4,37 keyfn:5,38 bsk3 bsk3", "long:bsk3", "dgid=1", 1, false },
+	{ "K DG-ID up from a menu", "dlmode:ysf keyfn:2,37 ok", "bsk2", "dgid=1", 1, false },
+	{ "K DG-ID up in the VFO", "dlvfo:438800000 dlmode:ysf keyfn:2,37", "bsk2", "vfo=1 dgid=1 dgchan=0", 1, false },
+#if CONFIG_VOICE_PROMPTS
+	{ "K DG-ID up, set in Settings > Keys",
+	  MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok long:back dlmode:ysf", "long:bsk3", "set47=37 dgid=1 toast=DG-ID_01", 1, false },
+#else
+	{ "K DG-ID up, set in Settings > Keys",
+	  MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " long:back dlmode:ysf", "long:bsk3", "set47=37 dgid=1 toast=DG-ID_01", 1, false },
+#endif
+	{ "K DG-ID up on a DMR channel does nothing", "keyfn:2,37", "bsk2",
+	  "mode=dmr dgid=-1 toast=DG-ID_needs_a_YSF_channel", 1, false },
+	{ "K DG-ID down on an FM channel does nothing", "down keyfn:2,38", "bsk2",
+	  "mode=fm dgid=-1 toast=DG-ID_needs_a_YSF_channel", 1, false },
+#endif
 	// Dual watch: the selected channel's, wherever the receiver is (ui_dual_view)
 	{ "K talkaround key in dual watch, the receiver on B", "down quick 7", "tune:b splitkey",
 	  "split=1 toast=DIR", 1, false },

@@ -54,6 +54,8 @@ export const FUNCTIONS = [
 	{ id: 32, name: "REPEATER_REVERSE", press: true, hold: true, needs: ["REPEATER_OPERATION"] },
 	{ id: 33, name: "SAY_AGAIN", press: true, hold: true, needs: ["VOICE_PROMPTS"] },
 	{ id: 34, name: "SAY_STATUS", press: true, hold: true, needs: ["VOICE_PROMPTS"] },
+	{ id: 37, name: "YSF_DGID_UP", press: true, hold: true, needs: ["YSF"] },
+	{ id: 38, name: "YSF_DGID_DOWN", press: true, hold: true, needs: ["YSF"] },
 ];
 // What a radio that doesn't say (VERSION without keys=, a firmware before the editor offered keys) knows: 0.8.0's
 export const KEYS_BEFORE_REPORT = 29;

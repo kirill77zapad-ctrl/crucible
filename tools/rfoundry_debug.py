@@ -164,6 +164,7 @@ RX2_TOKEN = 0x47445242              # 'BRDG'
 RX2_FLAGS = {1: "present", 2: "up", 4: "bridge", 8: "restart", 16: "forward"}
 RX2_FORWARD_MAX = REQ_MAX - 2        # a forwarded command's payload: the first SoC's request cap less op and command
 IDDB = 0x1F                         # the DMR ID database: format, records, an ID looked up (docs/spec/debuglink.md 3.23)
+IDDB_NS_NXDN = 1                    # IDDB's fifth request byte: the NXDN ID directory (docs/spec/nxdn-iddb.md)
 CHIP_REG = 0x20                     # an RF chip or SoC register read or written (docs/spec/debuglink.md 3.24)
 DETOUR = 0x27                       # temporary changes under a deadline (CONFIG_DEBUGLINK_DMRIP; debuglink.md 7.4)
 DMRIP = 0x28                        # the over-the-air transport: status, key (debuglink.md 7.5)
@@ -247,7 +248,8 @@ ACTIONS = {"up": 1, "down": 2, "left": 3, "right": 4, "select": 5, "ok": 5, "gre
            "volume": 36, "vfo_toggle": 37, "select_ab": 49, "knob_zone": 50,
            "selector_toggle": 51, "satellite": 52, "tg_next": 53, "tg_prev": 54,
            "talkaround": 55, "repeater_reverse": 56, "say_again": 57, "say_status": 58,
-           "monitor_hold": 59, "split": 60}
+           "monitor_hold": 59, "split": 60, "ysf_dgid_up": 61,
+           "ysf_dgid_down": 62}
 ACTIONS.update({str(d): 9 + d for d in range(10)})
 PRESS, LONG, REPEAT, DOWN, UP = range(5)
 
@@ -1033,9 +1035,11 @@ class DebugLink:
     def air_tx_abort(self):
         self.request(AIR, bytes([AIR_OP_TX_ABORT]))
 
-    def iddb(self, dmr_id=0):
-        """The DMR ID database as the radio sees it, and the text it shows for dmr_id: {format, records, found, text}"""
-        return decode_iddb(self.request(IDDB, struct.pack("<I", dmr_id))[1])
+    def iddb(self, dmr_id=0, nxdn=False):
+        """The DMR ID database as the radio sees it, and the text it shows for dmr_id: {format, records, found, text}.
+        nxdn: the NXDN ID directory instead (docs/spec/nxdn-iddb.md), format 'X' when the radio holds one"""
+        req = struct.pack("<IB", dmr_id, IDDB_NS_NXDN) if nxdn else struct.pack("<I", dmr_id)
+        return decode_iddb(self.request(IDDB, req)[1])
 
     # A Tier III trunked system (docs/spec/debuglink.md 3.26): stage it with t3_reset, t3_system, t3_ctrl, t3_chan,
     # t3_tg (t3_site, t3_plan), then t3_start. State: the t3 view section
@@ -3924,6 +3928,7 @@ def main(argv=None):
     p = sub.add_parser("iddb", help="the DMR ID database: its format and records, and the text for each ID given "
                        "(docs/spec/debuglink.md 3.23)")
     p.add_argument("ids", nargs="*", type=int)
+    p.add_argument("--nxdn", action="store_true", help="the NXDN ID directory instead, by NXDN unit ID")
     p = sub.add_parser("reg", help="a register: read, or write then read back. CHIP is the board's RF chip number "
                        "(its hardware page) or soc for the SoC's own, REG then a 32-bit address "
                        "(docs/spec/debuglink.md 3.24)")
@@ -4068,10 +4073,10 @@ def main(argv=None):
                 for k, v in link.view(sections=["t3", "t3_svc", "t3_roam", "t3_msg", "t3_ra"]).items():
                     print(f"{k}={v}")
             elif a.cmd == "iddb":
-                d = link.iddb()
+                d = link.iddb(nxdn=a.nxdn)
                 print(f"format={d['format'] or 'none'} records={d['records']}")
                 for i in a.ids:
-                    r = link.iddb(i)
+                    r = link.iddb(i, nxdn=a.nxdn)
                     print(f"{i} {r['text']!r}" if r["found"] else f"{i} -")
             elif a.cmd == "reg":
                 if a.chip == CHIP_SOC:

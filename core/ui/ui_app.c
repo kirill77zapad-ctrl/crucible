@@ -2084,6 +2084,29 @@ void ui_split_key(void)
 	ui_toast(ui_split_word(next));
 }
 
+#if CONFIG_YSF
+// A side key set to DG-ID up or DG-ID down (KEYFN_YSF_DGID_UP / _DOWN): the DG-ID one step, 0 to 99 and round, through
+// the request quick settings' DG-ID tile sends, from the DG-ID it starts its editor on. Off a YSF channel nothing
+// changes. After lyra XE1POC's fork's DG-ID side keys (60da789c, CREDITS.md)
+static void ysf_dgid_step(int dir)
+{
+	if (view->ch.mode != RADIO_MODE_YSF) {
+		ui_toast(TR(KEYFN_TOAST_YSF_DGID_ONLY, "DG-ID needs a YSF channel"));
+		return;
+	}
+	int g = view->ysf.tx_dgid + dir;
+	uint8_t next = (uint8_t)(g < 0 ? RADIO_YSF_DGID_MAX : g > RADIO_YSF_DGID_MAX ? 0 : g);
+	if (!ui_svc_ysf_dgid(next, view->vfo ? 0 : view->channel_number))
+		return;
+	static char msg[12];	// the toast keeps the pointer
+	sbuf_t b;
+	sb_init(&b, msg, sizeof msg);
+	sb_str(&b, "DG-ID ");	// the term itself is never translated (QUICK_LABEL_DGID)
+	sb_u32(&b, next, 2);
+	ui_toast(msg);
+}
+#endif
+
 static void quick_activate(int tile)
 {
 	char label[20], value[12];
@@ -3380,6 +3403,10 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		case ACT_YSF_ROOMS:
 			ui_rooms_open();
 			return;
+		case ACT_YSF_DGID_UP:
+		case ACT_YSF_DGID_DOWN:
+			ysf_dgid_step(ev->action == ACT_YSF_DGID_UP ? 1 : -1);
+			return;
 #endif
 #if CONFIG_SATELLITE_TLE
 		case ACT_SATELLITE:
@@ -3818,7 +3845,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_HOME_KEYS
 	ui_svc_home_keys_poll();
 #endif
-#if CONFIG_CALLER_DETAILS || CONFIG_P25_ID_LOOKUP
+#if CONFIG_CALLER_DETAILS || CONFIG_P25_ID_LOOKUP || CONFIG_NXDN_ID_LOOKUP
 	if (ui_svc_caller_poll(v))
 		dirty = true;
 #endif

@@ -165,6 +165,9 @@ static void test_toggles(void)
 		{ KEYFN_SATELLITE, 26, ACT_SATELLITE },
 #endif
 		{ KEYFN_SPLIT, 36, ACT_SPLIT },
+#if CONFIG_YSF
+		{ KEYFN_YSF_DGID_UP, 37, ACT_YSF_DGID_UP }, { KEYFN_YSF_DGID_DOWN, 38, ACT_YSF_DGID_DOWN },
+#endif
 	};
 	// Stored in the codeplug's slots: append only, so every value that shipped keeps its number
 	CHECK(KEYFN_DEFAULT == 0 && KEYFN_NONE == 1 && KEYFN_MONITOR == 2 && KEYFN_TALK_TARGET == 3 &&
@@ -174,10 +177,14 @@ static void test_toggles(void)
 	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_SATELLITE == 26 && KEYFN_QUICK == 27 && KEYFN_OK == 28 &&
 	      KEYFN_TG_NEXT == 29 && KEYFN_TG_PREV == 30 && KEYFN_TALKAROUND == 31 &&
 	      KEYFN_REPEATER_REVERSE == 32 && KEYFN_SAY_AGAIN == 33 && KEYFN_SAY_STATUS == 34 &&
-	      KEYFN_MONITOR_HOLD == 35 && KEYFN_SPLIT == 36 && KEYFN_COUNT == 37);
+	      KEYFN_MONITOR_HOLD == 35 && KEYFN_SPLIT == 36 && KEYFN_YSF_DGID_UP == 37 &&
+	      KEYFN_YSF_DGID_DOWN == 38 && KEYFN_COUNT == 39);
 	// Released numbers first (0.9.x: Talkaround, Repeater reverse), then 0.11.0's, then RadioFoundry's Talkaround/Rev
 	CHECK(ACT_TG_PREV == 54 && ACT_TALKAROUND == 55 && ACT_REPEATER_REVERSE == 56 && ACT_SAY_AGAIN == 57 &&
-	      ACT_SAY_STATUS == 58 && ACT_MONITOR_HOLD == 59 && ACT_SPLIT == 60);
+	      ACT_SAY_STATUS == 58 && ACT_MONITOR_HOLD == 59 && ACT_SPLIT == 60 && ACT_YSF_DGID_UP == 61 &&
+	      ACT_YSF_DGID_DOWN == 62);
+	// DG-ID up / down: refused in a build without YSF, so a codeplug can't give a key that does nothing
+	CHECK(CONFIG_YSF || (!keyassign_allowed(KEYFN_YSF_DGID_UP, false) && !keyassign_allowed(KEYFN_YSF_DGID_DOWN, true)));
 #if !CONFIG_REPEATER_OPERATION
 	CHECK(!keyassign_allowed(KEYFN_TALKAROUND, false) && !keyassign_home_allowed(KEYFN_REPEATER_REVERSE, true));
 #endif
@@ -478,6 +485,7 @@ static void test_home_keys(void)
 	// Monitor toggle is a plain press or long press function (it latches, it needs no held key), so a home key may have it
 	CHECK(keyassign_home_allowed(KEYFN_MONITOR_TOGGLE, false) && keyassign_home_allowed(KEYFN_MONITOR_TOGGLE, true));
 	CHECK(keyassign_home_allowed(KEYFN_SPLIT, false));
+	CHECK(!CONFIG_YSF || (keyassign_home_allowed(KEYFN_YSF_DGID_UP, false) && keyassign_home_allowed(KEYFN_YSF_DGID_DOWN, true)));
 	CHECK(!keyassign_home_allowed(KEYFN_TONE_BURST, false) && !keyassign_home_allowed(KEYFN_EMERGENCY, true));
 
 	// P1 press: scan. P2 left alone

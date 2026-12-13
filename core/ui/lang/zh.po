@@ -641,6 +641,11 @@ msgid "M17: set in the channel"
 msgstr "M17：在信道中设置"
 
 #: core/ui/ui_app.c
+msgctxt "KEYFN_TOAST_YSF_DGID_ONLY"
+msgid "DG-ID needs a YSF channel"
+msgstr "DG-ID：仅限 YSF 信道"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "带宽 25 kHz"
@@ -4674,6 +4679,16 @@ msgstr "重复播报"
 msgctxt "KEYFN_VALUE_SAY_STATUS"
 msgid "Say status"
 msgstr "播报状态"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_YSF_DGID_UP"
+msgid "DG-ID up"
+msgstr "下一 DG-ID"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_YSF_DGID_DOWN"
+msgid "DG-ID down"
+msgstr "上一 DG-ID"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"

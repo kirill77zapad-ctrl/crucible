@@ -540,6 +540,8 @@ and room nodes hear it as they hear a commercial portable.
   DG-ID 00 or 127). In the VFO it stays until the radio is
   switched off; on a stored channel it lasts until you change channel. To keep a channel's DG-ID, set it in the
   channel editor.
+  To step it with one key, set a key to **DG-ID up** or **DG-ID down** in Settings > Keys: each press changes it by
+  one, from 99 to 00 and from 00 to 99, and shows the new DG-ID.
 - **DN or VW for now**: quick settings tile **6** shows the voice mode PTT sends. **OK** switches between DN and VW.
   In the VFO the choice is kept, as in Settings. On a stored channel it lasts until you press it again, change
   channel or switch the radio off (dual watch keeps it); the channel itself isn't changed. DN is the default: every YSF radio hears it. On a

@@ -8,6 +8,7 @@
 
 import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../codeplug/image.js";
 import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js";
+import { extent as nxdnExtent } from "../codeplug/nxdnid.js";
 import { openBundle, bundleFolder } from "../flasher/backup.js";
 import { unzip } from "../flasher/zip.js";
 import { startsWith, toHex } from "../flasher/bytes.js";
@@ -33,8 +34,8 @@ export class FileError extends Error {
 const extOf = (name) => (/\.([^./]{1,8})$/.exec(name || "")?.[1] || "").toLowerCase();
 const fileFacts = (name, bytes, more = {}) => ({ ext: extOf(name), size: bytes.length, head: toHex(bytes.subarray(0, 8)), ...more });
 
-// How far a dump must be kept so the DMR ID database in it stays whole
-const idDbTop = extent;
+// How far a dump must be kept so the DMR ID database in it, and the NXDN ID directory after it, stay whole
+const idDbTop = (b) => Math.max(extent(b), nxdnExtent(b));
 
 export function imageFrom(bytes) {
 	const keep = Math.max(CODEPLUG_SPAN, Math.min(bytes.length, idDbTop(bytes)));
@@ -125,7 +126,8 @@ export function tftpBytes(image, end = Infinity) {
 		img = image.clone();
 		convert(img, "N", { end });
 	}
-	return img.bytes.slice(0, Math.max(TFTP_SIZE, idDbTop(img.bytes)));
+	// the DMR database's part only: the radio's TFTP server takes no NXDN ID directory (nxdn-iddb.md 5)
+	return img.bytes.slice(0, Math.max(TFTP_SIZE, extent(img.bytes)));
 }
 
 export { recordSize };
