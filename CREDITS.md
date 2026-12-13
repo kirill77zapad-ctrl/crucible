@@ -68,6 +68,15 @@ The local DM-36 testing target imports the board support, shared driver hooks, h
 codec placement metadata from [RadioFoundry PR #607](https://github.com/RadioFoundry/RadioFoundry/pull/607),
 revision `4a85cf8a2f0d1bfa1884163a17853e8d80708083` (The RadioFoundry Authors, MIT). No codec or stock image is included.
 
+The Debug Recorder ([tools/debug-recorder](tools/debug-recorder/README.md)), a desktop app built apart from the
+firmware, links these Go modules into its binary. None is copied into the tree; `go.sum` pins each one.
+
+| Module | Authors | License | What the recorder uses |
+|---|---|---|---|
+| [Wails](https://github.com/wailsapp/wails) v3.1.0 | Lea Anthony and the Wails contributors | MIT ([LICENSES/MIT.txt](LICENSES/MIT.txt)) | The desktop window, the Go to JavaScript calls and events, the save dialog |
+| [go.bug.st/serial](https://github.com/bugst/go-serial) v1.8.0 | Cristian Maglie and contributors | BSD-3-Clause ([LICENSES/BSD-3-Clause.txt](LICENSES/BSD-3-Clause.txt)) | Serial port access and the USB port list |
+| [golang.org/x/sys](https://go.googlesource.com/sys), [golang.org/x/term](https://go.googlesource.com/term) | The Go Authors | BSD-3-Clause ([LICENSES/BSD-3-Clause.txt](LICENSES/BSD-3-Clause.txt)) | System calls, through the two modules above |
+
 Third-party libraries and fonts (FreeRTOS, TinyUSB, the STM32 HAL and CMSIS, the fonts) keep their own licenses, in
 [LICENSES/](LICENSES/), in each submodule and in `platform/<platform>/THIRD_PARTY`.
 

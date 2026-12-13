@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The site's link.js and its imports, copied by `go run ./cmd/vendorjs` at build time: never a second copy in git
+frontend/shared/
+# Build output and recordings: never committed
+bin/
+*.zip
+*.jsonl

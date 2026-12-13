@@ -92,3 +92,8 @@ SPDX-License-Identifier = "CC0-1.0"
 path = ["site/crucible/emulator/photos/*.webp"]
 SPDX-FileCopyrightText = "The radios' manufacturers"
 SPDX-License-Identifier = "LicenseRef-Radio-Photos"
+
+[[annotations]]
+path = ["tools/debug-recorder/go.sum"]
+SPDX-FileCopyrightText = "2026 David Behnke"
+SPDX-License-Identifier = "GPL-3.0-or-later"
