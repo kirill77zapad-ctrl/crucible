@@ -8648,7 +8648,7 @@ static void air_hear_all(radio_sm_t *sm)
 // A P25 receiver start the provider refused while the modem was still busy letting go of the last mode (the DMR
 // stack's end of transmission, FM receive audio: HR_C7000 air_take, the HR_C6000 glue's transmission check, a sample
 // tap's rx_start) is tried again on the same tune, every RADIO_P25_OPEN_RETRY_MS up to RADIO_P25_OPEN_RETRIES times,
-// instead of leaving the channel deaf until the next tune. From DM32-nxdn-p25's p25-retry-rx-open patch (CREDITS.md)
+// instead of leaving the channel deaf until the next tune. Its p25-retry-rx-open source is in CREDITS.md
 #define RADIO_P25_OPEN_RETRY_MS		50u
 #define RADIO_P25_OPEN_RETRIES		10u
 
