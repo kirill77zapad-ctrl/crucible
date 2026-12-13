@@ -517,6 +517,9 @@ in the layout qdmr writes.
 3. Edit the codeplug and write it to the radio.
 4. After a write, the radio restarts and uses the new codeplug.
 
+If the serial connection stalls before a command arrives in full, the radio refuses the incomplete command header.
+Check the cable and restart the transfer if qdmr reports an error.
+
 The radio keeps its own screen during the transfer. A radio whose codeplug sits where qdmr's driver can't write it, or
 that has no USB port, needs another route. The [Radio reference](23-radios.md#programming) says which.
 

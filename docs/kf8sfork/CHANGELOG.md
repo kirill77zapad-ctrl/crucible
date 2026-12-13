@@ -11,6 +11,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **The radio rejects incomplete programming command headers.** If the connection stalls before a command header
+  arrives in full, the radio rejects it and drops the pending write sector when applicable. From RadioFoundry.
+  Not yet checked on a radio.
 - **No click each second on the APRS frequency.** On the DM-32UV and DM-36 with APRS receive on, a receive
   start that failed (right after a digital channel, for example) switched the speaker route off and on again, once a
   second while it kept failing. A failed start now leaves the speaker alone. From the DM32-nxdn-p25 fork. Not yet
