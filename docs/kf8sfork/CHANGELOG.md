@@ -5,11 +5,11 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.13.3.
+v0.14.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## Unreleased
+## v0.14.0, December 13, 2026
 
 - **The radio rejects incomplete programming command headers.** If the connection stalls before a command header
   arrives in full, the radio rejects it and drops the pending write sector when applicable. From RadioFoundry.
