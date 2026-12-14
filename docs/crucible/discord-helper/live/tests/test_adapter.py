@@ -125,6 +125,9 @@ class TriageTest(unittest.TestCase):
 			self.assertEqual(data['cases']['c-0123456789ab']['count'], 2)
 			self.assertEqual(len(data['cases']), 2)
 			self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
+			self.assertTrue(data['synthetic'])
+			self.assertEqual(data['source'], 'live-test')
+			self.assertTrue(all(c['synthetic'] for c in data['cases'].values()))
 		finally:
 			shutil.rmtree(d)
 

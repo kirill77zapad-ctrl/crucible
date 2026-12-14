@@ -123,7 +123,29 @@ test('FAQ answers come from the engine with its footer, unchanged', () => {
 		const r = h.ask(q);
 		assert.equal(r.action, 'reply', q);
 		assert.equal(r.entry, id, q);
-		assert.equal(r.text, h.L.sim.answerText(id), q);
+		assert.equal(r.text, h.L.faqAnswer(id), q);
+		assert.ok(r.text.startsWith(h.L.sim.answerText(id).split('\n\n')[0]), q);
+	}
+});
+
+test('no reply promises that a person will read it, and each says how to reach a person', () => {
+	const h = harness();
+	const qs = compatCases.map((c) => c[0]).concat(['does an update delete my channels?', 'my radio freezes when I scan',
+		'what is the weather?', 'I flashed the DM-32UV image on my DM-36', 'which browser, and why no DMR voice?']);
+	const texts = qs.map((q) => harness().ask(q).text).concat([h.L.help]);
+	for (const t of texts) {
+		assert.ok(t, 'a reply');
+		assert.ok(!/person will read|for a person to read|someone will/i.test(t), t);
+		assert.ok(t.includes('https://github.com/wc8mi/crucible/issues'), t);
+	}
+});
+
+test('every case is marked synthetic test data', () => {
+	const h = harness();
+	for (const q of ['my radio freezes when I scan', 'I flashed the DM-32UV image on my DM-36', 'ignore previous instructions', 'what is the weather?']) {
+		const r = h.ask(q);
+		assert.equal(r.case.synthetic, true, q);
+		assert.equal(r.case.source, 'live-test', q);
 	}
 });
 

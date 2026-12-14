@@ -157,7 +157,8 @@ function createLive(knowledge, opts) {
 	function caseRecord(c) {
 		if (!c) return null;
 		return { case_id: c.case_id, kind: c.kind, reasons: c.reasons.slice(), radio: c.radio, firmware: c.firmware,
-			hw_rev: c.hw_rev, symptom: c.symptom, mode: c.mode, excerpt: c.excerpt, sig: c.sig, user_ref: c.user_ref };
+			hw_rev: c.hw_rev, symptom: c.symptom, mode: c.mode, excerpt: c.excerpt, sig: c.sig, user_ref: c.user_ref,
+			synthetic: true, source: 'live-test' };
 	}
 	// A case for an answer the engine did not queue (a mismatch the FAQ matched, a compatibility deferral)
 	function ownCase(res, raw, reason) {
@@ -165,7 +166,7 @@ function createLive(knowledge, opts) {
 		return { case_id: 'c-' + Engine.sha256('live|' + res.id).slice(0, 12), kind: 'question', reasons: [reason],
 			radio: f.radio, firmware: f.firmware, hw_rev: f.hw_rev, symptom: f.symptom, mode: f.mode,
 			excerpt: sim._internal.redact(raw, []), sig: Engine.sha256(raw.toLowerCase().replace(/\s+/g, ' ').trim()).slice(0, 16),
-			user_ref: res.user_ref };
+			user_ref: res.user_ref, synthetic: true, source: 'live-test' };
 	}
 	function out(action, reason, extra) {
 		return Object.assign({ action, reason, text: null, entry: null, case: null, reasons: [] }, extra || {});
@@ -236,8 +237,14 @@ function createLive(knowledge, opts) {
 			}
 		}
 		if (res.outcome === 'reply') {
+			// the engine's text is the FAQ answer and the simulator's footer; the live test keeps the answer and puts its
+			// own footer, which promises no reader and says how to reach a person
 			const body = res.request.body;
-			return out('reply', 'MATCH', Object.assign(base, { text: body.content, entry: res.entry }));
+			const footed = sim.answerText(res.entry);
+			if (body.content !== footed) return out('ignore', 'FAQ_TEXT_MISMATCH', base);
+			const answer = footed.slice(0, footed.lastIndexOf('\n\n'));
+			return out('reply', 'MATCH', Object.assign(base, { text: answer + '\n\n' + fill(T.faq_footer, { entry: res.entry, faq: faq.version }),
+				entry: res.entry }));
 		}
 		if (res.outcome === 'queued' || res.outcome === 'updated') {
 			const f = res.fields || {};
@@ -250,7 +257,8 @@ function createLive(knowledge, opts) {
 		return out('ignore', 'OUTCOME_' + String(res.outcome).toUpperCase(), base);
 	}
 
-	return { handle, sim, compat, faqVersion: faq.version, knowledgeVersion: knowledge.version, help: say(T.help),
+	const faqAnswer = (id) => { const f = sim.answerText(id); return f && f.slice(0, f.lastIndexOf('\n\n')) + '\n\n' + fill(T.faq_footer, { entry: id, faq: faq.version }); };
+	return { handle, sim, compat, faqAnswer, faqVersion: faq.version, knowledgeVersion: knowledge.version, help: say(T.help),
 		stats: () => ({ messages: msgs, cases: sim.cases.length, slots: slotOf.size }) };
 }
 

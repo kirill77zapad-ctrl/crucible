@@ -179,7 +179,11 @@ class Triage:
 			with open(path, encoding='utf-8') as f:
 				self.data = json.load(f)
 		except FileNotFoundError:
-			self.data = {'schema': 'crucci-triage/1', 'cases': {}}
+			self.data = {}
+		# every case of a live test is synthetic: the test prompts of a supervised run, never real support traffic
+		self.data.update(schema='crucci-triage/1', synthetic=True, source='live-test',
+			note='Test data from a supervised live test. Never feed it into a real briefing, digest or statistics.')
+		self.data.setdefault('cases', {})
 
 	def add(self, case, action, faq_version):
 		if not isinstance(case, dict) or not re.fullmatch(r'c-[0-9a-f]{12}', str(case.get('case_id', ''))):
@@ -204,7 +208,7 @@ class Triage:
 					c['excerpt'] = case.get('excerpt')
 			else:
 				c = {k: case.get(k) for k in self.CASE_KEYS}
-				c.update(sig=case.get('sig'), action=action, isolated=action == 'isolate', count=1, first_seen=now,
+				c.update(synthetic=True, source='live-test', sig=case.get('sig'), action=action, isolated=action == 'isolate', count=1, first_seen=now,
 					last_seen=now, faq_version=faq_version, status='open')
 				cases[case['case_id']] = c
 				key = case['case_id']

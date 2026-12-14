@@ -60,7 +60,7 @@ All of it stays in `$CRUCCI_HOME`, mode 0600:
 | File | Holds |
 |---|---|
 | `crucci.log` | Events, reason codes, actions, case ids and message ids. Never message text or the token |
-| `triage.json` | One record per case: reason codes, radio, release, hardware version, symptom, the engine's redacted excerpt (a defanged 80-character ASCII form for suspicious input), a keyed user reference, a count of repeats |
+| `triage.json` | Marked `synthetic: true`, `source: live-test`, file and records: test prompts, never real briefing or digest data. One record per case: reason codes, radio, release, hardware version, symptom, the engine's redacted excerpt (a defanged 80-character ASCII form for suspicious input), a keyed user reference, a count of repeats |
 | `user.key` | The key of the user references |
 
 ## Limits
@@ -68,6 +68,12 @@ All of it stays in `$CRUCCI_HOME`, mode 0600:
 - The engine's per-person limits work on member slots: the bridge gives each keyed user reference its own slot, up to
   256 a run; past that, people share slots.
 - No gateway resume: a reconnect identifies again.
+- Replies promise no reader: the footer and the deferral say how to reach a person (the Crucible community or an
+  issue). The simulator's own footer ("a person will read it") is replaced on every FAQ answer.
+- Rates are the test's, not the design's. Simulator defaults: 1 answer a person in 10 min, 5 a day, 6 a channel and
+  20 in all an hour, 60 a day, a flood mute of 24 h after 5 triggers in 10 min. Live test: the gate allows 1 message
+  a person in 20 s, 8 a minute and 60 an hour; the engine 1 answer a person in 20 s, 60 a day, 40 a channel and 60 in
+  all an hour, 200 a day, a mute of 30 min after 12 triggers in 10 min. Testers send a prompt list in minutes.
 - Matching is the simulator's: word-based, English, thresholds not yet tuned on real traffic.
 - The compatibility resolver knows the names in `board.toml` and the simulator's aliases. Another name for a listed
   radio gets the not-listed answer, which asks for the maker and model as printed on the radio.

@@ -10,7 +10,7 @@
 # Placeholders: {{docs}} is the documentation base URL, {{boards/<id>}} a radio's maker and model, {{radios}} the list
 # of Crucible radios. Answers use only hosts in the simulator's faq.allowed_hosts and never an @.
 
-version = 3
+version = 4
 reviewed = "2026-12-13"
 docs = "https://tinker.wc8mi.net/crucible/docs/"
 
@@ -98,11 +98,12 @@ answer = "No. Many features have host tests only. The release notes and the page
 # They never contain message text. {{case}} is the private case id, {{name}} a radio's maker and model, {{check}} the
 # board's own words on how to read its hardware version.
 [templates]
-footer = "Automatic answer from Crucci (live test, knowledge v{{version}}). Not right? Reply here and a person will read it."
+footer = "Automatic answer from Crucci (live test, knowledge v{{version}}). For help from a person, ask in the Crucible community or open an issue: https://github.com/wc8mi/crucible/issues"
+faq_footer = "Automatic answer from the Crucible FAQ (entry {{entry}}, v{{faq}}, live test). For help from a person, ask in the Crucible community or open an issue: https://github.com/wc8mi/crucible/issues"
 clarify_report = "To look at a problem, I need: the radio maker and model as printed on the radio, the hardware version if the radio has one, and the release and build from Settings > Advanced > About. Send them in one message. Refer to What to send: {{docs}}support.html#what-to-send"
 clarify_radio = "Which radio is it? Give the maker and the model as printed on the radio. Crucible operates only on the radios of the Radios page: {{docs}}radios.html"
 clarify_one = "Ask about one radio or one topic in each message, so that I can give a checked answer."
-defer = "I do not have a checked answer for that. I saved a private note for a person to read (case {{case}}). Refer to Support: {{docs}}support.html"
+defer = "I do not have a checked answer for that. I saved a private note (case {{case}}). Refer to Support: {{docs}}support.html"
 not_listed = "I do not find that radio on the Crucible radio list, so I cannot say that Crucible operates on it. Do not install Crucible on a radio that is not on the list. Crucible operates on: {{radios}}. If your radio has a different name, give the maker and the model as printed on the radio. Refer to Radios: {{docs}}radios.html"
 rf_only = "Crucible has no image for the {{name}}. RadioFoundry, which Crucible is based on, has a board for it, at the level {{level}} in the tree that Crucible merged. Ask RadioFoundry about that radio: https://radiofoundry.org Crucible operates on: {{radios}}."
 listed = "The {{name}} is on the Crucible radio list.{{experimental}} To put Crucible on it, click Install on the front page of the Crucible site and select the radio. The installer shows the caution for your radio. Refer to Install Crucible: {{docs}}update.html#install-crucible"
@@ -110,8 +111,8 @@ variant_needed = "The {{name}} was made in more than one hardware version, and C
 variant_ok = "The {{name}} ({{variant}}) is on the Crucible radio list.{{experimental}} To put Crucible on it, click Install on the front page of the Crucible site and select the radio. Refer to Install Crucible: {{docs}}update.html#install-crucible"
 variant_testing = "The {{name}} ({{variant}}) is on the Crucible radio list at the level {{level}}.{{experimental}} {{notice}} The installer shows the caution for this hardware. Refer to Radios: {{docs}}radios.html"
 version_unknown = "I cannot confirm a release for a radio from a message. The Crucible site offers each radio only the releases that hold an image for it. Select your radio on the site and read the release notes of the version. Refer to Releases and versions: {{docs}}releases.html"
-mismatch = "That message names two different radios. Do not write an image made for one radio to another radio. The Crucible site stops before it writes when the radio is not the one you selected. I saved a private note for a person to read (case {{case}}). Refer to Install Crucible: {{docs}}update.html#install-crucible"
-help = "I am Crucci, on a short live test. Mention me with one question about Crucible: install or update, backups, which radios, a browser, or a problem report. I answer only from the Crucible documentation. Other questions go to a private note for a person."
+mismatch = "That message names two different radios. Do not write an image made for one radio to another radio. The Crucible site stops before it writes when the radio is not the one you selected. I saved a private note (case {{case}}). Refer to Install Crucible: {{docs}}update.html#install-crucible"
+help = "I am Crucci, on a short live test. Mention me with one question about Crucible: install or update, backups, which radios, a browser, or a problem report. I answer only from the Crucible documentation. Other questions go to a private note. For help from a person, ask in the Crucible community or open an issue."
 
 # Words that make a message a question about whether Crucible runs on a radio. `weak` words count only beside one
 # of `weak_with` ("does DMR work on my radio" is a problem report, "does Crucible work on my radio" is not).

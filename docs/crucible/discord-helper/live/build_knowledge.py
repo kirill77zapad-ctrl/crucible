@@ -159,7 +159,7 @@ def build():
 		if anchor and anchor not in anchors(src, rel):
 			fail('faq %s: source %s has no heading #%s' % (e['id'], rel, anchor))
 		faq.append(dict(e, answer=render(e['answer'], 'faq ' + e['id'])))
-	templates = {k: render(v, 'template ' + k, ('case', 'name', 'check', 'variant', 'notice', 'experimental', 'level'))
+	templates = {k: render(v, 'template ' + k, ('case', 'name', 'check', 'variant', 'notice', 'experimental', 'level', 'entry', 'faq'))
 		for k, v in kn['templates'].items()}
 	for b, v in variants.items():
 		for x in v['variants']:
