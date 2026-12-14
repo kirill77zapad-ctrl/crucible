@@ -35,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 API = 'https://discord.com/api/v10'
 GATEWAY = 'wss://gateway.discord.gg/?v=10&encoding=json'
 INTENTS = (1 << 0) | (1 << 9)	# GUILDS, GUILD_MESSAGES; no privileged intent (a mention carries its content)
+GENERAL_EVENTS = ('MESSAGE_CREATE', 'MESSAGE_UPDATE', 'MESSAGE_DELETE', 'MESSAGE_REACTION_ADD', 'MESSAGE_REACTION_REMOVE')
 ALLOWED_HOSTS = ('tinker.wc8mi.net', 'github.com', 'radiofoundry.org')
 MAX_REPLY = 1900
 INVISIBLE = re.compile('[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F­​-‏‪-‮'
@@ -223,8 +224,8 @@ class Triage:
 class Bridge:
 	"""bridge.js as a child process. One line in, one line out, under a lock. Restarted once if it dies."""
 
-	def __init__(self, node='node', script=os.path.join(HERE, 'bridge.js')):
-		self.cmd = [node, script]
+	def __init__(self, node='node', script=os.path.join(HERE, 'bridge.js'), args=()):
+		self.cmd = [node, script, *args]
 		self.lock = threading.Lock()
 		self.proc = None
 		self.info = None
@@ -364,9 +365,10 @@ def preflight(dc, home):
 	return True
 
 
-async def gateway(dc, home, crucci, deadline):
+async def gateway(dc, home, crucci, deadline, monitor=None):
 	import websockets
 	c = home.cfg
+	gch = monitor.g['channel_id'] if monitor else None
 	async with websockets.connect(GATEWAY, max_size=2 ** 22) as ws:
 		hello = json.loads(await ws.recv())
 		interval = hello['d']['heartbeat_interval'] / 1000.0
@@ -383,7 +385,8 @@ async def gateway(dc, home, crucci, deadline):
 				await ws.send(json.dumps({'op': 1, 'd': seq['s']}))
 
 		hb = asyncio.create_task(beat())
-		await ws.send(json.dumps({'op': 2, 'd': {'token': dc._token, 'intents': INTENTS,
+		intents = INTENTS | (monitor.intents if monitor else 0)
+		await ws.send(json.dumps({'op': 2, 'd': {'token': dc._token, 'intents': intents,
 			'properties': {'os': 'darwin', 'browser': 'crucci-live-test', 'device': 'crucci-live-test'}}}))
 		ready = False
 		try:
@@ -412,6 +415,20 @@ async def gateway(dc, home, crucci, deadline):
 					ready = True
 					home.log('ready', guilds=len(gids), faq=crucci.bridge.info.get('faq_version'),
 						knowledge=crucci.bridge.info.get('knowledge_version'), engine=crucci.bridge.info.get('engine_rev', '')[:9])
+				elif monitor and ready and t == 'GUILD_CREATE' and (d or {}).get('id') == c['guild_id']:
+					monitor.verify_owner((d or {}).get('owner_id'))
+				elif monitor and ready and isinstance(d, dict) and d.get('channel_id') == gch and t in GENERAL_EVENTS:
+					# the #general monitor: silent intake, and a reply only on the owner's fresh pushpin
+					if t == 'MESSAGE_CREATE':
+						await asyncio.to_thread(monitor.intake, d)
+					elif t == 'MESSAGE_UPDATE':
+						await asyncio.to_thread(monitor.on_update, d)
+					elif t == 'MESSAGE_DELETE':
+						await asyncio.to_thread(monitor.on_delete, d)
+					elif t == 'MESSAGE_REACTION_ADD':
+						await asyncio.to_thread(monitor.handle_pin, d, monitor.api)
+					elif t == 'MESSAGE_REACTION_REMOVE':
+						await asyncio.to_thread(monitor.on_reaction_remove, d)
 				elif t == 'MESSAGE_CREATE' and ready:
 					text, info = await asyncio.to_thread(crucci.decide, d)
 					if text is None:
@@ -447,6 +464,13 @@ def main():
 	if not preflight(dc, home):
 		print('crucci: preflight failed (identity, guild or channel mismatch); see the log')
 		return 3
+	import general_monitor	# here: it imports this module
+	try:
+		monitor = general_monitor.setup(home, dc)
+	except general_monitor.Refused as e:
+		print('crucci: the #general monitor refused to start (%s); nothing started' % e)
+		home.log('general_refused', why=str(e))
+		return 3
 	bridge = Bridge(node=home.cfg.get('node', 'node'))
 	crucci = Crucci(home, bridge)
 	with open(home.file('crucci.pid'), 'w') as f:
@@ -461,7 +485,7 @@ def main():
 	try:
 		while time.time() < deadline and not home.stopped():
 			try:
-				res = asyncio.run(gateway(dc, home, crucci, deadline))
+				res = asyncio.run(gateway(dc, home, crucci, deadline, monitor))
 			except Exception as e:
 				res = 'error'
 				home.log('gateway_error', kind=type(e).__name__)
@@ -473,6 +497,8 @@ def main():
 			backoff = min(backoff * 2, 300)
 	finally:
 		bridge.close()
+		if monitor:
+			monitor.bridge.close()
 		home.log('stopped', why='stop_file' if home.stopped() else 'cutoff' if time.time() >= deadline else 'exit')
 	return 0
 

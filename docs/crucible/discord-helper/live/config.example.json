@@ -6,5 +6,19 @@
 	"keychain_account": "<Keychain item account>",
 	"max_runtime_s": 14400,
 	"cutoff_epoch": 0,
-	"node": "node"
+	"node": "node",
+	"general": {
+		"enabled": false,
+		"mode": "general",
+		"guild_id": "<the same server>",
+		"channel_id": "<the monitored channel; in rehearsal mode the channel_id above>",
+		"bot_id": "<the same bot>",
+		"owner_id": "<the server owner's user id; checked against the guild's owner_id>",
+		"triage_state": ["<absolute path of the review triage's SQLite state>"],
+		"pin_window_s": 21600,
+		"max_records": 500,
+		"retention_s": 604800,
+		"sends_per_hour": 6,
+		"sends_per_day": 30
+	}
 }

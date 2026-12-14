@@ -21,6 +21,7 @@ and stops on its own.
 | `live.js` | The live layer: the engine, the compatibility resolver, the action for each engine result. Pure |
 | `bridge.js` | `live.js` as a child process: one JSON line in, one out |
 | `crucci_live.py` | The Discord adapter: preflight, the gate, the gateway, the last check before a send, triage |
+| `general_monitor.py` | The #general monitor: silent intake, a private queue, a reply only on the owner's pushpin. Off unless the local config enables it |
 | `config.example.json` | The shape of the local config. The real one stays outside the repository |
 | `tests/` | `node --test` and `python3 -m unittest`, offline |
 
@@ -53,6 +54,35 @@ CRUCCI_HOME=<dir> uv run --no-project --with websockets python3 docs/crucible/di
 
 Stop: `touch $CRUCCI_HOME/STOP` or SIGTERM. It stops on its own after `max_runtime_s` or at `cutoff_epoch`.
 
+## The #general monitor
+
+Off by default. `general` in the local config turns it on with the exact guild, channel, bot and owner ids
+(`config.example.json`). It adds the intents GUILD_MESSAGE_REACTIONS and MESSAGE_CONTENT (privileged: it reads messages
+that do not mention the bot) to GUILDS and GUILD_MESSAGES. No AI: the classifier is the same pinned engine.
+
+| Step | Rule |
+|---|---|
+| Start | The guild's `owner_id` (REST) is the configured owner, the channel is a text channel of the guild, the bot holds no admin, moderation, manage or mention-everyone permission, and the local files carry the flags the monitor wrote. Any mismatch: nothing starts. A different `owner_id` in a later GUILD_CREATE or re-check turns the monitor off |
+| Intake | A new message (created after this run enabled the monitor) by a person in the channel itself. Never a thread, a DM, a bot, a webhook, the bot itself, a system message, a channel pin notice or a forward. Never a reply at intake, also not to a mention. No history read, no backfill |
+| Queue | `general/live.json` (real traffic) or `general/synthetic.json` (rehearsal and offline runs), 0600, at most `max_records`. Category (`would_answer`, `radio_issue`, `unanswered`, `suspicious`), duplicates (`dup_of`, `count`), the would-be answer, the engine's redacted excerpt (none for suspicious input), a keyed MAC of the text, never the text. A file whose flags name the other source is refused |
+| Approval | A fresh Unicode pushpin (U+1F4CC) by the owner on that exact message, seen while the monitor runs, within `pin_window_s` of the message. A channel pin, any other emoji, a custom emoji, a super reaction or a reaction by anyone else does nothing |
+| Send | Only a checked FAQ answer (the engine's text for the entry, compared again) or a fixed clarification. Re-check right before the send: the guild owner, the message (removed, edited, other author: skip) and the pushpin reactors (removed: skip). The review triage's state shows no record of the message and the bot has no done or close mark on it. Written ahead to disk, posted once with a nonce, never retried: after a crash it is `uncertain`, not sent again. No mentions, no embeds, a reply to the message. `sends_per_hour`, `sends_per_day` |
+| Abstain | Everything else: compatibility answers, deferrals, suspicious input, unknown reasons. Flagged in the queue, never posted |
+| Human fields | A record's `human` object is a maintainer's: the monitor never overwrites it. `hold`, `no_reply` or `handled` blocks the reply; an unknown decision is a conflict and blocks it; `approve` never makes an abstained record sendable |
+
+`mode: "rehearsal"` runs the same handler on the private test channel (its `channel_id` is the top-level one) with
+synthetic records only, takes only questions that do not mention the bot, and turns that channel's mention replies
+off for the run. `mode: "general"` refuses the test channel and requires `triage_state`: the SQLite state of the
+review triage (crucible-triage), read only.
+
+```
+CRUCCI_HOME=<dir> python3 docs/crucible/discord-helper/live/general_monitor.py briefing [--synthetic]
+CRUCCI_HOME=<dir> python3 docs/crucible/discord-helper/live/general_monitor.py replay --synthetic <messages.jsonl>
+```
+
+The briefing shows counts, categories, flags, reason codes and record ids: no message text, excerpt, answer text or
+Discord id. The log holds the same kind of data.
+
 ## Local data
 
 All of it stays in `$CRUCCI_HOME`, mode 0600:
@@ -61,7 +91,8 @@ All of it stays in `$CRUCCI_HOME`, mode 0600:
 |---|---|
 | `crucci.log` | Events, reason codes, actions, case ids and message ids. Never message text or the token |
 | `triage.json` | Marked `synthetic: true`, `source: live-test`, file and records: test prompts, never real briefing or digest data. One record per case: reason codes, radio, release, hardware version, symptom, the engine's redacted excerpt (a defanged 80-character ASCII form for suspicious input), a keyed user reference, a count of repeats |
-| `user.key` | The key of the user references |
+| `user.key` | The key of the user references and the monitor's MACs |
+| `general/live.json`, `general/synthetic.json` | The #general monitor's queues (above) |
 
 ## Limits
 
