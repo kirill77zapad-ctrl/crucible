@@ -68,10 +68,10 @@ are on the [Radios](radios.md) page.
   firmware file with the update tool of the manufacturer.
 - {{boards/db25d}} and {{boards/dm32}}: keep the backup that the installer makes. **Troubleshooting** writes it back
   to the radio.
-- {{boards/d578uv}}: put the radio in update mode. In the installer, click **Troubleshooting**, then
-  **Restore Original Firmware**. Select the AnyTone files of one version for your version of the radio: `.CDD`,
-  `.CDI` and `.spi`. The GD32 version and the AT32 version have different files. The installer does not change the
-  update mode of this radio.
+- {{boards/d578uv}}: no one has confirmed a return to the manufacturer's firmware, on the GD32 version or on the
+  AT32 version. **Troubleshooting** offers **Restore Original Firmware** with the AnyTone files of one version for
+  your version of the radio: `.CDD`, `.CDI` and `.spi`. The GD32 version and the AT32 version have different files.
+  The installer does not change the update mode of this radio. Ask in the Crucible community before you try.
   <!-- unsure: Has a Crucible tester returned this radio (the GD32 and the AT32 version) to the AnyTone firmware with Troubleshooting? -->
 - {{boards/dm36}}: no one has confirmed a return to the manufacturer's firmware. The installer makes a backup and
   offers to write it back with **Troubleshooting**. Do not use an update tool of Baofeng. Keep the backup file and ask

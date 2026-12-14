@@ -15,21 +15,27 @@ limits = [
 	"The radio is a mobile radio. Use a 13.8 V power supply. Update mode starts when you connect the power cable.",
 ]
 
-# board.toml [[hardware.variants]] GD: "To go back, write the manufacturer's firmware file through the factory update
-# mode"; flash.help.fix.stock_at (.CDD, .CDI and .spi of one version); crucible.toml [[experimental]] d578uv
+# Not confirmed: board.toml [[hardware.variants]] GD says "To go back, write the manufacturer's firmware file through
+# the factory update mode", and the installer offers Restore Original Firmware (flash.help.fix.stock_at: .CDD, .CDI
+# and .spi of one version), but no bring-up record or report shows a return to the AnyTone firmware on a GD32 radio;
+# crucible.toml [[experimental]] d578uv (the GD32 build is in testing). Marked as the DM-36 is until a person confirms
 [[variant]]
 code = "GD"
 title = "GD32 version (GD_Ver)"
-restore_state = "site"
-restore = "Put the radio in update mode. In the installer, click **Troubleshooting**, then **Restore Original Firmware**. Select the AnyTone files of one version for the GD32 version: `.CDD`, `.CDI` and `.spi`. The update mode of the radio does not change."
+restore_state = "unconfirmed"
+restore = "No one has confirmed a return to the manufacturer's firmware on this version. In the installer, **Troubleshooting** offers **Restore Original Firmware** with the AnyTone files of one version for the GD32 version: `.CDD`, `.CDI` and `.spi`. Ask a person in the Crucible community or open an issue before you try."
+limits = [
+	"The files of the AT32 version do not operate on this version.",
+]
 
-# board.toml [[hardware.variants]] AT: the factory update mode is never written, so a radio that does not start still
-# returns through it; level bring-up; "Other AT32 radios have not been reported yet"
+# Not confirmed: board.toml [[hardware.variants]] AT: the factory update mode is never written, but the level is
+# bring-up and "Other AT32 radios have not been reported yet"; no record shows a return to the AnyTone firmware on an
+# AT32 radio. Marked as the DM-36 is until a person confirms
 [[variant]]
 code = "AT"
 title = "AT32 version (AT_Ver)"
-restore_state = "site"
-restore = "Put the radio in update mode. In the installer, click **Troubleshooting**, then **Restore Original Firmware**. Select the AnyTone files of one version for the AT32 version: `.CDD`, `.CDI` and `.spi`. The update mode of the radio does not change."
+restore_state = "unconfirmed"
+restore = "No one has confirmed a return to the manufacturer's firmware on this version. In the installer, **Troubleshooting** offers **Restore Original Firmware** with the AnyTone files of one version for the AT32 version: `.CDD`, `.CDI` and `.spi`. Ask a person in the Crucible community or open an issue before you try."
 limits = [
 	"The AT32 version has early tests only. Reports come from AT-D578UVIII Plus radios only.",
 	"The files of the GD32 version do not operate on this version.",

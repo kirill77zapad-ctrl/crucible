@@ -831,7 +831,7 @@ def satellite_page(tle, project, assets, built):
     name = html.escape(project['name'])
     page = shell(page, project, assets, built, '../../', f'{name} · Satellites',
                  '<body class="page-tools" data-root="../../" data-home="../../" data-gl-more="More">',
-                 "The Load latest TLEs button gets the AMSAT and PE0SAT lists through this site. ", here=SAT_PAGE)
+                 "The Load latest TLEs button gets the AMSAT and PE0SAT lists through this site. ", here=SAT_PAGE, keep=True)
     m = one(r'(<section class="wrap section page-head">)\s*<p class="eyebrow">.*?</p>(\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
             page, 'satellite page head')
     page = (page[:m.start()] + m.group(1) + m.group(2) + 'Satellites' + m.group(4) + SAT_LEAD.format(name=name)
@@ -854,7 +854,7 @@ def voice_page(voice, project, assets, built):
     name = html.escape(project['name'])
     page = shell(page, project, assets, built, '../../', f'{name} · Voice prompts',
                  '<body class="page-tools" data-root="../../" data-home="../../" data-gl-more="More">',
-                 'The pack you choose stays on your computer and goes to the radio only. ', here=VOICE_PAGE)
+                 'The pack you choose stays on your computer and goes to the radio only. ', here=VOICE_PAGE, keep=True)
     m = one(r'(<section class="wrap section page-head">)\s*<p class="eyebrow">.*?</p>(\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
             page, 'voice page head')
     page = (page[:m.start()] + m.group(1) + m.group(2) + 'Voice prompts' + m.group(4) + VOICE_LEAD.format(name=name)
@@ -1121,14 +1121,40 @@ def page_anchors(out, page):
         if re.match(r'^[a-z][a-z0-9+.-]*:|^//', ref, re.I):
             continue
         path, frag = html.unescape(ref).split('#', 1)
-        if not frag or Path(path).name == 'update.html' or (not path and page == 'update.html'):
-            continue		# the installer's hash is a route (#install&radio=...), never an id
         target = (f.parent / path) if path else f
+        if not frag or target.resolve() == (out / 'update.html').resolve():
+            continue		# the installer's hash is a route (#install&radio=...), never an id: page_routes checks it
         ids = set(re.findall(r'\bid="([^"]+)"', target.read_text())) if target.is_file() else set()
         if frag not in ids:
             bad.append(ref)
     if bad:
         raise SiteError(f'{page}: a link names a missing anchor: ' + ', '.join(bad))
+
+
+def flasher_tasks(out):
+    """The tasks a release page takes from its hash, read from the flasher's own releaseTask, so a link and the page
+    that reads it cannot drift apart."""
+    app = (out / 'static' / 'js' / 'flasher' / 'app.js').read_text()
+    m = one(r'const releaseTask = \(\) => location\.hash\.match\(/\(\?:\^#\|&\)\(([a-z|]+)\)', app, 'releaseTask')
+    return set(m.group(1).split('|'))
+
+
+def page_routes(out, page, radio_ids):
+    """Every link of a page to the installer's route (update.html#<task>&radio=<id>), which page_anchors skips: the
+    task is one the release page takes from its hash and the radio is one it offers. A wrong one opens the plain
+    update page, with no error, so only this check finds it."""
+    tasks = flasher_tasks(out)
+    bad = []
+    f = out / page
+    for ref in re.findall(r'href="([^"#]*update\.html#[^"]*)"', f.read_text()):
+        if (f.parent / ref.split('#')[0]).resolve() != (out / 'update.html').resolve():
+            continue		# the documentation's update page has headings, which page_anchors checks
+        parts = html.unescape(ref).split('#', 1)[1].split('&')
+        radio = [x.split('=', 1)[1] for x in parts if x.startswith('radio=')]
+        if parts[0] not in tasks or any(r not in radio_ids for r in radio) or len(radio) > 1:
+            bad.append(ref)
+    if bad:
+        raise SiteError(f'{page}: a link names a task or radio the installer does not take: ' + ', '.join(bad))
 
 
 # The channel editor: the shared Codeplug Editor (site/templates/codeplug.html) in Crucible's shell. One file serves
@@ -1567,6 +1593,7 @@ def build(out, packages, github, site_out=None):
     local_links(out)
     for page in (HELP_PAGE, 'index.html', 'update.html'):
         page_anchors(out, page)
+        page_routes(out, page, {r['id'] for r in radios['radios']})
     return index
 
 
@@ -1728,6 +1755,12 @@ def test_help(proj, real_radios):
         else:
             raise AssertionError('an unknown restore state was accepted')
     page = help_page(proj, real_radios, '1', 'v')
+    # a way back that no person has confirmed on the radio says so, for each version of it, and points to a person
+    for rid, parts in (('dm36', ('radio-dm36',)), ('d578uv', ('radio-d578uv-gd', 'radio-d578uv-at'))):
+        if any(r['id'] == rid for r in real_radios):
+            for part in parts:
+                block = one(rf'id="{part}".*?</dl>', page, part).group(0)
+                assert 'hx-state-unconfirmed' in block and 'ask' in block.lower(), f'{part}: the way back is not confirmed'
     assert CSP in page and TERMS_FIRST[:20] not in page, 'the help page asks for no terms'
     assert 'crucible/help.js' in page and 'crucible/help.css' in page
     assert f'href="../{HELP_PAGE}" aria-current="page"' in page
@@ -1744,6 +1777,28 @@ def test_help(proj, real_radios):
     assert n == len(NAV) + 1 and n % 3 != 1 and n % 2 == 0, f'{n} links in the band leave one alone on a phone row'
     assert NEW_TAB in HELP_LINE and f'href="{HELP_PAGE}"' in HELP_LINE
     assert 'help' in CARD_PAGE, 'the #help route has its page title'
+    # the installer's routes the help page links (page_anchors skips them): each task is one releaseTask takes, each
+    # radio one the page offers, and a wrong one fails the build
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        (d / 'static' / 'js' / 'flasher').mkdir(parents=True)
+        (d / 'static' / 'js' / 'flasher' / 'app.js').write_bytes((ROOT / 'site' / 'static' / 'js' / 'flasher' / 'app.js').read_bytes())
+        assert {'install', 'backup', 'restore', 'help'} <= flasher_tasks(d), 'the flasher takes #help'
+        ids = {r['id'] for r in real_radios}
+        (d / 'help').mkdir()
+        (d / HELP_PAGE).write_text(page)
+        page_routes(d, HELP_PAGE, ids)
+        routes = set(re.findall(r'update\.html#help&amp;radio=(\w+)', page))
+        assert routes == {r['id'] for r in real_radios if not r.get('variant_of')}, f'Troubleshooting for each radio: {routes}'
+        assert 'href="../update.html#help" data-flow' in page, 'Troubleshooting without a radio'
+        for wrong in ('../update.html#helper', '../update.html#help&amp;radio=nosuch', '../update.html#help&amp;radio=dm36&amp;radio=dm32'):
+            (d / HELP_PAGE).write_text(f'<a href="{wrong}">x</a>')
+            try:
+                page_routes(d, HELP_PAGE, ids)
+            except SiteError:
+                pass
+            else:
+                raise AssertionError(f'a wrong installer route passed: {wrong}')
     try:
         lint_page('<main><p>Please use the flashing tool.</p></main>', 'x')
     except SiteError:
@@ -1888,7 +1943,7 @@ def self_test():
            '</main><footer class="site-footer">f</footer><script type="application/json" id="i18n">{"b": "RadioFoundry"}</script>'
            '<script type="module" src="../../static/js/tletool.js?v=1"></script></body></html>')
     sat = satellite_page(tle, proj, '1', 'v')
-    assert '<h1>Satellites</h1>' in sat and 'eyebrow' not in sat and 'tools/index.html' not in sat.replace(nav('../../', SAT_PAGE, extra=GITHUB_LINK.format(repo=html.escape(proj['repo']))), '') and 'site-header' not in sat
+    assert '<h1>Satellites</h1>' in sat and 'eyebrow' not in sat and 'tools/index.html' not in sat.replace(nav('../../', SAT_PAGE, extra=GITHUB_LINK.format(repo=html.escape(proj['repo'])), keep=True), '') and 'site-header' not in sat
     assert f'id="satellite-tle" data-amsat-api="{SAT_API}" data-pe0sat-api="{SAT_PE0SAT_API}"' in sat
     assert not any(a.startswith(('/', 'http')) for a in (SAT_API, SAT_PE0SAT_API))
     # the voice page: the shared template in Crucible's shell, with Crucible's head
@@ -1923,6 +1978,10 @@ def self_test():
     assert 'href="../../crucible/crucible.css?v=1"' in sat and 'class="cx-brand" href="../../"' in sat
     assert '<a href="../../tools/satellite/index.html" aria-current="page">' in sat and sat.count('aria-current="page"') == 1
     assert all(len(x.split()) <= 25 for x in re.split(r'(?<=\.) ', SAT_LEAD))
+    # every page that talks to a radio over USB (an install or update, a TLE write, a voice pack, a channel file) opens
+    # the help page in a new tab, in the band and in the foot, so the work on the radio stays open
+    for label, p in (('update', page), ('satellites', sat), ('voice', vpage), ('codeplug', edp)):
+        assert p.count(f'{HELP_PAGE}"{NEW_TAB}') == (3 if label == 'update' else 2), f'the {label} page keeps its work: help in a new tab'
     with tempfile.TemporaryDirectory() as d:
         out = Path(d)
         (out / 'a').mkdir()
