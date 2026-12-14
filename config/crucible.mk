@@ -136,11 +136,15 @@ MAXIMAL_SKIP += MIC_AUTO
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 
-# DMR adaptive TX level revision 3 and locked DS1 de-esser: tuned on DM-32UV and enabled
-# first on DM-36. Both need the shared microphone limiter and DC removal.
-ifneq ($(filter $(BOARD),dm32 dm36),)
+# The board opts into the staged DMR TX chain after its mic path is reviewed.
+ifeq ($(BOARD_DMR_TX_AUDIO_STAGE),y)
 CONFIG_TX_AGC2 ?= $(if $(and $(filter y,$(CONFIG_TX_MIC_LIMITER)),$(filter y,$(CONFIG_TX_DC_BLOCK))),y,n)
 CONFIG_TX_DEESS ?= $(CONFIG_TX_AGC2)
+else
+MAXIMAL_SKIP += TX_AGC2 TX_DEESS
+ifneq ($(filter y,$(CONFIG_TX_AGC2) $(CONFIG_TX_DEESS)),)
+$(error CONFIG_TX_AGC2 and CONFIG_TX_DEESS need BOARD_DMR_TX_AUDIO_STAGE=y)
+endif
 endif
 
 # Tools > RSSI graph (u89, from lyra XE1POC's fork, CREDITS.md): on for every Crucible radio that has the
