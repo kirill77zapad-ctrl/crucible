@@ -1,0 +1,12 @@
+The Linux download is an AppImage: the AppImage project's type2 runtime (release 20251108,
+https://github.com/AppImage/type2-runtime), followed by a SquashFS image that holds the recorder. The runtime mounts
+or extracts that image and starts the recorder. It is a static program built by the AppImage project, used here
+unchanged, as published with its signature (checked when the download was made). It contains libfuse 3.15.0 (the
+library, LGPL-2.1), squashfuse 0.5.2, zstd, zlib, mimalloc and musl libc, under the licenses that follow.
+
+The source of the runtime and of the libfuse and squashfuse releases it is built from is in the recorder's source
+package, debug-recorder-<version>-source.tar.gz, folder appimage-runtime. You may replace the runtime: extract the
+image with --appimage-extract, then make a new AppImage of the squashfs-root folder with appimagetool and a runtime
+of your choice.
+
+GTK 4, WebKitGTK and the C library are not in the download: the recorder uses the copies in your Linux system.

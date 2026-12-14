@@ -302,7 +302,7 @@ glyph.
 ### Navigation (band)
 - Hot-core strip with a 1px dark bottom rule. Brand link: 26x30px single-cut mark plus wordmark, in iron. Theme
   toggle: 40px square, transparent, 1px iron border at 35%, 10% iron tint on hover.
-- Menu (`.cx-nav`, every page): Codeplug, Satellites, Docs, between the brand and the toggle. System sans 650 at
+- Menu (`.cx-nav`, every page): Codeplug, Satellites, Voice, Tools, Try it, Docs, between the brand and the toggle. System sans 650 at
   0.95rem in iron, 40px tall, the toggle's 10% iron tint on hover. The current page takes the 2px bottom edge in
   **iron**, not flame: flame on hot-core is about 1.4:1 and does not read. The mark leads home (Install and Update).
   Below 34rem the menu takes its own row under the mark.
