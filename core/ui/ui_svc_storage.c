@@ -1460,6 +1460,34 @@ static void save_failed(tr_id_t why)
 	ui_notify(&ev);
 }
 
+#if CONFIG_DMR
+// A DMR channel's slot is its contact's timeslot override when the contact has one (dmr-voice.md 1). The override's
+// slot when it masks the slot stored in ch, else 0: what was saved is then not what the radio uses
+static uint8_t contact_masks_slot(const channel_t *ch)
+{
+	contact_t c;
+	uint16_t talk;
+	if (ch->mode != RADIO_MODE_DMR || (talk = codeplug_channel_talk_contact(ch)) == 0 || !codeplug_contact(talk, &c))
+		return 0;
+	return c.timeslot != 0 && c.timeslot != (ch->timeslot == 2 ? 2 : 1) ? c.timeslot : 0;
+}
+
+// The save went through, but the channel's contact sets another slot: say which one wins, so a TS2 memory that comes
+// back on TS1 has a reason on the screen. Nothing else changes: the override may be what the CPS meant
+static void slot_note(const channel_t *ch)
+{
+	uint8_t ts = contact_masks_slot(ch);
+	if (ts == 0)
+		return;
+	ui_event_t ev;
+	memset(&ev, 0, sizeof ev);
+	ev.kind = UI_EV_SAVE_NOTE;
+	ev.why = ts == 2 ? TRN(STORE_NOTE_CONTACT_TS2, "Saved, but the contact sets timeslot 2") :
+		TRN(STORE_NOTE_CONTACT_TS1, "Saved, but the contact sets timeslot 1");
+	ui_notify(&ev);
+}
+#endif
+
 // A codeplug write that failed. While the storage area still holds another firmware's data (storage_region, docs/spec/
 // settings-store.md 5) every write is refused: say so, since only a claim fixes it
 static tr_id_t cp_write_text(void)
@@ -1485,9 +1513,6 @@ static struct {
 		char name[CODEPLUG_NAME_LEN + 1];	// a name field's new text, UI_NAME_* in channel
 #if CONFIG_HOME_KEYS
 		uint8_t home_fn[UI_HOME_FN_SLOTS];	// the number keys' record
-#endif
-#if CONFIG_DMR
-		contact_t target;	// save_target_job's search: the stored contact found
 #endif
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
@@ -1986,6 +2011,10 @@ static void save_channel_job(void *ctx)
 		st->squelch = job.squelch;
 		settings_end(hal_millis());
 	}
+#if CONFIG_DMR
+	if (job.temp & RADIO_TEMP_TS)
+		slot_note(&job_ch);	// a slot for now beats the override; stored, it doesn't
+#endif
 	radio_req_clear_temporary();
 }
 
@@ -2068,6 +2097,13 @@ static void write_channel_job(void *ctx)
 	bool ok = false;
 	uint16_t from = (uint16_t)job.id;
 	bool done = false;
+#if CONFIG_DMR
+	// Only a write that sets the slot or the contact says why the slot isn't in effect: an override the CPS set on
+	// purpose stays quiet when the user renames the channel. Any channel, not only the one in use
+	bool slot_set = !codeplug_channel(job.channel, &job_ch) || job_ch.timeslot != job.now.timeslot ||
+			job_ch.contact != job.now.contact || job_ch.listen_list != job.now.listen_list ||
+			job_ch.mode != job.now.mode;
+#endif
 #if UI_AIR_CONV
 	done = job.air_set && air_conv_save(job.channel, from, &job.now, &job.air, &ok);
 #endif
@@ -2083,6 +2119,10 @@ static void write_channel_job(void *ctx)
 		save_failed(cp_write_text());
 		return;
 	}
+#if CONFIG_DMR
+	if (slot_set)
+		slot_note(&job.now);
+#endif
 	if (job.temp != 0) {
 		radio_req_clear_temporary();
 	}
@@ -2219,8 +2259,32 @@ bool ui_svc_zone_pending(void)
 #endif
 
 #if CONFIG_DMR
-// The first stored contact with this ID and kind becomes the channel's talk target. Searching the contacts reads up
-// to 1024 records, so it is part of the job too. Until it is done the target is a temporary one (ui_svc_talk_to)
+typedef struct {
+	uint32_t id;
+	bool group;
+	uint8_t ts;		// the channel's slot
+	uint16_t index;		// the best so far
+	uint8_t rank;		// its rank: 3 no override, 2 the channel's slot as override, 1 another slot
+} target_find_t;
+
+static bool target_find_one(uint16_t index, const contact_t *c, void *ctx)
+{
+	target_find_t *f = ctx;
+	if (c == NULL || c->id != f->id || (c->type != CONTACT_PRIVATE) != f->group)
+		return true;
+	uint8_t rank = c->timeslot == 0 ? 3 : c->timeslot == f->ts ? 2 : 1;
+	if (rank > f->rank) {
+		f->rank = rank;
+		f->index = index;
+	}
+	return rank < 3;	// none better than no override: the first of those
+}
+
+// A stored contact with this ID and kind becomes the channel's talk target. The target for now used the channel's
+// slot (no contact, no override), so one that keeps it is taken first: no override, else the channel's slot as the
+// override, else the first found (its override then moves the slot: the radio says so). Two contacts for one
+// talkgroup, one with a TS1 override, made a TS2 memory come back on TS1 after the save. Searching the contacts reads
+// up to 1024 records, so it is part of the job too. Until it is done the target is a temporary one (ui_svc_talk_to)
 static void save_target_job(void *ctx)
 {
 	(void)ctx;
@@ -2229,7 +2293,13 @@ static void save_target_job(void *ctx)
 		return;
 	}
 	// A contact record that couldn't be read counts as not stored: nothing is written then
-	uint16_t found = codeplug_contact_find_index(job.id, !job.private_call, &job.target);
+	target_find_t f = { .id = job.id, .group = !job.private_call, .ts = job_ch.timeslot == 2 ? 2 : 1 };
+	if (!codeplug_contacts_each(target_find_one, &f)) {
+		// A block not read may hold the better contact: write nothing, the target stays for now
+		save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
+		return;
+	}
+	uint16_t found = f.index;
 	if (found == 0) {
 		save_failed(TRN(STORE_ERR_TARGET_NOT_STORED, "Not a stored contact: for now only"));
 		return;
@@ -2239,6 +2309,7 @@ static void save_target_job(void *ctx)
 		save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
 		return;
 	}
+	slot_note(&job_ch);
 	radio_req_dmr_target_clear();	// the channel's own target is this one now
 }
 

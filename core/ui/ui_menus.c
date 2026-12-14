@@ -3828,9 +3828,22 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	case CE_CC:
 		sb_u32(&b, editing ? (uint32_t)ced_val_or(ch->color_code) : ch->color_code, 1);
 		break;
-	case CE_TS:
+	case CE_TS: {
+#if CONFIG_DMR
+		// A contact's timeslot override beats the channel's slot (dmr-voice.md 1): the row says so, else the slot
+		// saved here is not the one the radio uses and nothing on the screen tells why
+		static contact_t c;
+		uint16_t talk = ch->mode == RADIO_MODE_DMR ? codeplug_channel_talk_contact(ch) : 0;
+		if (talk != 0 && codeplug_contact(talk, &c) && c.timeslot != 0 && c.timeslot != (ch->timeslot == 2 ? 2 : 1)) {
+			sb_str(&b, c.timeslot == 2 ?
+				TR(CHAN_VALUE_TS1_CONTACT_TS2, TEXT_ALT_OPEN "1 (contact: 2)" TEXT_ALT_NEXT "1 (ct: 2)" TEXT_ALT_CLOSE) :
+				TR(CHAN_VALUE_TS2_CONTACT_TS1, TEXT_ALT_OPEN "2 (contact: 1)" TEXT_ALT_NEXT "2 (ct: 1)" TEXT_ALT_CLOSE));
+			break;
+		}
+#endif
 		sb_u32(&b, ch->timeslot, 1);
 		break;
+	}
 #if CONFIG_DMR
 	case CE_CONTACT: {
 		static contact_t c;
@@ -4731,7 +4744,9 @@ static bool ct_scan(uint16_t index, const contact_t *c, void *ctx)
 			sc->free = index;
 		return true;
 	}
-	if (c->id == ct.id && (c->type != CONTACT_PRIVATE) == sc->group) {
+	// The same ID on another timeslot is another contact: a talkgroup with a TS1 override and the same talkgroup on
+	// the channel's slot, so two memories of one repeater keep their own slots without editing the shared one
+	if (c->id == ct.id && (c->type != CONTACT_PRIVATE) == sc->group && c->timeslot == ct.timeslot) {
 		*sc->dup = *c;
 		sc->dup_found = true;
 		return false;

@@ -885,6 +885,10 @@ __attribute__((noinline)) static void handle_event(const ui_event_t *ev)
 		ui_menus_save_failed();
 		break;
 	}
+	case UI_EV_SAVE_NOTE:
+		if (ev->why != TR_NONE)
+			ui_toast(tr(ev->why));	// in place of "Saved": what the save didn't put in effect
+		break;
 	case UI_EV_CODEPLUG_FOREIGN:
 		ui_st.toast = NULL;	// the screen that asked may have said "Saved": the question says what happens
 		if (stack[sp].scr != SCR_CP_FOREIGN)

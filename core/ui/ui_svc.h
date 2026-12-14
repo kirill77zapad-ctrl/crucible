@@ -867,6 +867,7 @@ typedef enum {
 				// says why
 	UI_EV_CODEPLUG_FOREIGN,	// a codeplug write is held: ask what to do with another firmware's codeplug
 	UI_EV_APRS_MESSAGE,	// an APRS message addressed to us: name = sender callsign, text = message text
+	UI_EV_SAVE_NOTE,	// a save went through, but not all of it is in effect (why: what the user should know)
 } ui_event_kind_t;
 
 typedef struct {
@@ -878,7 +879,7 @@ typedef struct {
 	char name[17];
 	union {
 		char text[40];
-		tr_id_t why;	// UI_EV_SAVE_FAILED, UI_EV_ZONE_IMPORTED: what failed, a key (TR_NONE: none)
+		tr_id_t why;	// UI_EV_SAVE_FAILED, UI_EV_SAVE_NOTE, UI_EV_ZONE_IMPORTED: what failed, a key (TR_NONE: none)
 	};
 } ui_event_t;
 // The owner's two boot screen lines from the codeplug (storage-cps); empty strings when there are none

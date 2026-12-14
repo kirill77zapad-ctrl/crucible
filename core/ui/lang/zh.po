@@ -2815,6 +2815,16 @@ msgctxt "VALUE_START_AND_END"
 msgid "Start and end"
 msgstr "开始和结束"
 
+#: core/ui/ui_menus.c
+msgctxt "CHAN_VALUE_TS1_CONTACT_TS2"
+msgid "{1 (contact: 2)|1 (ct: 2)}"
+msgstr "{1（联系人：2）|1（联：2）}"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_VALUE_TS2_CONTACT_TS1"
+msgid "{2 (contact: 1)|2 (ct: 1)}"
+msgstr "{2（联系人：1）|2（联：1）}"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_RAN_ONLY"
 msgid "RAN only"
@@ -7561,6 +7571,16 @@ msgid "* more  Back"
 msgstr "* 更多  返回"
 
 #: core/ui/ui_svc_storage.c
+msgctxt "STORE_NOTE_CONTACT_TS2"
+msgid "Saved, but the contact sets timeslot 2"
+msgstr "已保存，联系人设定为时隙 2"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_NOTE_CONTACT_TS1"
+msgid "Saved, but the contact sets timeslot 1"
+msgstr "已保存，联系人设定为时隙 1"
+
+#: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_STORAGE_FOREIGN"
 msgid "Storage not set up: use the Codeplug Editor"
 msgstr "存储未设置：请用电台频率编辑器"
@@ -7606,14 +7626,14 @@ msgid "Couldn't read the channel: for now only"
 msgstr "信道读取失败：仅临时"
 
 #: core/ui/ui_svc_storage.c
-msgctxt "STORE_ERR_TARGET_NOT_STORED"
-msgid "Not a stored contact: for now only"
-msgstr "非已存联系人：仅临时"
-
-#: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_TARGET_NOT_WRITTEN"
 msgid "Codeplug not written: for now only"
 msgstr "电台频率未写入：仅临时"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_ERR_TARGET_NOT_STORED"
+msgid "Not a stored contact: for now only"
+msgstr "非已存联系人：仅临时"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_RESET_SETTINGS"

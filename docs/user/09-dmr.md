@@ -71,7 +71,18 @@ A talk target has three lifetimes.
 | Permanent | Focus it and hold **OK**. The radio shows "... is the default now" | Written to the channel |
 
 A permanent talk target must be a contact in the codeplug. A typed number is used for now only. The radio shows
-"Not a stored contact: for now only".
+"Not a stored contact: for now only". When several contacts have the number, the radio stores one without a timeslot
+override first, so the channel keeps its timeslot.
+
+### Timeslot and contacts
+
+A contact's timeslot override beats the channel's timeslot. A TS2 channel whose contact is set to TS 1 transmits and
+listens on TS 1. The channel editor's Timeslot row then shows "2 (contact: 1)", and saving a timeslot the contact
+masks shows "Saved, but the contact sets timeslot 1" instead of "Saved".
+
+To use one talkgroup on both timeslots of a repeater, with two channels, either set the contact's timeslot override
+to none in the CPS (every channel with that contact then uses its own timeslot), or make a second contact for the
+talkgroup with the timeslot "Channel's" and pick it as the TX contact of the other channel.
 
 While a talk target for now is in effect, Home draws the arrow before it inverted (a light arrow on a dark block).
 The name stays normal. **Back** on Home or a channel change ends it.
@@ -231,7 +242,8 @@ Make a contact on the radio from Contacts, a number or a call:
 | Timeslot | Channel's, TS 1 or TS 2 |
 | Save | Saves it. Holding **OK** on any row saves too |
 
-The radio refuses a contact that is already there ("Already a contact: ..."). Editing or deleting a stored contact is
+The radio refuses a contact that is already there with the same timeslot ("Already a contact: ..."). The same
+talkgroup with another timeslot is a new contact. Editing or deleting a stored contact is
 not built yet: use qdmr. A codeplug write from a CPS replaces the contacts you made on the radio, so read the codeplug
 into the CPS first.
 

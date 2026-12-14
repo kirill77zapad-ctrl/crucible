@@ -769,6 +769,10 @@ static const contact_t contacts[] = {
 	{ "Joe", 9991234, CONTACT_PRIVATE, 0 },
 	{ "Local", 9, CONTACT_GROUP, 0 },
 	{ "Ops TS2", 3200, CONTACT_GROUP, 2 },	// a contact with its own timeslot (the target fixed during an over)
+	// One talkgroup in two contacts, the first with a timeslot 1 override (a "TS1" copy), the second
+	// with none (test_ts_contact_override)
+	{ "Club TS1", 3300, CONTACT_GROUP, 1 },
+	{ "Club", 3300, CONTACT_GROUP, 0 },
 };
 uint32_t codeplug_dmr_id(void) { return own_dmr_id; }
 
@@ -970,10 +974,14 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 	*out = contacts[index - 1];
 	return true;
 }
+static uint16_t contacts_fail_at;	// a contact block that can't be read from this index on (0: none)
 bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 {
 	contact_t c;
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
+		if (contacts_fail_at != 0 && i >= contacts_fail_at) {
+			return false;
+		}
 		if (!fn(i, codeplug_contact(i, &c) ? &c : NULL, ctx)) {
 			break;
 		}
@@ -7756,6 +7764,126 @@ static void test_position(void)
 	CHECK(position_fix(&saved_fix, now) == POSITION_SRC_HOST && saved_fix.alt_m == 545 &&
 	      saved_fix.date == 230394u && saved_fix.utc_hms == 123519u);
 #endif
+}
+
+// A TS2 memory that comes back on TS1 (two memories on one repeater, TS1 and TS2): the contact's timeslot override
+// wins over the channel's slot (dmr-voice.md 1), which is intended. What the user saves must still end up in effect,
+// or the radio says why not
+static void test_ts_contact_override(void)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	setup_codeplug();
+	start();
+	// The channel is TS2, its contact forces TS1: TS1, as the CPS asked
+	chans[4].timeslot = 2;
+	chans[4].contact = 5;	// Club TS1
+	reload_channel();
+	CHECK(d->ts == 1 && sm.view.ch.timeslot == 2 && !sm.view.temporary);
+	// TS2 for now beats the override; Save to channel writes TS2, which the channel already had, so the override wins
+	// again on the next load. The radio tells the user instead of saying only "Saved"
+	CHECK(ui_svc_dmr_timeslot(2));
+	run(20);
+	CHECK(d->ts == 2 && (sm.view.temp & RADIO_TEMP_TS));
+	n_ev = 0;
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].timeslot == 2 && chans[4].contact == 5 && !sm.view.temporary && d->ts == 1);
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_NOTE &&
+	      strcmp(tr_en(last_ev.why), "Saved, but the contact sets timeslot 1") == 0);
+	// No override in the way: a plain save, no note
+	chans[4].contact = 6;	// Club, no override
+	reload_channel();
+	CHECK(d->ts == 2);
+	CHECK(ui_svc_dmr_timeslot(1));
+	run(20);
+	n_ev = 0;
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].timeslot == 1 && d->ts == 1 && n_ev == 0);
+	chans[4].timeslot = 2;
+	reload_channel();
+
+	// The channel editor: the slot written is not the one in effect either
+	channel_t ed = chans[4];
+	ed.contact = 5;
+	n_ev = 0;
+	CHECK(ui_svc_write_channel(4, &ed, 0));
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].contact == 5 && d->ts == 1);
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_NOTE &&
+	      strcmp(tr_en(last_ev.why), "Saved, but the contact sets timeslot 1") == 0);
+	// A write that leaves the slot and the contact as they were says nothing (an override chosen on purpose)
+	ed = chans[4];
+	strcpy(ed.name, "DMR 2");
+	n_ev = 0;
+	CHECK(ui_svc_write_channel(4, &ed, 0));
+	storage_job_poll();
+	run(100);
+	CHECK(strcmp(chans[4].name, "DMR 2") == 0 && n_ev == 0 && d->ts == 1);
+	strcpy(chans[4].name, "DMR rptr");
+
+	// A talk target for now takes the channel's slot (no contact, no override); saved as the channel's default it
+	// becomes a stored contact with that ID. With two contacts for one talkgroup, the one without an override keeps
+	// the slot that was in effect; the first one found (Club TS1) moved the channel to TS1
+	chans[4].contact = 1;
+	reload_channel();
+	CHECK(d->ts == 2);
+	CHECK(ui_svc_talk_to(3300, false, UI_TALK_TEMPORARY));
+	run(20);
+	CHECK(d->target_id == 3300 && d->target_manual && d->ts == 2);
+	n_ev = 0;
+	CHECK(ui_svc_talk_to(3300, false, UI_TALK_PERMANENT));
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].contact == 6 && !d->target_manual && d->target_id == 3300 && d->ts == 2 && n_ev == 0);
+	// A contact read that fails after a contact on the other slot and before the one without an override: nothing is
+	// written, the target stays for now and the radio says so (the first one found would have moved the slot)
+	chans[4].contact = 1;
+	reload_channel();
+	CHECK(ui_svc_talk_to(3300, false, UI_TALK_TEMPORARY));
+	run(20);
+	contacts_fail_at = 6;
+	int w0 = cp_writes;
+	n_ev = 0;
+	CHECK(ui_svc_talk_to(3300, false, UI_TALK_PERMANENT));
+	storage_job_poll();
+	run(100);
+	contacts_fail_at = 0;
+	CHECK(cp_writes == w0 && chans[4].contact == 1 && d->target_manual && d->target_id == 3300 && d->ts == 2);
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED &&
+	      strcmp(tr_en(last_ev.why), "Codeplug not written: for now only") == 0);
+	// One without an override before the failure: taken at once, the rest not read
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_TEMPORARY));
+	run(20);
+	contacts_fail_at = 4;
+	n_ev = 0;
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
+	storage_job_poll();
+	run(100);
+	contacts_fail_at = 0;
+	CHECK(chans[4].contact == 3 && !d->target_manual && d->target_id == 9 && n_ev == 0);
+	chans[4].contact = 6;
+	reload_channel();
+	// Only a contact with an override has the ID: it is stored as before, and the radio says the slot changed
+	CHECK(ui_svc_talk_to(3200, false, UI_TALK_PERMANENT));
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].contact == 4 && d->ts == 2 && n_ev == 0);	// Ops TS2 on a TS2 channel: nothing changes
+	chans[4].timeslot = 1;
+	chans[4].contact = 1;
+	reload_channel();
+	CHECK(d->ts == 1);
+	CHECK(ui_svc_talk_to(3200, false, UI_TALK_PERMANENT));
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].contact == 4 && d->ts == 2);
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_NOTE &&
+	      strcmp(tr_en(last_ev.why), "Saved, but the contact sets timeslot 2") == 0);
+	chans[4].contact = 1;
+	reload_channel();
 }
 
 static void test_ui_glue(void)
@@ -20756,6 +20884,7 @@ int main(void)
 	test_dmr_contact_added();
 	test_ui_requests();
 	test_ui_glue();
+	test_ts_contact_override();
 	test_position();
 	test_position_expiry();
 #if CONFIG_DUAL_WATCH
