@@ -392,11 +392,20 @@ Commit the catalog through a pull request. Build the site with `--package` for e
 link's page otherwise says the firmware is not here), read the page, then deploy. A feedback link must go to this
 repository or the community; without one the page uses the issue chooser.
 
-**Who sees it.** Anyone who has the link (or guesses it: the paths are plain) can open the page and install the
-image. The site lists it nowhere: not on the front page, the news, the feed, the docs or the compatibility page. A
-listed release stays where it is (v0.15.1 is still a test release under **Show test releases**). A link-only release
-(`--unlisted`) is a local package only: it stays out of `releases/index.json`, the voice packs and the docs, and its
-files sit beside its link. A GitHub release cannot be link-only (GitHub lists it); the build refuses that.
+**Who sees it.** A test link is not a secret and not access control. Anyone who has the link, or guesses it (the
+paths are plain), can open the page and install the image. The catalog is in this public repository, so anyone who
+reads the source can find every link, and a link-only release's files are on the public site at their link's path.
+What a link changes is discovery on the site: the site lists it nowhere (not the front page, the news, the feed, the
+docs or the compatibility page), and the build never serves the catalog itself (`crucible_site.py` leaves out every
+`*.toml` and backup file under `site/crucible/` and fails if one reaches the served folder). A listed release stays
+where it is (v0.15.1 is still a test release under **Show test releases**). A link-only release (`--unlisted`) is a
+local package only: it stays out of `releases/index.json`, the voice packs, the docs and the compatibility page, and
+its files sit beside its link. A GitHub release cannot be link-only (GitHub lists it); the build refuses that. Do not
+use a test link for anything that must stay private.
+
+`add` and `withdraw` write the catalog only after the whole new catalog reads back valid (a hidden file beside it,
+then one rename), so a refused command (a foreign `--feedback` link, an unknown option or image) leaves it byte for
+byte.
 
 **Retire a link.** `python3 tools/crucible_testlinks.py withdraw <version>/<slug> --note "<why>"`, commit, rebuild,
 deploy. The page and the update page then say STOP with the note and offer no image; a link-only release's files

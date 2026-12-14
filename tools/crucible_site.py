@@ -1583,7 +1583,7 @@ def build(out, packages, github, site_out=None):
         (out / 'data' / 'site.json').write_text(json.dumps(info, indent=1))
         shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible',
                         ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs', 'emulator', 'tools', 'help',
-                                                       'compatibility'))
+                                                       'compatibility', *PRIVATE))
         brand = ROOT / 'docs' / 'crucible' / 'brand'
         for size in (32, 180, 512):
             shutil.copy2(brand / f'hot-core-icon-{size}.png', out / 'crucible' / f'icon-{size}.png')
@@ -1640,6 +1640,7 @@ def build(out, packages, github, site_out=None):
     offer_packs(out)
     after_update(out)
     local_links(out)
+    no_private_files(out)
     for page in (HELP_PAGE, MATRIX_PAGE, 'index.html', 'update.html'):
         page_anchors(out, page)
         page_routes(out, page, {r['id'] for r in radios['radios']})
@@ -1649,6 +1650,19 @@ def build(out, packages, github, site_out=None):
 # A test link's page (crucible_testlinks.py): test/<tag>/<slug>/index.html, three folders under the root
 TEST_FRAME = (TOOLS_FRAME.replace('"../static/', '"../../../static/')
               .replace('</body>', '<script type="module" src="../../../crucible/testlink.js?v={assets}"></script>\n</body>'))
+
+
+# Source files under site/crucible/ that are never served: the test link catalog (its source is in the public
+# repository, but the site does not hand out a list of its links) and editor or tool leftovers beside it
+PRIVATE = ('*.toml', '*.bak', '*.orig', '*.rej', '*.tmp', '*.swp', '*~', '.*')
+
+
+def no_private_files(out):
+    """Fail the build if the served folder holds a catalog, a TOML file or a backup or hidden file."""
+    bad = sorted(str(f.relative_to(out)) for f in out.rglob('*')
+                 if f.is_file() and any(f.match(p) for p in PRIVATE))
+    if bad:
+        raise SiteError('private or backup files in the served folder: ' + ', '.join(bad[:10]))
 
 
 def test_links(out, catalog, read, index, project, radios, assets, built):
@@ -1664,14 +1678,16 @@ def test_links(out, catalog, read, index, project, radios, assets, built):
         if item['state'] == 'missing':
             print(f'crucible site: test link {testlinks.link_id(item["entry"])}: release {item["entry"]["release"]} '
                   'is not in this build (no --package for it?); its page says the firmware is not here', file=sys.stderr)
-        lint_page(testlinks.page_main(item, names, project, images, own=True), 'test link page')
 
     def page(main, title):
         frame = TEST_FRAME.replace('{main}', main).replace('{assets}', html.escape(assets))
         return shell(frame, project, assets, built, '../../../', html.escape(title),
                      '<body class="page-help page-test" data-root="../../../" data-home="../../../">',
                      'This page works in each browser. ', own=('help.css', 'testlink.css'), terms=False)
-    testlinks.write_site(out, items, names, project, page, images)
+    labels = {r['flash']['board']: r['flash'].get('build_options') or [] for r in radios if r.get('flash', {}).get('board')}
+    for item in items:
+        lint_page(testlinks.page_main(item, names, project, images, own=True, labels=labels), 'test link page')
+    testlinks.write_site(out, items, names, project, page, images, labels)
 
 
 def after_update(out):
@@ -1910,6 +1926,21 @@ def test_help(proj, real_radios):
 
 def self_test():
     assert sidecar_digest('a' * 64 + '  x.zip\n', 'x.zip') == 'a' * 64
+    # the test link catalog and leftovers never reach the served folder (the copy ignores them, the guard fails)
+    ignored = shutil.ignore_patterns(*PRIVATE)('.', ['test-links.toml', 'crucible.css', 'testlink.js', 'a.bak',
+                                                     '.test-links.toml.x.tmp', 'b~', 'c.swp', 'page.orig'])
+    assert ignored == {'test-links.toml', 'a.bak', '.test-links.toml.x.tmp', 'b~', 'c.swp', 'page.orig'}, ignored
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / 'crucible').mkdir()
+        (Path(d) / 'crucible' / 'crucible.css').write_text('x')
+        no_private_files(Path(d))
+        (Path(d) / 'crucible' / 'test-links.toml').write_text('x')
+        try:
+            no_private_files(Path(d))
+        except SiteError as e:
+            assert 'test-links.toml' in str(e)
+        else:
+            raise AssertionError('a served catalog passed')
     assert sidecar_digest('b' * 64 + '\n', 'x.zip') == 'b' * 64
     try:
         sidecar_digest('c' * 64 + '  y.zip\n', 'x.zip')

@@ -498,7 +498,11 @@ async function loadTestLink() {
 const testLink = () => S.data?.testLink?.link || null;
 function testStopText(e) {
 	const link = testLink(), d = e.detail || {};
-	const opt = (o) => Object.entries(o || {}).map(([k, v]) => `${k} ${v}`).join(", ") || t("flash.image.normal");
+	// the option as the installer names it (Power: 10 W), the bare name and value when the radio does not say
+	const opt = (o) => Object.entries(o || {}).map(([k, v]) => {
+		const x = (S.radio ? buildOptions() : []).find((b) => b.name === k), val = x?.values.find((y) => y.id === v);
+		return val ? `${x.title || k}: ${val.title}` : `${k} ${v}`;
+	}).join(", ") || t("flash.image.normal");
 	if (e.kind === "radio") return t("flash.testlink.stop.radio", { want: link?.radio || d.want, got: S.radio?.name || d.got });
 	if (e.kind === "options") return t("flash.testlink.stop.options", { want: opt(d.want), got: opt(d.got) });
 	return t(`flash.testlink.stop.${["bad", "withdrawn", "changed"].includes(e.kind) ? e.kind : "missing"}`);
@@ -1393,7 +1397,8 @@ const imageNeedsOk = () => imagesOf(S.radio).length > 0 && imagePicked() !== (im
 // when the new image has it (releasePick)
 function imageChoice(draw) {
 	const imgs = imagesOf(S.radio);
-	if (!imgs.length) return [];
+	// a closed, missing or mismatched test link installs nothing, so it offers no image change (no hotspot opt-in)
+	if (!imgs.length || (S.data?.testLink && (S.data.testLink.error || S.testStopped))) return [];
 	const pick = imagePicked(), now = imageNow();
 	const redraw = (sel) => { draw(); document.querySelector(sel)?.focus(); };
 	const choose = (id) => { S.image = id; S.imageOk = false; S.firmware = null; S.releaseError = null; redraw(".image-choice input:checked"); };
@@ -1429,6 +1434,7 @@ function releasePick(out, status, draw) {
 	const runningPower = powerOption()?.values.find((v) => v.board_name === p?.board)?.id;
 	// a test link offers its one image or a STOP, never the list (testlink.js)
 	const offer = S.data.testLink ? testOffer(opts, variant, runningPower) : null;
+	S.testStopped = !!offer?.stop;	// imageChoice: a link that offers nothing asks for no image change
 	const withTests = !offer && rel.showTests(ix, S.board.id, opts, !!S.showTests, variant);
 	const list = offer ? (offer.entry ? [offer.entry] : []) : rel.forRadio(ix, S.board.id, opts, { tests: withTests, variant });
 	const hidden = offer || withTests ? 0 : rel.hiddenTests(ix, S.board.id, opts, variant);

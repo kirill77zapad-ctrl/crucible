@@ -17,14 +17,16 @@ beside it; the update page opened as update.html?test=<tag>/<slug> offers that i
 (site/static/js/flasher/testlink.js). A link whose image is missing, ambiguous or changed is refused, never replaced.
 
 A release can be link-only ([[release]] unlisted = true): its package goes on the site only through its open links,
-never into releases/index.json, so no list, feed, default choice or documentation page shows it. Anyone who has the
-link can open it: a test link is not a secret.
+never into releases/index.json, so no list, feed, default choice or documentation page shows it. That is all it
+hides: anyone who has the link can open it, this catalog is in the public source, and the site build never serves the
+catalog itself. A test link is not a secret.
 """
 import argparse
 import datetime
 import hashlib
 import html
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -175,6 +177,22 @@ def write_catalog(catalog, path=CATALOG):
     Path(path).write_text(''.join(out))
 
 
+def save_catalog(catalog, path=CATALOG, boards=None, variants=(), project=None):
+    """Replace the catalog only with one that reads back valid: the new text goes to a hidden file beside it, is
+    checked as the site build checks it, then takes the catalog's place in one rename. A refused catalog leaves the
+    old file byte for byte (and no file of its own behind)."""
+    path = Path(path)
+    fd, tmp = tempfile.mkstemp(prefix=f'.{path.name}.', suffix='.tmp', dir=path.parent)
+    os.close(fd)
+    try:
+        write_catalog(catalog, tmp)
+        read_catalog(tmp, boards, variants, project)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 def matching(images, entry):
     """The package's images for the link's board, exact options and image."""
     want = None if entry['variant'] == 'full' else entry['variant']
@@ -278,7 +296,7 @@ def words_html(text):
     return re.sub(r'`(.+?)`', r'<code>\1</code>', out)
 
 
-def page_main(item, names, project, images=None, own=False):
+def page_main(item, names, project, images=None, own=False, labels=None):
     """The link's page (<main>): what the tester installs, what to test, where to report, the way back and the action.
     own: only this page's fixed words, for the STE lint (the title, steps and note are the maintainer's)."""
     e, state = item['entry'], item['state']
@@ -288,7 +306,7 @@ def page_main(item, names, project, images=None, own=False):
     root = '../../../'
     lid = x(link_id(e))
     image = x(((images or {}).get((e['board'], e['variant'])) or ('Normal' if e['variant'] == 'full' else e['variant'])) + ' image')
-    opts = ', '.join(f'{x(k)} {x(v)}' for k, v in sorted(e['options'].items()))
+    opts = ', '.join(x(option_label(e['board'], k, v, labels)) for k, v in sorted(e['options'].items()))
     title = '' if own else words_html(e['title'])
     steps = [] if own else [words_html(s) for s in e['test']]
     stable = item['stable']
@@ -361,13 +379,22 @@ def page_main(item, names, project, images=None, own=False):
             f'<a href="{root}help/index.html">Recovery and support</a></p>',
             '\t<h2>Who can see this page</h2>',
             '\t<p class="small muted">Each person with this link can open this page. The site does not show the link in '
-            'its lists. Do not send the link to persons who must not test.</p>',
+            'its lists, but the public source of the project contains it. Do not send the link to persons who must not '
+            'test.</p>',
             '</section>',
             '</main>']
     return '\n'.join(x for x in out if x)
 
 
-def write_site(out, items, names, project, page, images=None):
+def option_label(board, name, value, labels=None):
+    """A build option as the installer names it ("Power: 10 W"), from radios.json's build_options (labels:
+    {board: [{name, title, values: [{id, title}]}]}); the bare NAME value when the radio does not say."""
+    opt = next((o for o in (labels or {}).get(board, []) if o.get('name') == name), None)
+    val = next((v for v in (opt or {}).get('values', []) if v.get('id') == value), None)
+    return f'{opt.get("title") or name}: {val["title"]}' if opt and val and val.get('title') else f'{name} {value}'
+
+
+def write_site(out, items, names, project, page, images=None, labels=None):
     """Each link's page and link.json under out/test/, and the image of each open link-only release beside them."""
     root = Path(out) / TEST_DIR
     if root.exists():
@@ -382,7 +409,7 @@ def write_site(out, items, names, project, page, images=None):
                 (folder / fname).write_bytes(blob)
         (folder / 'link.json').write_text(json.dumps(link_json(item, names, project), indent=1) + '\n')
         title = f'{project["name"]} · Test {(item["release"] or {}).get("name") or e["release"]}'
-        (folder / 'index.html').write_text(page(page_main(item, names, project, images), title))
+        (folder / 'index.html').write_text(page(page_main(item, names, project, images, labels=labels), title))
 
 
 def share_text(entry, names, flasher, name=None):
@@ -457,7 +484,11 @@ def cli(argv):
     cat = read_catalog(path, boards, variants, project)
     find = lambda lid: next((e for e in cat['links'] if link_id(e) == lid), None)  # noqa: E731
     if args.cmd == 'add':
+        if any('=' not in o for o in args.option):
+            raise LinkError('--option is NAME=value')
         options = dict(o.split('=', 1) for o in args.option)
+        if args.feedback and not feedback_ok(args.feedback, project):
+            raise LinkError(f'--feedback must be an https link to {project["repo"]} or the community')
         entry, build = entry_from_package(args.package, args.board, args.variant, options, args.title, args.test,
                                           args.feedback)
         if find(link_id(entry)):
@@ -465,8 +496,7 @@ def cli(argv):
         if args.unlisted:
             cat['releases'][entry['release']] = {'unlisted': True}
         cat['links'].append(entry)
-        write_catalog(cat, path)
-        read_catalog(path, boards, variants, project)		# what was written reads back
+        save_catalog(cat, path, boards, variants, project)
         print(f'added {link_id(entry)} (image {entry["image_sha256"][:16]}…)\n')
         print(share_text(entry, board_names(boards), project['flasher'], build.get('version')))
         print('Build the site with --package for this ZIP, read the page, then deploy (CRUCIBLE.md "Test links").')
@@ -486,8 +516,7 @@ def cli(argv):
         if not e:
             raise LinkError(f'{args.id}: no such link')
         e['status'], e['note'] = 'withdrawn', args.note
-        write_catalog(cat, path)
-        read_catalog(path, boards, variants, project)
+        save_catalog(cat, path, boards, variants, project)
         print(f'withdrew {args.id}. Build and deploy the site: the page then says STOP and offers no image.')
 
 
@@ -527,6 +556,18 @@ def self_test():
                 assert why in str(err), (why, err)
             else:
                 raise AssertionError(f'{why} accepted')
+        # save_catalog: a catalog that does not read back valid never replaces the file
+        save_catalog({'releases': {}, 'links': [base]}, p, {'b1'}, [], project)
+        good = p.read_bytes()
+        for bad in (dict(base, feedback='https://evil.example/x'), dict(base, board='zz'), dict(base, test=[])):
+            try:
+                save_catalog({'releases': {}, 'links': [base, dict(bad, release='v1.2.4')]}, p, {'b1'}, [], project)
+            except LinkError:
+                pass
+            else:
+                raise AssertionError(f'save_catalog accepted {bad}')
+            assert p.read_bytes() == good and sorted(x.name for x in d.iterdir()) == ['c.toml'], 'a refused save changed files'
+        assert [link_id(e) for e in read_catalog(p, {'b1'}, [], project)['links']] == ['v1.2.3/b1']
         write_catalog({'releases': {}, 'links': [base, base]}, p)
         try:
             read_catalog(p, {'b1'}, [], project)
@@ -606,8 +647,77 @@ def self_test():
         assert (t / 'b1' / 'i.bin').read_bytes() == blob and (t / 'b1' / 'link.json').is_file()
         assert not (t / 'b1-hotspot' / 'i.bin').exists(), 'a withdrawn link-only image stays off the site'
         assert json.loads((t / 'b1-hotspot' / 'link.json').read_text())['state'] == 'withdrawn'
+    # option labels as the installer names them
+    labels = {'b1': [{'name': 'POWER', 'title': 'Power', 'values': [{'id': '10w', 'title': '10 W'}]}]}
+    assert option_label('b1', 'POWER', '10w', labels) == 'Power: 10 W'
+    assert option_label('b1', 'POWER', '5w', labels) == 'POWER 5w' and option_label('b2', 'X', 'y') == 'X y'
+    item = {'entry': dict(base, options={'POWER': '10w'}), 'state': 'open', 'image': img, 'release': rel,
+            'unlisted': False, 'stable': None}
+    assert 'Power: 10 W' in page_main(item, {}, project, labels=labels)
+    cli_test()
     assert 'https://example.org/crucible/test/v1.2.3/b1/' in share_text(base, {'b1': 'Maker One'}, project['flasher'])
     print('crucible_testlinks self-test: ok')
+
+
+def cli_test():
+    """The tool's commands on a copy of a catalog and a made-up package of a real board: a refused add (a foreign
+    feedback link, an unknown option) leaves the catalog byte for byte and no file beside it, and list, url, a good
+    add, withdraw and a build of the result still work."""
+    import contextlib
+    import io
+    import crucible_site
+    project, boards, variants = context()
+    board = sorted(boards)[0]
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        blob = bytes(range(64))
+        man = json.dumps({'board': board, 'git': 'abc1234def', 'git_time': 5, 'image': {'size': len(blob)}}).encode()
+        files = {'i.bin': blob, 'i.json': man,
+                 'build.json': json.dumps({'version': 'v9.9.9', 'prerelease': True, 'images': [
+                     {'board': board, 'options': {}, 'image': 'i.bin', 'manifest': 'i.json'}]}).encode()}
+        files['SHA256SUMS'] = ''.join(f'{sha256(files[n])}  {n}\n' for n in ('i.bin', 'i.json')).encode()
+        z = d / 'crucible-v9.9.9.zip'
+        with zipfile.ZipFile(z, 'w') as zf:
+            for n, b in files.items():
+                zf.writestr(n, b)
+        Path(str(z) + '.sha256').write_text(f'{sha256(z.read_bytes())}  {z.name}\n')
+        cat = d / 'links.toml'
+        write_catalog({'releases': {}, 'links': []}, cat)
+        run = lambda *a: cli(['--catalog', str(cat), *a])  # noqa: E731
+        add = ['add', '--package', str(z), '--board', board, '--title', 'T', '--test', 'Make a call.']
+        with contextlib.redirect_stdout(io.StringIO()):
+            run(*add)
+        before = cat.read_bytes()
+        for bad in (['--feedback', 'https://evil.example/x'], ['--feedback', project['repo'] + '-fork/issues/1'],
+                    ['--option', 'POWER'], ['--variant', 'nope']):
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    run(*add[:3], '--board', board, '--title', 'T2', '--test', 'x', *bad)
+            except (LinkError, crucible_site.SiteError):
+                pass
+            else:
+                raise AssertionError(f'add {bad} accepted')
+            assert cat.read_bytes() == before, f'add {bad} changed the catalog'
+            assert sorted(p.name for p in d.iterdir()) == sorted([z.name, z.name + '.sha256', cat.name]), \
+                f'add {bad} left a file: {sorted(p.name for p in d.iterdir())}'
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            run('list')
+            run('url', f'v9.9.9/{board}')
+            run('withdraw', f'v9.9.9/{board}', '--note', 'Done.')
+        assert f'v9.9.9/{board}' in out.getvalue() and 'withdrew' in out.getvalue()
+        c = read_catalog(cat, boards, variants, project)
+        assert c['links'][0]['status'] == 'withdrawn'
+        # the catalog still builds: open again, resolved against the package and written as pages
+        c['links'][0]['status'] = 'open'
+        rel = crucible_site.local_release(z)
+        _, images, _ = crucible_site.read_package(z, sha256(z.read_bytes()), {board})
+        items = resolve(c, {'v9.9.9': {'rel': rel, 'images': images}},
+                        {'releases': [{'tag': 'v9.9.9', 'name': 'v9.9.9', 'prerelease': True, 'version': 'v9.9.9',
+                                       'images': [{'board': board, 'options': {}}]}]})
+        site = d / 'site'
+        write_site(site, items, {}, project, lambda main, title: main)
+        assert json.loads((site / 'test' / 'v9.9.9' / board / 'link.json').read_text())['state'] == 'open'
 
 
 def main():

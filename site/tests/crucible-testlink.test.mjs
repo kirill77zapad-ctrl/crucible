@@ -111,3 +111,12 @@ test("the flasher keeps the link in the address only and has no way around its S
 	assert.match(app, /const list = offer \? \(offer\.entry \? \[offer\.entry\] : \[\]\)/, "a link offers its entry or nothing");
 	assert.match(app, /await tl\.checkPinned\(entry\.link, mb, ib\)/, "the pins are checked before the manifest is read");
 });
+
+// A link that offers nothing (closed, missing, another radio) asks for no image change, and options read as the
+// installer names them (Power: 10 W)
+test("a stopped link hides the image opt-in and names options by their titles", () => {
+	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	assert.match(app, /S\.testStopped = !!offer\?\.stop;/);
+	assert.match(app, /if \(!imgs\.length \|\| \(S\.data\?\.testLink && \(S\.data\.testLink\.error \|\| S\.testStopped\)\)\) return \[\];/);
+	assert.match(app, /return val \? `\$\{x\.title \|\| k\}: \$\{val\.title\}` : `\$\{k\} \$\{v\}`;/);
+});
