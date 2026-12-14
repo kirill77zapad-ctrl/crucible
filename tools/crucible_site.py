@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import boards  # noqa: E402
 import crucible  # noqa: E402
+import crucible_testlinks as testlinks  # noqa: E402
 import voice_pack  # noqa: E402
 
 FORMAT = 'release-index/1'
@@ -567,12 +568,14 @@ def local_release(zip_path):
     return {'tag': tag, 'name': tag, 'prerelease': prerelease, 'published': '', 'url': '', 'notes': '', 'zip': path}
 
 
-def write_releases(releases, out, boards, repo, paused=(), variants=()):
+def write_releases(releases, out, boards, repo, paused=(), variants=(), unlisted=(), keep=None):
     """Copy each release's images for Crucible's radios under out/releases/<tag>/ and write the index. A radio is
     offered the releases whose package holds its image; a paused one ([[paused]]: {id, last}) only those up to last,
     so no newer release lists it or reads as its update. A variant image only while crucible.toml [[variants]]
     (variants: {board, id}) still names it for its board: one taken out of the table is not offered, as a radio taken
-    out of [radios] is not."""
+    out of [radios] is not. unlisted: the tags offered only through their test links (crucible_testlinks.py), left
+    out of the index, the voice packs and the documentation. keep: a dict that gets each package read, {tag: {rel,
+    images}}, for the test links."""
     known = {(v['board'], v['id']) for v in variants}
     rdir = out / 'releases'
     rdir.mkdir(parents=True, exist_ok=True)
@@ -588,7 +591,9 @@ def write_releases(releases, out, boards, repo, paused=(), variants=()):
         version = build.get('version', '') or rel['tag']
         images = [i for i in images if crucible.offered(i['board'], version, pause=list(paused))
                   and (not i.get('variant') or (i['board'], i['variant']) in known)]
-        if not images:
+        if keep is not None:
+            keep.setdefault(rel['tag'], {'rel': rel, 'images': images})
+        if not images or rel['tag'] in unlisted:
             continue
         folder = rdir / rel['tag']
         folder.mkdir(exist_ok=True)
@@ -1585,8 +1590,11 @@ def build(out, packages, github, site_out=None):
                   'help main').group(0), HELP_PAGE)
     (out / HELP_PAGE).parent.mkdir(parents=True, exist_ok=True)
     (out / HELP_PAGE).write_text(help_html)
+    links = testlinks.read_catalog(testlinks.CATALOG, set(boards) | set(under), crucible.variants(ROOT), project)
+    read = {}
     index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT),
-                                     crucible.variants(ROOT))
+                                     crucible.variants(ROOT), testlinks.unlisted(links), read)
+    test_links(out, links, read, index, project, radios['radios'], assets, built)
     docs(out, project, boards, radios['radios'], assets, built, index, features)
     offer_packs(out)
     after_update(out)
@@ -1595,6 +1603,34 @@ def build(out, packages, github, site_out=None):
         page_anchors(out, page)
         page_routes(out, page, {r['id'] for r in radios['radios']})
     return index
+
+
+# A test link's page (crucible_testlinks.py): test/<tag>/<slug>/index.html, three folders under the root
+TEST_FRAME = (TOOLS_FRAME.replace('"../static/', '"../../../static/')
+              .replace('</body>', '<script type="module" src="../../../crucible/testlink.js?v={assets}"></script>\n</body>'))
+
+
+def test_links(out, catalog, read, index, project, radios, assets, built):
+    """Each test link's page and link.json (crucible_testlinks.py). A link whose release this build has no package of
+    gets its page all the same, saying the firmware is not here: a build without a local package still passes."""
+    try:
+        items = testlinks.resolve(catalog, read, index)
+    except testlinks.LinkError as e:
+        raise SiteError(str(e)) from None
+    names = radio_names(radios)
+    images = {(v['board'], v['id']): v['title'] for v in crucible.variants(ROOT)}
+    for item in items:
+        if item['state'] == 'missing':
+            print(f'crucible site: test link {testlinks.link_id(item["entry"])}: release {item["entry"]["release"]} '
+                  'is not in this build (no --package for it?); its page says the firmware is not here', file=sys.stderr)
+        lint_page(testlinks.page_main(item, names, project, images, own=True), 'test link page')
+
+    def page(main, title):
+        frame = TEST_FRAME.replace('{main}', main).replace('{assets}', html.escape(assets))
+        return shell(frame, project, assets, built, '../../../', html.escape(title),
+                     '<body class="page-help page-test" data-root="../../../" data-home="../../../">',
+                     'This page works in each browser. ', own=('help.css', 'testlink.css'), terms=False)
+    testlinks.write_site(out, items, names, project, page, images)
 
 
 def after_update(out):

@@ -111,6 +111,24 @@ You can select a version that is older than the version on the radio. The site t
 first. Then select **I have a backup and I accept the risk**. An older version can read your settings in a different
 way.
 
+### A test link
+
+A maintainer can send you a test link for a test release. The link opens a page for one version, one radio and one
+image. The page tells you what to test and where to send the result.
+
+1. Open the link on a computer with Chrome or Edge.
+2. Read the caution and the steps in **What to test**.
+3. Click **Update to** and the version name.
+4. Do the update as above. The site shows only the version of the link.
+5. Send the result with **Send the result**.
+
+The site does not show a test link in its lists. Each person with the link can open it. If the site shows **STOP**,
+do not continue. A link can be closed, or it can be for a different radio. The site never installs a different version
+in its place.
+
+To return to a full release, click **Leave the test link**. Then select the full release and confirm the older
+version.
+
 ### If the update stops
 
 The site shows a message that starts with **STOP**. Read the message and do the step it gives.
