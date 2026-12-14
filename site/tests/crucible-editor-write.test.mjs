@@ -66,7 +66,7 @@ function editor() {
 	const S = { conn: null, areaSource: null, history: { reset() {} }, iddbChanged: false, dbEdits: { dmr: false, nxdn: false } };
 	const ctx = {
 		S, ...P, areaForWrite, usableUid, encode, decodeArea, identityText: (g) => `${g.radioName} ${g.dmrId}`, idDbEnd, iddbRanges, dbRanges, dbEnd, nxdnHeader,
-		IDDB_HEADER, NXDN_ONLY, nxdnRanges, confirmDialog: (text, label, go) => { e.confirm = { text, go }; }, hasDb: (b) => !!readHeader(b) || !!nxdnHeader(b), equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
+		IDDB_HEADER, NXDN_ONLY, nxdnRanges, nxdnErase: nxdn.erase, NXDN_MIN: nxdn.MIN_NAME, confirmDialog: (text, label, go) => { e.confirm = { text, go }; }, hasDb: (b) => !!readHeader(b) || !!nxdnHeader(b), equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
 		RADIOS, dbHeader: readHeader, readSlots, keysReview: () => null, estimate: () => 1, fmtNum: String, madeFor: () => [],
 		problems: () => [], t: (k) => k, list: (x) => x.join(), diag: { note() {} }, sizedRadio: (tr) => tr.radio,
 		loadRadioImage: async () => null, keepRadioImage() {}, otherLayoutNote() {}, refresh() {}, show() {},
@@ -518,11 +518,13 @@ test("a draft keeps that its database was changed, but not that one was removed"
 // --- The NXDN ID directory alone (nxdn-iddb.md 5.3): never a DMR byte, over the CPS FakeCpsRadio speaks ---
 
 const CALLS = [{ id: 7, call: "N0AAA" }, { id: 300, call: "K9ZZ" }];
-// A radio holding a DMR database and a directory
-function withBoth() {
+// Firmware the editor sends a directory to (nxdn-iddb.md 5.4)
+const NXDN_FW = { features: "FM,DMR,NXDN,NXDN_ID_LOOKUP", release: "v0.15.0" };
+// A radio holding a DMR database and a directory; fw: its VERSION features and release
+function withBoth(fw = NXDN_FW) {
 	const img = withDb(codeplug("BRAVO", 9990002, 2));
 	nxdn.place(img, CALLS);
-	return new FakeCpsRadio({ board: "r", image: img.bytes, uid: 0x22 });
+	return new FakeCpsRadio({ board: "r", image: img.bytes, uid: 0x22, ...fw });
 }
 // the sectors a write sends
 function sectors(e) {
@@ -628,4 +630,72 @@ test("every byte a write may change is in one part", () => {
 test("a chip UID that reads blank says nothing", () => {
 	for (const none of [null, undefined, "", "0".repeat(24), "f".repeat(24), "00000000" + "f".repeat(16)]) assert.ok(!usableUid(none));
 	assert.equal(usableUid("0123456789abcdef01234567"), "0123456789abcdef01234567");
+});
+
+// --- Firmware not verified for the directory (nxdn-iddb.md 5.4): said first, the directory left out, the rest written ---
+
+const OLD_FW = [
+	["older release", { features: "FM,DMR,NXDN,NXDN_ID_LOOKUP", release: "v0.14.0" }, "editor.nxdn.held.old"],
+	["no release", { features: "FM,DMR,NXDN,NXDN_ID_LOOKUP", release: null }, "editor.nxdn.held.unknown"],
+	["no lookup", { features: "FM,DMR,NXDN", release: "v0.15.0" }, "editor.nxdn.held.no_feature"],
+];
+const settle = async (e) => { for (let i = 0; i < 500 && !e.said; i++) await new Promise((done) => setTimeout(done, 5)); };
+
+test("a file's NXDN callsigns are left out of a write to firmware not verified for them, after it says so; the DMR database still goes", async () => {
+	for (const [name, fw, key] of OLD_FW) {
+		const e = editor(), b = withBoth(fw);
+		const file = withDb(codeplug("ALPHA", 9990001, 1), [DB[0]]);
+		nxdn.place(file, [{ id: 5, call: "N5FILE" }]);
+		e.open(file, { iddbChanged: true });
+		e.plug(b);
+		await e.ask();
+		const before = b.spi.slice();
+		await e.write({ ...ALL, iddb: true });
+		assert.equal(e.confirm?.text, key, `${name}: asked first`);
+		assert.ok(equal(b.spi, before), `${name}: nothing written before the answer`);
+		e.said = null;
+		e.confirm.go();
+		await settle(e);
+		assert.equal(e.said, "editor.write_done", name);
+		assert.equal(readHeader(b.spi).count, 1, `${name}: the file's DMR database`);
+		// the radio's old directory is not this codeplug's, and the file's never reached the radio
+		assert.notDeepEqual(nxdn.read(b.spi)?.units ?? null, [{ id: 5, call: "N5FILE" }], name);
+		assert.deepEqual(who(b.spi), ALPHA, `${name}: the codeplug went`);
+		// still the codeplug's, to save or to write to a radio that can show it
+		assert.deepEqual(nxdn.read(encode(e.model()).bytes).units, [{ id: 5, call: "N5FILE" }], name);
+		assert.equal(e.S.dbEdits.nxdn, true, name);
+	}
+});
+
+test("an NXDN change alone to firmware not verified for it sends no ID database byte", async () => {
+	for (const [name, fw, key] of OLD_FW) {
+		const e = editor(), b = withBoth(fw);
+		e.plug(b);
+		await e.read();
+		const was = db(b.spi), dir = nxdn.read(b.spi).units;
+		nxdn.place(e.model().base, [...CALLS, { id: 9, call: "N0NEW" }]);
+		e.ctx.iddbEdited("nxdn");
+		await e.ask();
+		const sent = sectors(e);
+		await e.write({ iddb: true });
+		assert.equal(e.confirm?.text, key, name);
+		e.said = null;
+		e.confirm.go();
+		await settle(e);
+		assert.ok(!sent.some(dmrSector(b.spi)), `${name}: no DMR sector`);
+		assert.ok(!sent.includes(nxdn.headAddr(b.spi)), `${name}: no directory sector`);
+		assert.deepEqual(db(b.spi), was, name);
+		assert.deepEqual(nxdn.read(b.spi).units, dir, `${name}: the radio's directory as it was`);
+	}
+});
+
+test("a codeplug without NXDN callsigns writes its DMR database to older firmware as before, without asking", async () => {
+	const e = editor(), b = withBoth(OLD_FW[0][1]);
+	e.open(withDb(codeplug("ALPHA", 9990001, 1), [DB[0]]), { iddbChanged: true });
+	e.plug(b);
+	await e.ask();
+	e.confirm = null;
+	assert.equal(await e.write({ ...ALL, iddb: true }), "editor.write_done");
+	assert.equal(e.confirm, null);
+	assert.equal(readHeader(b.spi).count, 1);
 });

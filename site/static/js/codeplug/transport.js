@@ -154,7 +154,10 @@ export class CpsSerial {
 		this.fast = null;	// the fast protocol's INFO, when the radio speaks it
 		this.flash = null;	// the radio's memory chip in bytes, from its radio info (null: it didn't say)
 		this.compact = false;	// the radio reads a format C ID database (iddb-compact.md)
-		this.nxdn = false;	// the radio shows NXDN callers from the NXDN ID directory (nxdn-iddb.md)
+		// whether the editor may send this radio an NXDN ID directory: its firmware verified by release and feature
+		// (nxdnid.js firmware(), nxdn-iddb.md 5.4); nxdnFw says why not
+		this.nxdn = false;
+		this.nxdnFw = nxdn.firmware(null);
 		this.moved = 0;		// bytes the reads took from the radio (not blank or cached blocks): its read rate
 	}
 
@@ -196,7 +199,8 @@ export class CpsSerial {
 		} catch { /* optional metadata, never blocks reading a codeplug */ }
 		const features = String(p.features || "").split(",");
 		this.compact = features.includes("IDDB_COMPACT");
-		this.nxdn = features.includes("NXDN_ID_LOOKUP");
+		this.nxdnFw = nxdn.firmware(p);
+		this.nxdn = this.nxdnFw.ok;
 		this.fast = null;
 		if (features.includes("CPS_FAST") && !this.noFast) {
 			const fl = new FastLink(this.link);
@@ -380,8 +384,12 @@ export class CpsSerial {
 		if (bad !== undefined) throw new TransportError("nxdn_dmr_changed", { addr: bad });
 	}
 
-	// Write the plan; throws when the radio refuses a sector. iddb as in iddbWriteRanges()
+	// Write the plan; throws when the radio refuses a sector. iddb as in iddbWriteRanges(). An NXDN ID directory goes
+	// only to firmware verified for it (nxdn-iddb.md 5.4): a write that carries one, or the directory alone, to any
+	// other is refused before anything is planned, whichever of the fast protocol, the CPS or the fallback would send it
 	async write(want, have, { iddb = false, progress = () => {}, signal, cache = null } = {}) {
+		if (!this.nxdn && (iddb === NXDN_ONLY || (iddb && nxdn.readHeaderAt(want.bytes))))
+			throw new TransportError("nxdn_unsupported", { why: this.nxdnFw.why, release: this.nxdnFw.release ?? "", min: nxdn.MIN_NAME });
 		if (iddb && dbEnd(want.bytes) > this.end) throw new TransportError("iddb_too_big");
 		if (iddb === NXDN_ONLY) await this.checkNxdnOnly(want, { signal });
 		return this.fastOr(() => this.fastWrite(want, have, { iddb, progress, signal, cache }), () => this.cpsWrite(want, have, { iddb, progress, signal }));

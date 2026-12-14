@@ -16,7 +16,9 @@ browser and never sent anywhere. The directory is stored in the space of the DMR
 - Tests: `tests/host/nxdnIddbTest.c` (the radio's reading), `tests/host/callerNameTest.c` built as
   `callerNameNxdnTest` (the cache), `site/tests/nxdnid.test.mjs` (the editor's encoder against the radio's lookup
   through `cpsSim --nxdn`, and writes of the directory alone, cut short and tried again, over the fast protocol, the
-  CPS and the CPS fallback), `tests/host/nxdnIddbReadTest.py` (`tools/nxdn_iddb_read.py` against the radio's lookup
+  CPS and the CPS fallback; the firmware gate of 5.4 on each of them, `cpsSim --release`),
+  `site/tests/crucible-editor-nxdn-gate.test.mjs` (the section's gate and a stale preview),
+  `site/tests/crucible-editor-write.test.mjs` (Write to Radio to firmware the gate refuses), `tests/host/nxdnIddbReadTest.py` (`tools/nxdn_iddb_read.py` against the radio's lookup
   after each DMR layout), `tests/hil/test_nxdn_iddb.py` (a radio's directory against its lookup).
 
 ## 1. Namespace
@@ -158,3 +160,33 @@ in another page leaves the directory where the radio no longer looks; it reads a
 
 Reading a radio reads the directory with the DMR database: its header after the DMR header, then its records. A
 read that skips the DMR database skips the directory too.
+
+### 5.4 Firmware the editor writes a directory to
+
+The directory goes only to firmware verified for it, as the connected radio's own debug link VERSION reply reports
+it at each connection (`nxdnid.js` `firmware()`, `transport.js` `nxdn` and `nxdnFw`). Never the site's version, the
+radio's model or a release list:
+
+| VERSION reports | The editor |
+|---|---|
+| `release=` a Crucible release `vMAJOR.MINOR.PATCH` of at least `v0.15.0` (`MIN_RELEASE`), and `NXDN_ID_LOOKUP` in `features=` | Verified: adds and writes the directory as in 5.1 to 5.3 |
+| No `release=` (a development build), another form (RadioFoundry's calendar names, a suffix) | Unknown: refused |
+| A release older than `v0.15.0` | Old: refused |
+| `v0.15.0` or later without `NXDN_ID_LOOKUP` | No lookup: refused |
+
+Refused means:
+
+- **A new file.** The NXDN caller ID section takes a new `nxdn.csv` only with a verified radio connected. Without one
+  it hides the file chooser and says what the radio needs. A preview belongs to the connection it was made on: after
+  the radio is unplugged, connected again or replaced, Add is disabled and the file must be chosen again. Add, and a
+  replacement's confirmation, check the connection again at the moment they change the codeplug.
+- **Write to Radio.** A codeplug that holds a directory (added earlier, or opened from a file or a draft) is written
+  without it, after the editor says so: the ID database box sends the DMR database as before, the directory's header
+  page erased where it would be. A change to the directory alone sends no ID database byte. The directory stays in
+  the codeplug, still unwritten, for a radio that is verified.
+- **The transport.** `write()` refuses a write that carries a directory, and any write of the directory alone, to
+  firmware that is not verified (`nxdn_unsupported`), before it plans anything. This holds for the fast protocol, the
+  CPS and the CPS after the fast protocol refused a block.
+
+Opening, saving and exporting a codeplug that holds a directory, and removing a directory, need no radio. Writes of
+the DMR database alone, to any firmware, are as before.
