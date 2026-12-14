@@ -170,6 +170,8 @@ class Triage:
 	"""Private, local, redacted, deduplicated. One record per case; a repeat of the same question by the same person
 	(same keyed user reference and signature) adds to the count instead of a new record."""
 
+	SCHEMA = 'crucci-triage/2'
+	REF_RE = re.compile(r'[0-9a-f]{16}')
 	CASE_KEYS = ('case_id', 'kind', 'reasons', 'radio', 'firmware', 'hw_rev', 'symptom', 'mode', 'excerpt', 'user_ref')
 
 	def __init__(self, path):
@@ -180,24 +182,37 @@ class Triage:
 				self.data = json.load(f)
 		except FileNotFoundError:
 			self.data = {}
-		# every case of a live test is synthetic: the test prompts of a supervised run, never real support traffic
-		self.data.update(schema='crucci-triage/1', synthetic=True, source='live-test',
-			note='Test data from a supervised live test. Never feed it into a real briefing, digest or statistics.')
 		self.data.setdefault('cases', {})
+		if self.data.get('schema') != self.SCHEMA:
+			# Records from before crucci-triage/2 carry the engine's slot reference, which merged different people
+			# across runs. Keep them, but move that reference aside so no new case ever matches one.
+			for c in self.data['cases'].values():
+				if isinstance(c, dict) and 'legacy_user_ref' not in c:
+					c['legacy_user_ref'], c['user_ref'] = c.get('user_ref'), None
+		# every case of a live test is synthetic: the test prompts of a supervised run, never real support traffic
+		self.data.update(schema=self.SCHEMA, synthetic=True, source='live-test',
+			note='Test data from a supervised live test. Never feed it into a real briefing, digest or statistics.')
 
 	def add(self, case, action, faq_version):
 		if not isinstance(case, dict) or not re.fullmatch(r'c-[0-9a-f]{12}', str(case.get('case_id', ''))):
 			return None
+		ref = case.get('user_ref')
+		if not isinstance(ref, str) or not self.REF_RE.fullmatch(ref):
+			return None	# only the adapter's keyed reference: never a raw id, never an engine slot reference
 		with self.lock:
 			now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 			cases = self.data['cases']
 			key = None
 			for cid, c in cases.items():
-				if c.get('user_ref') == case.get('user_ref') and c.get('sig') == case.get('sig') and case.get('sig'):
+				if c.get('user_ref') == ref and c.get('sig') == case.get('sig') and case.get('sig'):
 					key = cid
 					break
 			if key is None and case['case_id'] in cases:
-				key = case['case_id']
+				if cases[case['case_id']].get('user_ref') == ref:
+					key = case['case_id']
+				else:
+					# the same id under another person (a legacy record): a case of its own, never a merge
+					case = dict(case, case_id='c-' + hashlib.sha256((case['case_id'] + '|' + ref).encode()).hexdigest()[:12])
 			if key is not None:
 				c = cases[key]
 				c['count'] += 1
@@ -286,6 +301,7 @@ class Crucci:
 		if text is None:
 			return None, {'reason': why}
 		mid = d.get('id')
+		uref = user_ref(self.key, d['author']['id'])
 		cmd = command(text)
 		if cmd == 'ping':
 			return 'pong', {'reason': 'cmd_ping', 'action': 'reply'}
@@ -294,12 +310,15 @@ class Crucci:
 		else:
 			atts = [{'ext': os.path.splitext(str(a.get('filename', '')))[1][1:9], 'size': a.get('size', 0)}
 				for a in d.get('attachments') or [] if isinstance(a, dict)]
-			r = self.bridge.ask({'op': 'msg', 'id': str(mid), 'user': user_ref(self.key, d['author']['id']), 'text': text,
+			r = self.bridge.ask({'op': 'msg', 'id': str(mid), 'user': uref, 'text': text,
 				'now_ms': self.now_ms(), 'attachments': atts, 'sticker': bool(d.get('sticker_items'))})
 		info = {'reason': r.get('reason'), 'action': r.get('action'), 'entry': r.get('entry'),
 			'faq': self.bridge.info.get('faq_version') if self.bridge.info else None}
 		if r.get('case'):
-			info['case'] = self.triage.add(r['case'], r.get('action'), info['faq'])
+			if r['case'].get('user_ref') != uref:
+				info['case_dropped'] = 'user_ref'	# fail closed: a case is only ever filed under its asker
+			else:
+				info['case'] = self.triage.add(r['case'], r.get('action'), info['faq'])
 		if r.get('action') in ('reply', 'clarify', 'defer') and r.get('text'):
 			bad = safe_reply(r['text'])
 			if bad:

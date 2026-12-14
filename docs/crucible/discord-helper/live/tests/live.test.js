@@ -285,3 +285,43 @@ test('knowledge.json pins its sources: a change in a source file is detected', (
 		assert.equal(got, sha, rel + ' changed: review it and run build_knowledge.py');
 	}
 });
+
+test('triage user_ref is the adapter keyed reference: distinct people stay distinct across runs, one person stays one', () => {
+	const q = 'my radio freezes when I scan on v0.13.1 with the DM-32UV';
+	const run = (user) => { const h = harness(); return h.ask(q, user); };
+	const a = run('alice-ref'), b = run('bob-ref'), a2 = run('alice-ref');
+	for (const r of [a, b, a2]) assert.ok(r.case, r.reason);
+	assert.equal(a.case.user_ref, 'alice-ref');
+	assert.equal(b.case.user_ref, 'bob-ref');
+	assert.notEqual(a.case.user_ref, b.case.user_ref);
+	// the same person asking the same thing in a later run keeps the reference and the signature, so triage counts it
+	assert.equal(a2.case.user_ref, a.case.user_ref);
+	assert.equal(a2.case.sig, a.case.sig);
+	// the engine's slot reference (constant key over member-N) never reaches a case
+	const h = harness();
+	const slotRef = h.L.sim.cases.length === 0 && h.ask(q, 'carol-ref');
+	assert.equal(slotRef.case.user_ref, 'carol-ref');
+	assert.notEqual(slotRef.case.user_ref, h.L.sim.cases[0].user_ref);
+});
+
+test('triage: a raw Discord id or a missing reference is refused before the engine', () => {
+	const h = harness();
+	for (const u of ['912345678901234567', '', null, 'a b', 'x'.repeat(65)]) {
+		const r = h.L.handle({ id: '1', user: u, text: 'my radio freezes when I scan', now_ms: T0 + 1 });
+		assert.equal(r.action, 'ignore');
+		assert.equal(r.reason, 'BAD_USER_REF');
+	}
+	assert.equal(h.L.sim.cases.length, 0);
+});
+
+test('triage: a shared member slot never reports one person\'s case under another', () => {
+	const h = harness({ slots: 2 });
+	const q = 'my radio freezes when I scan on v0.13.1 with the DM-32UV';
+	const a = h.ask(q, 'p-one');
+	h.ask('does an update delete my channels?', 'p-two');
+	const c = h.ask(q, 'p-three');	// shares p-one's slot
+	assert.equal(a.case.user_ref, 'p-one');
+	assert.ok(c.case, c.reason);
+	assert.equal(c.case.user_ref, 'p-three');
+	assert.notEqual(c.case.case_id, a.case.case_id);
+});

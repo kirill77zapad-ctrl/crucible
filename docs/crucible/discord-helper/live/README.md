@@ -60,7 +60,7 @@ All of it stays in `$CRUCCI_HOME`, mode 0600:
 | File | Holds |
 |---|---|
 | `crucci.log` | Events, reason codes, actions, case ids and message ids. Never message text or the token |
-| `triage.json` | Marked `synthetic: true`, `source: live-test`, file and records: test prompts, never real briefing or digest data. One record per case: reason codes, radio, release, hardware version, symptom, the engine's redacted excerpt (a defanged 80-character ASCII form for suspicious input), a keyed user reference, a count of repeats |
+| `triage.json` | Marked `synthetic: true`, `source: live-test`, file and records: test prompts, never real briefing or digest data. One record per case: reason codes, radio, release, hardware version, symptom, the engine's redacted excerpt (a defanged 80-character ASCII form for suspicious input), a keyed user reference (an HMAC of the Discord user id under `user.key`, the same for one person in every run; the engine's per-run slot reference never reaches a case), a count of repeats. Records from before `crucci-triage/2` keep their old reference as `legacy_user_ref` and never merge with a new case |
 | `user.key` | The key of the user references |
 
 ## Limits
