@@ -55,6 +55,9 @@ function section() {
 		markIddb(kind) { e.marked = kind; },
 		say(text, kind) { e.said = { text, kind }; },
 		confirmDialog(text, _label, go) { e.confirm = { text, go }; },
+		// a reduction of the callsigns placed (nxdnpart.js reductionDialog): the plan and the answer to give
+		approveNxdn(proj, go) { e.reduce = { proj, go }; },
+		download(name, bytes, type) { e.downloaded = { name, text: new TextDecoder().decode(bytes), type }; },
 	};
 	const s = nxdnSection(api, { radio: () => null });
 	const walk = (el, out = []) => {

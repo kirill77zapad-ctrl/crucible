@@ -361,7 +361,7 @@ test("an NXDN change alone is planned as the directory alone, on every path; add
 	}
 });
 
-test("which ID database write the editor asks for: DMR edits replace whole, an NXDN edit alone never assumes a missing or stale DMR header", () => {
+test("which ID database write the editor asks for: DMR edits replace whole, an NXDN edit alone never writes or assumes a DMR header", () => {
 	const radio = blank();
 	iddb.write(radio, dmrRecs(5), { format: "C" });
 	const live = headOf(radio), same = live.slice();
@@ -374,8 +374,12 @@ test("which ID database write the editor asks for: DMR edits replace whole, an N
 	assert.equal(sc({ edits: NONE, want: stale }).scope, true, "no edit: the codeplug's database as it is, as before");
 	assert.equal(sc({ want: same }).scope, NXDN_ONLY);
 	assert.equal(sc({ want: stale }).refuse, "nxdn_dmr_changed", "the radio's DMR database changed since it was read");
-	assert.equal(sc({ want: none, known: false, dmr: false }).refuse, "nxdn_dmr_changed", "a read that skipped the DMR database");
-	assert.equal(sc({ want: none, known: true, dmr: false }).refuse, "nxdn_dmr_changed", "no DMR header in the codeplug");
+	// a codeplug with no DMR database of its own (blank, a file with NXDN callsigns only, a read that skipped it): the
+	// directory alone, placed after the radio's DMR header as read at the write; never an erase of the radio's database
+	assert.deepEqual(sc({ want: none, known: false, dmr: false }), { scope: NXDN_ONLY, ask: null, refuse: null }, "a file with no DMR database");
+	assert.deepEqual(sc({ want: none, known: false, dmr: false, skipped: true }), { scope: NXDN_ONLY, ask: null, refuse: null }, "a read that skipped the DMR database");
+	assert.deepEqual(sc({ edits: NONE, want: none, known: false, dmr: false }), { scope: NXDN_ONLY, ask: null, refuse: null }, "nothing edited, no DMR database");
+	assert.equal(sc({ want: none, known: true, dmr: false }).refuse, "nxdn_dmr_changed", "read with a DMR database the codeplug no longer has: stale");
 	assert.equal(sc({ want: same, live: null }).refuse, "nxdn_dmr_changed", "an unread radio header");
 	assert.deepEqual(sc({ want: stale, known: false, dmr: true }), { scope: true, ask: "replace", refuse: null }, "a file's own DMR database: asked");
 });

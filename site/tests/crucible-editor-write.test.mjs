@@ -19,6 +19,7 @@ import { readSlots, writeSlots, MARKER } from "../static/js/codeplug/keys.js";
 import { equal } from "../static/js/flasher/bytes.js";
 import { usableUid } from "../static/js/editor/identity.js";
 import * as P from "../static/js/editor/writeparts.js";
+import * as callerid from "../static/js/codeplug/callerid.js";
 
 const RADIOS = [{ id: "r", name: "Radio", codeplug: { base: 0, end: 0xE00000, names: ["r"] } }];
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
@@ -66,7 +67,9 @@ function editor() {
 	const S = { conn: null, areaSource: null, history: { reset() {} }, iddbChanged: false, dbEdits: { dmr: false, nxdn: false } };
 	const ctx = {
 		S, ...P, areaForWrite, usableUid, encode, decodeArea, identityText: (g) => `${g.radioName} ${g.dmrId}`, idDbEnd, iddbRanges, dbRanges, dbEnd, nxdnHeader,
-		IDDB_HEADER, NXDN_ONLY, nxdnRanges, nxdnErase: nxdn.erase, NXDN_MIN: nxdn.MIN_NAME, confirmDialog: (text, label, go) => { e.confirm = { text, go }; }, hasDb: (b) => !!readHeader(b) || !!nxdnHeader(b), equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
+		IDDB_HEADER, NXDN_ONLY, nxdnRanges, nxdnErase: nxdn.erase, nxdnRead: nxdn.read, project: callerid.project, sourceOf: callerid.sourceOf,
+		applyNxdn: callerid.apply, against: callerid.against, idList: callerid.idList,
+		offerNxdnFit: (c, x, ticks) => { e.reduced = { x, ticks: { ...ticks } }; }, NXDN_MIN: nxdn.MIN_NAME, confirmDialog: (text, label, go) => { e.confirm = { text, go }; }, hasDb: (b) => !!readHeader(b) || !!nxdnHeader(b), equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
 		RADIOS, dbHeader: readHeader, readSlots, keysReview: () => null, estimate: () => 1, fmtNum: String, madeFor: () => [],
 		problems: () => [], t: (k) => k, list: (x) => x.join(), diag: { note() {} }, sizedRadio: (tr) => tr.radio,
 		loadRadioImage: async () => null, keepRadioImage() {}, otherLayoutNote() {}, refresh() {}, show() {},
@@ -471,12 +474,12 @@ test("a database changed here starts ticked, and stays a change while it isn't s
 
 test("a database is erased only when it was removed here", () => {
 	const s = (o) => P.iddbState({ header: null, known: false, changed: false, skipped: false, ...o });
-	assert.deepEqual(s({}), { state: "none", offered: false, start: false });
-	assert.deepEqual(s({ skipped: true }), { state: "unread", offered: false, start: false });
-	assert.deepEqual(s({ changed: true }), { state: "erase", offered: true, start: true });
-	assert.deepEqual(s({ header: {}, known: true }), { state: "same", offered: false, start: false });
-	assert.deepEqual(s({ header: {} }), { state: "unknown", offered: true, start: false });
-	assert.deepEqual(s({ header: {}, known: true, changed: true }), { state: "changed", offered: true, start: true });
+	assert.deepEqual(s({}), { state: "none", offered: false, start: false, nxdnOnly: false });
+	assert.deepEqual(s({ skipped: true }), { state: "unread", offered: false, start: false, nxdnOnly: false });
+	assert.deepEqual(s({ changed: true }), { state: "erase", offered: true, start: true, nxdnOnly: false });
+	assert.deepEqual(s({ header: {}, known: true }), { state: "same", offered: false, start: false, nxdnOnly: false });
+	assert.deepEqual(s({ header: {} }), { state: "unknown", offered: true, start: false, nxdnOnly: false });
+	assert.deepEqual(s({ header: {}, known: true, changed: true }), { state: "changed", offered: true, start: true, nxdnOnly: false });
 });
 
 test("a database too big for the radio is in the way only when ticked, and the boxes are kept", async () => {
@@ -538,8 +541,8 @@ function sectors(e) {
 const dmrSector = (b) => (a) => iddbRanges({ bytes: b }).some(([x, y]) => a + 4096 > x && a < y);
 
 test("an NXDN change alone, added, replaced or removed in the editor, is written without a DMR sector", async () => {
-	for (const edit of [(m) => nxdn.place(m.base, [...CALLS, { id: 9, call: "N0NEW" }]), (m) => nxdn.place(m.base, [{ id: 7, call: "N0BBB" }]),
-		(m) => nxdn.erase(m.base)]) {
+	const adds = (m) => nxdn.place(m.base, [...CALLS, { id: 9, call: "N0NEW" }]);
+	for (const edit of [adds, (m) => nxdn.place(m.base, [{ id: 7, call: "N0BBB" }]), (m) => nxdn.erase(m.base)]) {
 		const e = editor(), b = withBoth();
 		e.plug(b);
 		await e.read();
@@ -548,7 +551,14 @@ test("an NXDN change alone, added, replaced or removed in the editor, is written
 		e.ctx.iddbEdited("nxdn");
 		assert.equal((await e.ask()).iddb, true);
 		const sent = sectors(e);
+		e.confirm = null;
 		await e.write();
+		// a replacement or removal that drops callsigns the radio holds is said first, by unit ID (read this session)
+		if (e.confirm) {
+			assert.equal(e.confirm.text, "editor.callerid.loss_ids");
+			e.confirm.go();
+			for (let i = 0; i < 500 && !e.said; i++) await new Promise((done) => setTimeout(done, 5));
+		} else assert.equal(edit, adds, "only an addition loses nothing");
 		assert.equal(e.said, "editor.write_done");
 		assert.ok(sent.length && !sent.some(dmrSector(b.spi)), `no DMR sector: ${sent.map((x) => x.toString(16))}`);
 		assert.deepEqual(db(b.spi), was);
@@ -557,15 +567,56 @@ test("an NXDN change alone, added, replaced or removed in the editor, is written
 	}
 });
 
-test("an NXDN change after a read that skipped the DMR database is refused, nothing written", async () => {
+// Every question a write asks answered yes, in order; the texts asked
+async function yesToAll(e) {
+	const asked = [];
+	for (let k = 0; k < 5 && e.confirm && !e.said; k++) {
+		const c = e.confirm;
+		e.confirm = null;
+		asked.push(c.text);
+		c.go();
+		for (let i = 0; i < 500 && !e.said && !e.confirm; i++) await new Promise((done) => setTimeout(done, 5));
+	}
+	return asked;
+}
+
+test("an NXDN change after a read that skipped the DMR database goes after the radio's, with no DMR sector", async () => {
 	const e = editor(), b = withBoth();
 	e.plug(b);
 	await e.read();
 	// as readRadio() leaves a skipped database: the model's header erased, the radio's database not known
 	e.model().base.bytes.fill(0xFF, IDDB_HEADER[0], IDDB_HEADER[1]);
 	e.S.conn.dbKnown = false;
+	e.S.iddbSkipped = { count: 2, nxdn: 0, bytes: 1, seconds: 60 };
 	nxdn.place(e.model().base, [{ id: 5, call: "N5SKIP" }]);
 	e.ctx.iddbEdited("nxdn");
+	const was = db(b.spi);
+	await e.ask();
+	const x = e.form.choose();
+	assert.equal(x.scope.scope, NXDN_ONLY);
+	assert.equal(x.proj.start, nxdn.start(b.spi.subarray(0)), "placed after the radio's DMR database, not at page 1");
+	const sent = sectors(e);
+	e.confirm = null;
+	await e.write({ iddb: true });
+	// the radio's two callsigns were never read: the write says how many it drops
+	assert.deepEqual(await yesToAll(e), ["editor.callerid.loss_count"]);
+	assert.equal(e.said, "editor.write_done");
+	assert.ok(sent.length && !sent.some(dmrSector(b.spi)), "no DMR sector");
+	assert.deepEqual(db(b.spi), was);
+	assert.deepEqual(nxdn.read(b.spi).units, [{ id: 5, call: "N5SKIP" }]);
+	assert.ok(e.S.iddbSkipped?.count, "the DMR database is still unread");
+});
+
+test("an NXDN change after the radio's DMR database changed since it was read is refused, nothing written", async () => {
+	const e = editor(), b = withBoth();
+	e.plug(b);
+	await e.read();
+	nxdn.place(e.model().base, [{ id: 5, call: "N5LATE" }]);
+	e.ctx.iddbEdited("nxdn");
+	// another program wrote the radio's DMR database in the meantime
+	const other = CodeplugImage.from(b.spi.slice());
+	writeDb(other, [DB[0], { id: 3100999, text: "X" }, { id: 3101000, text: "Y" }], { format: "N", textLen: 16 });
+	b.spi.set(other.bytes.subarray(0x50000, 0x51000), 0x50000);
 	const before = b.spi.slice();
 	await e.ask();
 	const sent = sectors(e);
@@ -586,8 +637,7 @@ test("an NXDN change on a file's own DMR database is asked first, then replaces 
 	await e.write({ iddb: true });
 	assert.ok(e.confirm && equal(b.spi, before), "asked, nothing written yet");
 	e.said = null;
-	e.confirm.go();
-	for (let i = 0; i < 500 && !e.said; i++) await new Promise((done) => setTimeout(done, 5));
+	assert.deepEqual(await yesToAll(e), ["editor.callerid.loss_count", "editor.nxdn.replace_dmr"]);
 	assert.equal(readHeader(b.spi).count, 1);
 	assert.deepEqual(nxdn.read(b.spi).units, [{ id: 5, call: "N5FILE" }]);
 });
