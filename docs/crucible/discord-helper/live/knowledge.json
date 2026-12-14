@@ -670,7 +670,7 @@
 		"boards/md9600/board.toml": "587306b0dfd8c658222f1514f8791aca5a70b7e9d27d36109594013ece03e15a",
 		"boards/mduv380/board.toml": "2707aabb77a17045a996e1f9cd98107050c749384841313af81974dd8ac50a4c",
 		"boards/rt10/board.toml": "ab21b2251db5118de6d51e9f7749c8cfd24a0dc6f1fe5fd4634b38a9ec53885a",
-		"crucible.toml": "99f4a24d4359d392649ceb189d803c24d237d069139f2a05c39cbd7ef70982be",
+		"crucible.toml": "8f96c486574cbf2b15cd5c586006e67f165fef5e5a6f19564a99e66d25419355",
 		"docs/crucible/discord-helper/live/knowledge.toml": "eccd1a2cf0105eedb12c01677564efc7a8f2867e8561f6018db129199f4dfd00",
 		"docs/crucible/discord-helper/src/data.js": "6eab691f2b4780914e7bcc16d9b3ed864fc159e156744243ffb16662ce55c5e4",
 		"site/crucible/docs/faq.md": "101d776b9cd1312a9fdf24c8de293644c6899d834727ceab1e2e3911e650439e",
