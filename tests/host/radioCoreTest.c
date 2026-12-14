@@ -769,7 +769,7 @@ static const contact_t contacts[] = {
 	{ "Joe", 9991234, CONTACT_PRIVATE, 0 },
 	{ "Local", 9, CONTACT_GROUP, 0 },
 	{ "Ops TS2", 3200, CONTACT_GROUP, 2 },	// a contact with its own timeslot (the target fixed during an over)
-	// One talkgroup in two contacts, the first with a timeslot 1 override (an OpenGD77-style "TS1" copy), the second
+	// One talkgroup in two contacts, the first with a timeslot 1 override (a "TS1" copy), the second
 	// with none (test_ts_contact_override)
 	{ "Club TS1", 3300, CONTACT_GROUP, 1 },
 	{ "Club", 3300, CONTACT_GROUP, 0 },
