@@ -29,6 +29,7 @@
 		<symbol id="i-handheld" viewBox="0 0 48 80"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M17 22V3"/><rect x="7" y="22" width="34" height="55" rx="5"/><path d="M15 34h18M15 41h18M15 48h18M15 55h18M15 62h18"/></g></symbol>
 		<symbol id="i-toolbox" viewBox="0 0 80 60"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M27 15V8h26v7"/><rect x="4" y="15" width="72" height="40" rx="4"/><path d="M4 31h72"/><rect x="21" y="26" width="9" height="11" rx="1.5"/><rect x="50" y="26" width="9" height="11" rx="1.5"/></g></symbol>
 		<symbol id="i-flask" viewBox="0 0 60 70"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M21 4h18M24 4v22L5 62a3 3 0 0 0 3 4h44a3 3 0 0 0 3-4L36 26V4"/><path d="M13 46h34"/><circle cx="24" cy="56" r="3"/><circle cx="34" cy="51" r="2"/></g></symbol>
+		<symbol id="i-chip" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 3v3M12 3v3M15 3v3M9 18v3M12 18v3M15 18v3M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3"/></g></symbol>
 		<symbol id="i-book" viewBox="0 0 76 56"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M38 12C30 5 18 4 5 6v42c13-2 25-1 33 6 8-7 20-8 33-6V6c-13-2-25-1-33 6Z"/><path d="M38 12v42"/></g></symbol>
 	</defs>
 </svg>
@@ -36,7 +37,6 @@
 <header class="band"><div class="in">
 	<a class="brand" href="./"><svg class="mark" viewBox="0 0 70 80" aria-hidden="true"><use href="#mark"/></svg><span class="word">{{name}}</span></a>
 	{{nav}}
-	<a class="band-out" href="{{repo}}">GitHub<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#out"/></svg></a>
 	<button class="theme-toggle" type="button" aria-label="Switch light and dark" title="Switch light and dark"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.6M12 19.9v2.6M1.5 12h2.6M19.9 12h2.6M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></g></svg></button>
 </div></header>
 
@@ -84,11 +84,27 @@
 	<div class="hero-copy">
 		<h1 id="hero-title">{{name}}</h1>
 		<p class="hero-lead">Experimental DMR firmware for curious operators.</p>
+		<!-- phones: the simulator is what works here, so it leads; computers get the text link under the tip -->
+		<a class="btn hot big hero-try-phone" href="try/index.html"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1.5v13L14.5 8z"/></svg>Try it in your browser</a>
+		<p class="hero-need">Install and update need Chrome or Edge on a computer, and the programming cable of the radio. On a phone, try {{name}} in a simulation.</p>
 		<div class="hero-actions">
 			<a class="btn hot big" href="update.html#install" data-flow>Install {{name}}</a>
 			<a class="btn line big" href="update.html" data-flow>Update {{name}}</a>
 		</div>
-		<a class="hero-try" href="try/index.html"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1.5v13L14.5 8z"/></svg><span>Try it in your browser</span></a>
+		<aside class="tip" aria-labelledby="tip-title">
+			<span class="tip-face"><img src="crucible/art/crucci-bench.webp?v={{assets}}" width="966" height="595" alt=""></span>
+			<div class="tip-text">
+				<div class="tip-head"><p class="tip-title" id="tip-title">Crucci’s Bench Tip</p><a class="tip-more" href="docs/getting-started.html">New here? First steps</a></div>
+				<ul class="tip-rows">
+					<li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chip"/></svg><span>Manufacturer firmware</span><svg class="tip-to" viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg><b>Install</b></li>
+					<li><svg viewBox="0 0 70 80" aria-hidden="true"><use href="#mark"/></svg><span>RadioFoundry or {{name}}</span><svg class="tip-to" viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg><b>Update</b></li>
+				</ul>
+			</div>
+		</aside>
+		<p class="hero-links">
+			<a class="hero-try" href="try/index.html"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1.5v13L14.5 8z"/></svg><span>Try it in your browser</span></a>
+			<a class="hero-fit" href="#radios"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg><span>Is my radio supported?</span></a>
+		</p>
 	</div>
 </section>
 
@@ -102,7 +118,7 @@
 <section class="notes" id="logbook" aria-labelledby="news-title"><div class="notes-in">
 	<div class="notes-head">
 		<h2 id="news-title">Crucci’s Bench Notes</h2>
-		<a class="notes-all" href="news.xml">All notes<span class="vh"> (Atom feed)</span><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#out"/></svg></a>
+		<a class="notes-all" href="news.xml" type="application/atom+xml"><svg class="feed" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.4" fill="currentColor" stroke="none"/></g></svg>Subscribe via Atom</a>
 	</div>
 	<div class="news-list" id="news-list">
 {{news}}
@@ -113,7 +129,7 @@
 
 <section class="room" id="workbench" aria-labelledby="workbench-title"><div class="room-in">
 	<h2 id="workbench-title">Workbench</h2>
-	<p class="room-lead">Install {{name}}, update it, or keep a backup of a radio. Use Chrome or Edge on a computer, and the programming cable of the radio.</p>
+	<p class="room-lead">Install {{name}}, update it, or keep a backup of a radio. Use Chrome or Edge on a computer, and the programming cable of the radio. New here? Follow the <a href="docs/getting-started.html">first steps</a>: check the radio, back up, install or update, write your first channels, then find the features.</p>
 	<noscript><p class="caution">The installer cannot operate without JavaScript. Turn on JavaScript to install, update, back up or restore a radio.</p></noscript>
 	<div class="benches">
 		<a class="bench" href="update.html#install" data-flow>
@@ -175,8 +191,8 @@
 			<span class="go">Read the features<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg></span>
 		</a></li>
 	</ul>
-	<div class="fits">
-		<h3>For these radios</h3>
+	<div class="fits" id="radios">
+		<h3>Supported radios</h3>
 		<ul>
 {{radios}}
 		</ul>
