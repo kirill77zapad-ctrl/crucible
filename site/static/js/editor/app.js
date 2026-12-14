@@ -1472,7 +1472,7 @@ async function planWrite(ticks = null) {
 			const sent = Object.fromEntries(PARTS.map((p) => [p, ticked[p] || (!parts[p].differs && !(person && p === "identity"))]));
 			// an edit left out keeps the codeplug unsaved; the radio's own settings or keys kept over a file's are no edit
 			const unsent = PARTS.some((p) => !sent[p] && parts[p].changed);
-			const out = { sent, unsent, iddb, own, person, same, older: d.older, tooBig, want: null, bytes: 0, seconds: 0, scope: { scope: false }, nxdnHeld: false };
+			const out = { sent, unsent, iddb, own, person, same, older: d.older, tooBig, want: null, bytes: 0, seconds: 0, scope: { scope: false }, nxdnHeld: false, iddbHeld: false };
 			const boxes = iddb || PARTS.some((p) => ticked[p]);
 			if (!boxes && !person) return { ...out, nothing: true };
 			let whole = d.own.clone();
@@ -1743,7 +1743,6 @@ function api() {
 		// the connected firmware for the NXDN ID directory (nxdnid.js firmware(): {ok, why, release}) and the connection it
 		// was checked on, so a preview made on one connection is never applied on another; null without a radio
 		get nxdnFirmware() { return S.conn ? { ...S.conn.transport.nxdnFw, conn: S.conn } : null; },
-		get conn() { return S.conn; },
 		upgradeIddb,
 		get radios() { return S.radios; },
 		root: ROOT,
