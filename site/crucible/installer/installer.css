@@ -252,6 +252,7 @@ a.bench:hover { border-color: var(--hot); }
 .fits li.radio-experimental { padding: .55rem .75rem; border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 3px; }
 .fits .radio-flag { display: inline-block; white-space: nowrap; margin: 0 .5rem 0 .35rem; padding: .1rem .5rem; border-radius: 3px; background: var(--warn); color: var(--bg); font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; vertical-align: .1em; }
 .fits .radio-note { display: block; margin-top: .2rem; color: var(--text); font-weight: 500; font-size: .9rem; text-wrap: pretty; }
+.fits-more { margin: .9rem 0 0; font-weight: 600; }
 .support-line { margin-top: .6rem; }
 
 /* The gate and the terms: one at a time, in place of home */

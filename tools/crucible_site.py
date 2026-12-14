@@ -1059,7 +1059,8 @@ def help_radio(r, rec, names, modes, own=False):
         out.append(f'<details class="hx-mode"><summary>Update mode steps</summary><ol>'
                    + ''.join(f'<li>{e(x)}</li>' for x in steps) + '</ol></details>')
     out.append(f'<p class="hx-links"><a href="../update.html#help&amp;radio={rid}" data-flow>Open <b>Troubleshooting</b> for this radio</a>'
-               f'<a href="../docs/radios.html#{rid}">{html.escape(names[rid])} on the Radios page</a></p>')
+               f'<a href="../docs/radios.html#{rid}">{html.escape(names[rid])} on the Radios page</a>'
+               f'<a href="../{MATRIX_PAGE}#{"find" if rec.get("variant") else "radio-" + rid}">Features, releases and tests</a></p>')
     out.append('</article>')
     return '\n'.join('\t' + x for x in out)
 
@@ -1083,6 +1084,42 @@ def help_page(project, radios, assets, built, words_dir=RADIO_WORDS, modes=None,
     return shell(HELP_FRAME.replace('{main}', main).replace('{assets}', e(assets)), project, assets, built, '../',
                  f'{name} · Recovery and support', '<body class="page-help" data-root="../" data-home="../">',
                  'This page works in each browser. ', own=('help.css',), terms=False, here=HELP_PAGE)
+
+
+# The radio compatibility page (tools/crucible_matrix.py, site/crucible/compatibility/page.html): every radio build of
+# crucible.toml [radios] beside the others, from the board registry, the bring-up records and the release index this
+# build wrote. Open to every browser, no terms, as the help page; compat.js adds the search and the column choice only
+MATRIX_PAGE = 'compatibility/index.html'
+MATRIX_FRAME = TOOLS_FRAME.replace('</body>', '<script type="module" src="../crucible/compat.js?v={assets}"></script>\n</body>')
+
+
+def matrix_page(project, model, assets, built):
+    """The compatibility page in Crucible's shell, and its main alone (for the word check)."""
+    import crucible_matrix
+    main = crucible_matrix.main_html(model, project)
+    name = html.escape(project['name'])
+    page = shell(MATRIX_FRAME.replace('{main}', main).replace('{assets}', html.escape(assets)), project, assets, built,
+                 '../', f'{name} · Radio compatibility', '<body class="page-compat" data-root="../" data-home="../">',
+                 'This page works in each browser. ', own=('help.css', 'compat.css'), terms=False)
+    return page, main
+
+
+def write_matrix(out, project, boards, index, assets, built):
+    """compatibility/index.html and data/compatibility.json: the page's words checked (ste_lint, its own words only),
+    and no private string in either."""
+    import crucible_matrix
+    commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    model = crucible_matrix.model(crucible_matrix.gather(project, boards, index, commit, built.rsplit('page built ', 1)[-1]))
+    page, main = matrix_page(project, model, assets, built)
+    lint_page(crucible_matrix.own_words(main), MATRIX_PAGE)
+    data = json.dumps({k: v for k, v in model.items() if not k.startswith('_')}, indent=1, default=str) + '\n'
+    found = crucible_matrix.private(page) + crucible_matrix.private(data)
+    if found:
+        raise SiteError(f'{MATRIX_PAGE}: private data: {", ".join(sorted(set(found)))}')
+    (out / MATRIX_PAGE).parent.mkdir(parents=True, exist_ok=True)
+    (out / MATRIX_PAGE).write_text(page)
+    (out / 'data' / 'compatibility.json').write_text(data)
+    return model
 
 
 def page_text(main):
@@ -1545,7 +1582,8 @@ def build(out, packages, github, site_out=None):
         info.pop('tool', None)
         (out / 'data' / 'site.json').write_text(json.dumps(info, indent=1))
         shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible',
-                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs', 'emulator', 'tools', 'help'))
+                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs', 'emulator', 'tools', 'help',
+                                                       'compatibility'))
         brand = ROOT / 'docs' / 'crucible' / 'brand'
         for size in (32, 180, 512):
             shutil.copy2(brand / f'hot-core-icon-{size}.png', out / 'crucible' / f'icon-{size}.png')
@@ -1596,10 +1634,13 @@ def build(out, packages, github, site_out=None):
                                      crucible.variants(ROOT), testlinks.unlisted(links), read)
     test_links(out, links, read, index, project, radios['radios'], assets, built)
     docs(out, project, boards, radios['radios'], assets, built, index, features)
+    write_matrix(out, project, boards, {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image'])))
+                                                               for i in r['images']]) for r in index['releases']]},
+                 assets, built)
     offer_packs(out)
     after_update(out)
     local_links(out)
-    for page in (HELP_PAGE, 'index.html', 'update.html'):
+    for page in (HELP_PAGE, MATRIX_PAGE, 'index.html', 'update.html'):
         page_anchors(out, page)
         page_routes(out, page, {r['id'] for r in radios['radios']})
     return index
@@ -1754,6 +1795,24 @@ def test_tools(proj, banned, sentences):
                 pass
             else:
                 raise AssertionError(f'tools.toml with {why} passed')
+
+
+def test_matrix(proj):
+    """The compatibility page from made-up builds (crucible_matrix.fixture, offline): in Crucible's shell with no
+    terms, its own words pass the STE lint, no private string, each build its own anchor, and the help page's link
+    lands on the radio or on the version choice."""
+    import crucible_matrix
+    crucible_matrix.self_test()
+    model = crucible_matrix.model(crucible_matrix.fixture())
+    page, main = matrix_page(proj, model, '1', 'v')
+    lint_page(crucible_matrix.own_words(main), MATRIX_PAGE)
+    assert not crucible_matrix.private(page), crucible_matrix.private(page)
+    assert CSP in page and TERMS_FIRST[:20] not in page, 'the compatibility page asks for no terms'
+    assert 'crucible/compat.js' in page and 'crucible/compat.css' in page and 'crucible/help.css' in page
+    for b in ('za', 'zb', 'zc'):
+        assert f'id="radio-{b}"' in page and f'data-col="{b}"' in page
+    assert 'id="find"' in page and 'id="matrix"' in page
+    assert f'href="../{HELP_PAGE}#radio-za-gd"' in page and f'href="../{HELP_PAGE}#radio-za-at"' in page
 
 
 def test_help(proj, real_radios):
@@ -2110,6 +2169,7 @@ def self_test():
     # the help page: every crucible.toml radio (a variant board under its radio) has its recovery words
     test_help(proj, [dict(r, maker=tomls[r['id']].get('maker', ''), model=tomls[r['id']].get('model', ''),
                           name=tomls[r['id']]['name'], order=tomls[r['id']].get('order', 0)) for r in fake])
+    test_matrix(proj)
     def in_order(need, ids):
         it = iter(ids)
         return all(x in it for x in need)
