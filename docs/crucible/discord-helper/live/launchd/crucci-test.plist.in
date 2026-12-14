@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<!-- The per-user LaunchAgent of Crucci's persistent mode (../persistent.md). launchagent.py fills in the @...@ values;
+     never install this file as it is. A LaunchAgent, not a LaunchDaemon: the token is in the login Keychain, which
+     opens only when the user logs in. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>@LABEL@</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@PYTHON@</string>
+		<string>@SCRIPT@</string>
+		<string>--persistent</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>CRUCCI_HOME</key>
+		<string>@CRUCCI_HOME@</string>
+		<key>PATH</key>
+		<string>@PATH@</string>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>@CRUCCI_HOME@</string>
+	<!-- start at login; restart only after an exit other than 0 (a crash): STOP, HALT and a signal exit 0 -->
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
+	<key>ExitTimeOut</key>
+	<integer>30</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<!-- 077: every file it makes is the user's alone -->
+	<key>Umask</key>
+	<integer>63</integer>
+	<!-- the run logs to its own bounded crucci.log; nothing else is kept -->
+	<key>StandardOutPath</key>
+	<string>/dev/null</string>
+	<key>StandardErrorPath</key>
+	<string>/dev/null</string>
+</dict>
+</plist>
