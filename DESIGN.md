@@ -342,7 +342,8 @@ that page only:
 - Four rooms (Workbench, Toolbox, Lab, Logbook) on the iron strip (`#231c19`), each a hot-core line icon, a condensed
   name and a line of what it holds; they lead to the sections below.
 - Crucci's Bench Notes, the news, on cream paper (`#fdefda`) in both themes: one row a note (date, title, arrow),
-  which opens under its row when its link is followed. The feed link reads Subscribe via Atom. The sections under it keep the iron or greensand ground.
+  which opens under its row when its link is followed. The feed link reads Subscribe via Atom. The sections under
+  it keep the iron or greensand ground.
 - Home is open to every browser. The browser gate and the terms come up when an install, update, backup or restore
   starts, and Continue goes on to that page.
 

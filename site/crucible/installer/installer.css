@@ -121,7 +121,8 @@ main { flex: 1; }
 .tip-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .1rem 1rem; margin-bottom: .35rem; }
 .tip-title { margin: 0; color: var(--cream-ink); font-weight: 700; }
 .tip-rows { display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; }
-.tip-rows li { display: grid; grid-template-columns: 1.15rem auto 1rem auto; align-items: center; justify-content: start; gap: .5rem; }
+/* the text column shrinks and wraps, so a row never runs past the plate onto the artwork */
+.tip-rows li { display: grid; grid-template-columns: 1.15rem minmax(0, max-content) 1rem auto; justify-content: start; align-items: center; gap: .5rem; }
 .tip-rows svg { width: 1.15rem; height: 1.15rem; color: var(--hot); }
 .tip-rows .tip-to { width: 1rem; height: 1rem; color: var(--cream-dim); }
 .tip-rows b { color: var(--cream-ink); }
@@ -165,9 +166,8 @@ main { flex: 1; }
 .notes-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding-bottom: 1.2rem;
 	border-bottom: 1.5px solid var(--paper-ink); }
 .notes h2 { margin: 0; font: 800 clamp(2.3rem, 3.6vw, 3.6rem)/.9 var(--cast); text-transform: uppercase; letter-spacing: -.01em; }
-.notes-all { display: inline-flex; white-space: nowrap; align-items: center; gap: .15rem; color: var(--paper-ink); font-size: clamp(1.05rem, 1.45vw, 1.45rem);
+.notes-all { display: inline-flex; white-space: nowrap; align-items: center; gap: .45rem; color: var(--paper-ink); font-size: clamp(1.05rem, 1.45vw, 1.45rem);
 	font-weight: 600; text-decoration-thickness: 1.5px; }
-.notes-all { gap: .45rem; }
 .notes-all svg { width: 1em; height: 1em; flex: none; }
 .notes-all:hover { color: var(--paper-link); }
 .notes a:focus-visible { outline-color: var(--paper-link); }
@@ -292,6 +292,15 @@ p { text-wrap: pretty; }
 	.band .theme-toggle { margin-left: auto; }
 	.rooms-in { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: .4rem; }
 	.room-link:nth-child(3) { border-left: 0; padding-left: 0; }
+	/* the tip in a narrow hero column, and on phones: Crucci beside its title, the two rows at full width under them */
+	.tip { grid-template-columns: auto minmax(0, 1fr); row-gap: .7rem; }
+	.tip-text { display: contents; }
+	.tip-face { width: 3.5rem; height: 3.5rem; }
+	.tip-face img { width: 20rem; left: -8rem; top: -3.7rem; }
+	.tip-head { flex-direction: column; align-items: flex-start; margin: 0; }
+	.tip-rows { grid-column: 1 / -1; }
+	.tip-rows li { grid-template-columns: 1.15rem minmax(0, 1fr) 1rem 3.8rem; gap: .4rem; }
+	.hero-copy { padding-right: 1rem; }
 	.benches { grid-template-columns: 1fr 1fr; }
 	.bench.quiet { grid-column: 1 / -1; }
 }
@@ -322,14 +331,7 @@ p { text-wrap: pretty; }
 	.hero-actions .btn.hot { background: transparent; color: var(--cream-ink); border-color: var(--cream-ink); }
 	.hero-actions .btn.hot:hover { background: rgb(251 241 223 / 10%); }
 	.hero-links .hero-try { display: none; }
-	/* the tip: Crucci beside its title, the two rows at full width under them */
-	.tip { max-width: none; grid-template-columns: auto 1fr; row-gap: .7rem; }
-	.tip-text { display: contents; }
-	.tip-face { width: 3.5rem; height: 3.5rem; }
-	.tip-face img { width: 20rem; left: -8rem; top: -3.7rem; }
-	.tip-head { flex-direction: column; align-items: flex-start; margin: 0; }
-	.tip-rows { grid-column: 1 / -1; }
-	.tip-rows li { grid-template-columns: 1.15rem minmax(0, 1fr) 1rem 4.2rem; }
+	.tip { max-width: none; }
 	.room-what { white-space: normal; }
 	.rooms-in { grid-template-columns: 1fr; padding-block: .4rem; }
 	.room-link, .room-link:first-child, .room-link:nth-child(3) { border-left: 0; padding: .9rem 0; border-top: 1px solid var(--strip-line); }

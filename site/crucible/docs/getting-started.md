@@ -24,7 +24,8 @@ The [Radios](radios.md) page shows the steps for update mode and the features th
 Keep a copy of your channels before you change the firmware.
 
 - **Radio with the manufacturer's firmware:** save your channels in a file with the CPS of the manufacturer. The
-  installer asks for this in its **Save your channels** step. After the install, the installer makes a backup.
+  installer asks for this in its **Save your channels** step. The installer also makes a backup file. On some radios
+  it makes the backup before the install, and on other radios immediately after the install. Keep the file.
 - **Radio with RadioFoundry or Crucible:** click **Make a backup** on the front page. Keep the .zip file.
 
 Refer to [Backup and restore](update.md#backup-and-restore).
@@ -43,10 +44,12 @@ The site shows its terms one time on each computer. Then the steps for your radi
 
 ## 4. Write your first channels
 
-1. Open the [**Codeplug** page](../channels/index.html).
-2. Click **Read from Radio** and select the port.
-3. Add or change channels, zones and contacts.
-4. Click **Write to Radio**.
+1. Connect the radio with the programming cable. Set the radio to USB serial mode, not network mode.
+2. Open the [**Codeplug** page](../channels/index.html).
+3. Click **Read from Radio** and select the port.
+4. Add or change channels, zones and contacts.
+5. Click **Write to Radio**.
+6. Select the data to write, then click **Write to Radio** again.
 
 Refer to [Channels, zones and contacts](channels.md#the-codeplug-page).
 

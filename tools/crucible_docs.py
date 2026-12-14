@@ -207,7 +207,9 @@ def fill_inline(text, ctx, where):
             bid = key[len('boards/'):]
             if bid not in ctx['names']:
                 raise DocsError(f'{where}: {m.group(0)} is not a Crucible radio')
-            return ctx.get('radio_names', {}).get(bid) if radio_id(ctx, bid) == bid else ctx['names'][bid]
+            if radio_id(ctx, bid) == bid:		# a radio's own id names the radio, without its build's chip
+                return ctx.get('radio_names', {}).get(bid) or ctx['names'][bid]
+            return ctx['names'][bid]
         if key == 'radios':
             return names_list(radio_list(ctx))
         if key == 'latest':
