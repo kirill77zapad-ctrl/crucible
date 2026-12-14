@@ -131,16 +131,25 @@ h3 { font-weight: 650; }
 .cx-band :focus-visible { outline-color: var(--iron); }
 
 /* The menu: the tools beside the update flow. The current page takes the bottom edge, in iron: flame does not read
-   on hot-core. Below 34rem the menu takes its own row under the mark. */
+   on hot-core. Below 43rem the menu takes its own row under the mark. */
 .cx-nav { display: flex; gap: .25rem; margin-left: auto; }
 .cx-nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 .7rem; border-radius: 4px; color: var(--iron);
 	font-size: .95rem; font-weight: 650; text-decoration: none; }
 .cx-nav a:hover { background: rgb(26 18 12 / 10%); }
 .cx-nav a[aria-current="page"] { border-radius: 4px 4px 0 0; box-shadow: inset 0 -2px 0 var(--iron); }
-@media (max-width: 34rem) {
+@media (max-width: 43rem) {
 	.cx-band .wrap { flex-wrap: wrap; row-gap: 0; }
-	.cx-nav { order: 3; flex-basis: 100%; flex-wrap: wrap; gap: 0; margin: 0 -.55rem; padding-bottom: .3rem; }
-	.cx-nav a { padding: 0 .55rem; white-space: nowrap; }
+	/* one grid of equal cells, three to a row on a phone and fewer when narrower or zoomed: no link alone on a row */
+	.cx-nav { order: 3; flex-basis: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0;
+		margin: 0 -.55rem; padding-bottom: .3rem; }
+	.cx-nav a { min-height: 44px; padding: 0 .55rem; white-space: nowrap; }
+	.cx-band .theme-toggle { width: 44px; height: 44px; }
+}
+@media (max-width: 24rem) {
+	.cx-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 13rem) {
+	.cx-nav { grid-template-columns: 1fr; }
 }
 
 /* The page head: what this page does, in one line */

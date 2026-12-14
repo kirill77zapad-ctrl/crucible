@@ -61,6 +61,7 @@ a { color: var(--link); text-underline-offset: .2em; text-decoration-thickness: 
 .cx-nav a, .band-out { display: inline-flex; align-items: center; gap: .3rem; min-height: 44px; padding: 0 .75rem;
 	border-radius: 3px; color: var(--cream-ink); font-size: 1.15rem; font-weight: 500; text-decoration: none; white-space: nowrap; }
 .cx-nav a:hover, .band-out:hover { background: rgb(255 255 255 / 8%); }
+.cx-nav .band-out { margin-left: .9rem; }
 .cx-nav a[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--flame); border-radius: 3px 3px 0 0; }
 .band-out svg { width: 1.05em; height: 1.05em; }
 .band .theme-toggle { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; margin-left: .4rem;
@@ -82,21 +83,50 @@ main { flex: 1; }
 	background: rgb(17 12 9 / 82%); color: var(--cream-dim); font-size: clamp(.9rem, 1.05vw, 1.05rem); line-height: 1.3; }
 .hero-art figcaption b { color: var(--cream-ink); font: 700 1.3em/1 var(--cast); letter-spacing: .02em; text-transform: uppercase; }
 .hero-copy { grid-column: 1; grid-row: 1; position: relative; z-index: 1; align-self: center;
-	padding: 3vw 0 3.5vw var(--gutter); }
+	padding: 2.4vw 0 2.6vw var(--gutter); }
 .hero h1 { margin: 0; font: 800 clamp(4.75rem, 8.9vw, 9.5rem)/.8 var(--cast); letter-spacing: -.012em; text-transform: uppercase;
 	color: var(--cream-ink); white-space: nowrap; }
+/* Computers: the comp's tall casting. Barlow Condensed is wider than the comp's lettering, so the word keeps the comp's
+   column width and is drawn 1.42 times as tall; the margin gives the stretched height back to the layout. */
+@media (min-width: 44.01rem) {
+	.hero h1 { font-size: clamp(4.75rem, 9.4vw, 10rem); transform: scaleY(1.42); transform-origin: 0 0;
+		margin-bottom: calc(.42 * .8em + .12em); }
+}
 .hero-lead { margin: clamp(.9rem, 1.6vw, 1.6rem) 0 0; max-width: 17em; font-size: clamp(1.3rem, 2.35vw, 2.35rem); line-height: 1.2;
 	font-weight: 500; color: var(--cream-ink); text-wrap: balance; }
-.hero-actions { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: clamp(1.25rem, 2.2vw, 2.2rem); }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: clamp(1.25rem, 1.9vw, 1.9rem); }
 .hero .btn.big { min-height: clamp(3.1rem, 3.7vw, 3.6rem); padding: 0 clamp(1.25rem, 1.9vw, 1.9rem); min-width: clamp(11rem, 15.2vw, 15rem);
 	font: 600 clamp(1.3rem, 1.75vw, 1.75rem)/1 var(--cast); }
 .hero .btn.line { color: var(--cream-ink); border-color: var(--cream-ink); }
 .hero .btn.line:hover { background: rgb(251 241 223 / 10%); }
-.hero-try { display: inline-flex; align-items: center; gap: 1.1rem; margin-top: clamp(1.25rem, 2.3vw, 2.2rem); color: var(--cream-ink);
-	font-size: clamp(1.1rem, 1.45vw, 1.45rem); font-weight: 500; text-decoration: none; }
-.hero-try svg { width: .8em; height: .8em; }
-.hero-try span { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: .28em; }
-.hero-try:hover span { color: var(--flame); }
+/* Under the tip: the simulator and the radio list, plain links on the night ground */
+.hero-links { display: flex; flex-wrap: wrap; gap: 0 2.2rem; margin: clamp(.6rem, 1vw, 1rem) 0 0; }
+.hero-links a { display: inline-flex; align-items: center; gap: .8rem; min-height: 44px; color: var(--cream-ink);
+	font-size: clamp(1.05rem, 1.3vw, 1.35rem); font-weight: 500; text-decoration: none; }
+.hero-links svg { width: .8em; height: .8em; flex: none; }
+.hero-fit svg { width: 1.1em; height: 1.1em; }
+.hero-links span { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: .28em; }
+.hero-links a:hover span { color: var(--flame); }
+.hero .hero-try-phone, .hero-need { display: none; }
+.hero-try-phone svg { width: .75em; height: .75em; margin-right: .7rem; }
+
+/* Crucci's Bench Tip, beside the Install and Update choice: which door fits the firmware on the radio now. Crucci's
+   face is the hero artwork itself, cropped by its frame, so the tip costs no new image. */
+.tip { display: grid; grid-template-columns: auto 1fr; gap: 1rem; align-items: center; max-width: 31rem;
+	margin-top: clamp(1rem, 1.4vw, 1.25rem); padding: .75rem 1rem; border: 1px solid var(--strip-line); border-radius: 3px;
+	background: rgb(35 28 25 / 78%); color: var(--cream-dim); font-size: .975rem; line-height: 1.35; }
+.tip-face { position: relative; width: 4.25rem; height: 4.25rem; overflow: hidden; border-radius: 2px; border: 1px solid var(--strip-line);
+	background: var(--night); }
+.tip-face img { position: absolute; width: 24rem; height: auto; max-width: none; left: -9.6rem; top: -4.4rem; }
+.tip-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .1rem 1rem; margin-bottom: .35rem; }
+.tip-title { margin: 0; color: var(--cream-ink); font-weight: 700; }
+.tip-rows { display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+.tip-rows li { display: grid; grid-template-columns: 1.15rem auto 1rem auto; align-items: center; justify-content: start; gap: .5rem; }
+.tip-rows svg { width: 1.15rem; height: 1.15rem; color: var(--hot); }
+.tip-rows .tip-to { width: 1rem; height: 1rem; color: var(--cream-dim); }
+.tip-rows b { color: var(--cream-ink); }
+.tip-more { color: var(--cream-ink); font-size: .9375rem; text-decoration-thickness: 1px; }
+.tip-more:hover { color: var(--flame); }
 
 /* The four rooms: links to the sections below, on the iron strip */
 .rooms { background: var(--strip); color: var(--cream-ink); }
@@ -137,7 +167,8 @@ main { flex: 1; }
 .notes h2 { margin: 0; font: 800 clamp(2.3rem, 3.6vw, 3.6rem)/.9 var(--cast); text-transform: uppercase; letter-spacing: -.01em; }
 .notes-all { display: inline-flex; white-space: nowrap; align-items: center; gap: .15rem; color: var(--paper-ink); font-size: clamp(1.05rem, 1.45vw, 1.45rem);
 	font-weight: 600; text-decoration-thickness: 1.5px; }
-.notes-all svg { width: 1em; height: 1em; }
+.notes-all { gap: .45rem; }
+.notes-all svg { width: 1em; height: 1em; flex: none; }
 .notes-all:hover { color: var(--paper-link); }
 .notes a:focus-visible { outline-color: var(--paper-link); }
 .news-list { margin: 0; }
@@ -258,7 +289,7 @@ p { text-wrap: pretty; }
 @media (max-width: 68rem) {
 	.band .in { flex-wrap: wrap; row-gap: 0; padding-block: .3rem; }
 	.cx-nav { order: 3; flex-basis: 100%; margin-left: -.75rem; flex-wrap: wrap; }
-	.band-out { margin-left: auto; }
+	.band .theme-toggle { margin-left: auto; }
 	.rooms-in { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: .4rem; }
 	.room-link:nth-child(3) { border-left: 0; padding-left: 0; }
 	.benches { grid-template-columns: 1fr 1fr; }
@@ -269,10 +300,13 @@ p { text-wrap: pretty; }
 @media (max-width: 44rem) {
 	.band .in { column-gap: .4rem; }
 	.band .word { font-size: 2.1rem; }
-	.band .theme-toggle { width: calc(44px + .6rem); padding-left: .6rem; margin-left: 0; }
+	.band .theme-toggle { width: calc(44px + .6rem); padding-left: .6rem; margin-left: auto; }
 	.band svg.mark { width: 26px; height: 30px; }
+	/* the menu as one grid of equal cells: three to a row on a phone, two or one when the page is narrower or zoomed,
+	   so no link is left alone on a row and every cell keeps its 44px height */
+	.cx-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0 0 .35rem -.55rem; }
 	.cx-nav a, .band-out { font-size: 1rem; padding: 0 .55rem; }
-	.cx-nav { margin-left: -.55rem; }
+	.cx-nav .band-out { margin-left: 0; }
 	.hero { display: block; min-height: 0; }
 	.hero-art { margin: 0; }
 	.hero-art img { height: auto; aspect-ratio: 966 / 595; object-position: 50% 50%;
@@ -280,8 +314,23 @@ p { text-wrap: pretty; }
 	.hero-art figcaption { bottom: auto; top: .75rem; right: .75rem; }
 	.hero-copy { margin-top: -2.5rem; padding: 0 var(--gutter) 2rem; }
 	.hero h1 { font-size: clamp(4.5rem, 27vw, 8rem); }
-	.hero-actions { gap: .8rem; }
+	.hero-actions { gap: .8rem; margin-top: 1.1rem; }
 	.hero-actions .btn { flex: 1 1 12rem; }
+	/* a phone cannot install: the simulator leads, and the install and update doors step back to outline buttons */
+	.hero .hero-try-phone { display: flex; width: 100%; margin-top: 1.3rem; }
+	.hero-need { display: block; margin: .8rem 0 0; color: var(--cream-dim); font-size: .95rem; }
+	.hero-actions .btn.hot { background: transparent; color: var(--cream-ink); border-color: var(--cream-ink); }
+	.hero-actions .btn.hot:hover { background: rgb(251 241 223 / 10%); }
+	.hero-links .hero-try { display: none; }
+	/* the tip: Crucci beside its title, the two rows at full width under them */
+	.tip { max-width: none; grid-template-columns: auto 1fr; row-gap: .7rem; }
+	.tip-text { display: contents; }
+	.tip-face { width: 3.5rem; height: 3.5rem; }
+	.tip-face img { width: 20rem; left: -8rem; top: -3.7rem; }
+	.tip-head { flex-direction: column; align-items: flex-start; margin: 0; }
+	.tip-rows { grid-column: 1 / -1; }
+	.tip-rows li { grid-template-columns: 1.15rem minmax(0, 1fr) 1rem 4.2rem; }
+	.room-what { white-space: normal; }
 	.rooms-in { grid-template-columns: 1fr; padding-block: .4rem; }
 	.room-link, .room-link:first-child, .room-link:nth-child(3) { border-left: 0; padding: .9rem 0; border-top: 1px solid var(--strip-line); }
 	.room-link:first-child { border-top: 0; }
@@ -293,4 +342,22 @@ p { text-wrap: pretty; }
 	.news-post::after { grid-column: 2; grid-row: 1 / 3; }
 	.benches, .browsers { grid-template-columns: 1fr; }
 	.shelf a { flex-direction: column; align-items: flex-start; gap: .6rem; }
+	.notes-head { flex-wrap: wrap; }
+	.notes-all { white-space: normal; }
+}
+
+/* The narrowest phones and zoomed pages: a smaller wordmark keeps the theme switch on the first row */
+@media (max-width: 24rem) {
+	.cx-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 22rem) {
+	.band .word { font-size: 1.75rem; }
+}
+@media (max-width: 13rem) {
+	.cx-nav { grid-template-columns: 1fr; }
+	.hero .btn.big { min-width: 0; }
+	.room-link { grid-template-columns: auto minmax(0, 1fr); }
+	.room-name { overflow-wrap: anywhere; }
+	.room-what { display: block; }
+	.room-what svg { vertical-align: middle; margin-left: .3rem; }
 }
