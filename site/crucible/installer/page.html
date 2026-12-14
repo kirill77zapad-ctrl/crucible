@@ -1,7 +1,9 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 David Behnke -->
-<!-- Crucible's front page (ADR 001, revision 2: install and update): tools/crucible_site.py fills {{...}} and writes it as index.html -->
+<!-- Crucible's front page (ADR 001, revision 2: install and update): tools/crucible_site.py fills {{...}} and writes it
+     as index.html. Home is the public face; the browser gate and the terms come up when a visitor starts an install,
+     an update, a backup or a restore. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -9,43 +11,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{name}} · Install and update</title>
 <meta name="description" content="{{tagline}}">
-<meta name="theme-color" content="#ff7738">
+<meta name="theme-color" content="#120e0c">
 <meta name="robots" content="noindex">
 <link rel="icon" href="crucible/icon-32.png?v={{assets}}" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="crucible/icon-180.png?v={{assets}}">
-<link rel="preload" href="crucible/fonts/barlow-condensed-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="crucible/fonts/barlow-condensed-800-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="crucible/art/crucci-bench.webp?v={{assets}}" as="image" type="image/webp">
 <link rel="stylesheet" href="crucible/installer/installer.css?v={{assets}}">
 <script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 	<defs>
-		<symbol id="handheld" viewBox="0 0 60 120">
-			<g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
-				<path d="M15 34V6a3 3 0 0 1 6 0v28"/>
-				<rect x="36" y="22" width="9" height="12" rx="2"/>
-				<rect x="8" y="34" width="44" height="82" rx="6"/>
-				<rect x="14" y="42" width="32" height="20" rx="2"/>
-				<path d="M15 72h6M27 72h6M39 72h6M15 82h6M27 82h6M39 82h6M15 92h6M27 92h6M39 92h6M15 102h6M27 102h6M39 102h6"/>
-			</g>
-		</symbol>
-		<symbol id="arrow" viewBox="0 0 40 40"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M20 33V9M10 18l10-10 10 10"/></symbol>
 		<symbol id="mark" viewBox="0 0 70 80"><path fill="currentColor" fill-rule="evenodd" d="M9 0H22V18H55Q65 18 65 28V34H70V47H65V70Q65 80 55 80H14Q4 80 4 70V49H0V35H4V26Q4 21 9 19Z M15 44H25Q23 36 38 26Q36 33 42 36Q47 38 46 44H55L49 65Q47 70 41 70H29Q22 70 20 64Z"/></symbol>
+		<symbol id="go" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12h15M13 6l6 6-6 6"/></symbol>
+		<symbol id="out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7M9 7h8v8"/></symbol>
+		<symbol id="i-handheld" viewBox="0 0 48 80"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M17 22V3"/><rect x="7" y="22" width="34" height="55" rx="5"/><path d="M15 34h18M15 41h18M15 48h18M15 55h18M15 62h18"/></g></symbol>
+		<symbol id="i-toolbox" viewBox="0 0 80 60"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M27 15V8h26v7"/><rect x="4" y="15" width="72" height="40" rx="4"/><path d="M4 31h72"/><rect x="21" y="26" width="9" height="11" rx="1.5"/><rect x="50" y="26" width="9" height="11" rx="1.5"/></g></symbol>
+		<symbol id="i-flask" viewBox="0 0 60 70"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M21 4h18M24 4v22L5 62a3 3 0 0 0 3 4h44a3 3 0 0 0 3-4L36 26V4"/><path d="M13 46h34"/><circle cx="24" cy="56" r="3"/><circle cx="34" cy="51" r="2"/></g></symbol>
+		<symbol id="i-book" viewBox="0 0 76 56"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M38 12C30 5 18 4 5 6v42c13-2 25-1 33 6 8-7 20-8 33-6V6c-13-2-25-1-33 6Z"/><path d="M38 12v42"/></g></symbol>
 	</defs>
 </svg>
 
 <header class="band"><div class="in">
 	<a class="brand" href="./"><svg class="mark" viewBox="0 0 70 80" aria-hidden="true"><use href="#mark"/></svg><span class="word">{{name}}</span></a>
 	{{nav}}
-	<button class="theme-toggle" type="button" aria-label="Change light and dark" title="Change light and dark"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg></button>
+	<a class="band-out" href="{{repo}}">GitHub<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#out"/></svg></a>
+	<button class="theme-toggle" type="button" aria-label="Switch light and dark" title="Switch light and dark"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.6M12 19.9v2.6M1.5 12h2.6M19.9 12h2.6M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></g></svg></button>
 </div></header>
 
 <main>
 
-<noscript><div class="narrow"><h1>Turn on JavaScript</h1><p class="lead">The installer cannot operate without JavaScript.</p></div></noscript>
-
-<section data-screen="gate">
+<section data-screen="gate" hidden>
 	<div class="narrow">
+		<a class="back" href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg>Home</a>
 		<h1>Use Chrome or Edge</h1>
 		<p class="lead">This browser cannot connect to a radio. Open this page on a computer in one of these browsers.</p>
 		<div class="browsers">
@@ -57,8 +56,9 @@
 	</div>
 </section>
 
-<section data-screen="terms">
+<section data-screen="terms" hidden>
 	<div class="narrow">
+		<a class="back" href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg>Home</a>
 		<h1>Before you start</h1>
 		<p class="lead">Read these four items. The installer shows them one time on this computer.</p>
 		<ol class="terms">
@@ -73,54 +73,64 @@
 	</div>
 </section>
 
-<section data-screen="home" class="home">
-	<h1>What do you want to do?</h1>
-	<div class="doors">
-		<a class="door" href="update.html#install">
-			<span class="art"><svg viewBox="0 0 60 120" aria-hidden="true"><use href="#handheld"/></svg><svg class="lit" viewBox="0 0 70 80" aria-hidden="true"><use href="#mark"/></svg></span>
-			<h2>Install {{name}}</h2>
+<div data-screen="home" class="home">
+
+<section class="hero" aria-labelledby="hero-title">
+	<figure class="hero-art">
+		<img src="crucible/art/crucci-bench.webp?v={{assets}}" width="966" height="595" fetchpriority="high"
+			alt="A raccoon at a radio bench under a work lamp, with a headset on and a handheld radio in one paw">
+		<figcaption>Meet <b>Crucci the Bandit</b>, at the workbench</figcaption>
+	</figure>
+	<div class="hero-copy">
+		<h1 id="hero-title">{{name}}</h1>
+		<p class="hero-lead">Experimental DMR firmware for curious operators.</p>
+		<div class="hero-actions">
+			<a class="btn hot big" href="update.html#install" data-flow>Install {{name}}</a>
+			<a class="btn line big" href="update.html" data-flow>Update {{name}}</a>
+		</div>
+		<a class="hero-try" href="try/index.html"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1.5v13L14.5 8z"/></svg><span>Try it in your browser</span></a>
+	</div>
+</section>
+
+<nav class="rooms" aria-label="Sections of this page"><div class="rooms-in">
+	<a class="room-link" href="#workbench"><svg class="room-icon" viewBox="0 0 48 80" aria-hidden="true"><use href="#i-handheld"/></svg><span class="room-name">Workbench</span><span class="room-what">Install, update, backup &amp; restore<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg></span></a>
+	<a class="room-link" href="#toolbox"><svg class="room-icon" viewBox="0 0 80 60" aria-hidden="true"><use href="#i-toolbox"/></svg><span class="room-name">Toolbox</span><span class="room-what">Codeplug, satellites &amp; voice<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg></span></a>
+	<a class="room-link" href="#lab"><svg class="room-icon" viewBox="0 0 60 70" aria-hidden="true"><use href="#i-flask"/></svg><span class="room-name">Lab</span><span class="room-what">Simulator &amp; experimental features<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg></span></a>
+	<a class="room-link" href="#logbook"><svg class="room-icon" viewBox="0 0 76 56" aria-hidden="true"><use href="#i-book"/></svg><span class="room-name">Logbook</span><span class="room-what">Releases &amp; field reports<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg></span></a>
+</div></nav>
+
+<section class="notes" id="logbook" aria-labelledby="news-title"><div class="notes-in">
+	<div class="notes-head">
+		<h2 id="news-title">Crucci’s Bench Notes</h2>
+		<a class="notes-all" href="news.xml">All notes<span class="vh"> (Atom feed)</span><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#out"/></svg></a>
+	</div>
+	<div class="news-list" id="news-list">
+{{news}}
+	</div>
+	{{news_more}}
+	<p class="notes-links"><a href="{{repo}}/releases">Releases on GitHub</a><a href="{{issues}}">Report a problem</a><a href="{{community}}">Discord community</a><a href="{{repo}}">Source on GitHub</a></p>
+</div></section>
+
+<section class="room" id="workbench" aria-labelledby="workbench-title"><div class="room-in">
+	<h2 id="workbench-title">Workbench</h2>
+	<p class="room-lead">Install {{name}}, update it, or keep a backup of a radio. Use Chrome or Edge on a computer, and the programming cable of the radio.</p>
+	<noscript><p class="caution">The installer cannot operate without JavaScript. Turn on JavaScript to install, update, back up or restore a radio.</p></noscript>
+	<div class="benches">
+		<a class="bench" href="update.html#install" data-flow>
+			<h3>Install {{name}}</h3>
 			<p>My radio has the manufacturer's firmware.</p>
 			<span class="btn hot">Install</span>
 		</a>
-		<a class="door" href="update.html">
-			<span class="art"><svg viewBox="0 0 60 120" aria-hidden="true"><use href="#handheld"/></svg><svg class="arrow" viewBox="0 0 40 40" aria-hidden="true"><use href="#arrow"/></svg></span>
-			<h2>Update to {{name}}</h2>
+		<a class="bench" href="update.html" data-flow>
+			<h3>Update to {{name}}</h3>
 			<p>My radio has RadioFoundry or {{name}}.</p>
-			<span class="btn hot">Update</span>
+			<span class="btn line">Update</span>
 		</a>
-		<div class="door-more">
+		<div class="bench quiet">
+			<h3>Backup and restore</h3>
 			<p>Save the firmware, channels and calibration of a radio in a file. Put the file back on the radio.</p>
-			<a class="btn quiet" href="update.html#backup">Make a backup</a>
-			<a class="btn quiet" href="update.html#restore">Restore</a>
+			<div class="bench-actions"><a class="btn line" href="update.html#backup" data-flow>Make a backup</a><a class="btn line" href="update.html#restore" data-flow>Restore</a></div>
 		</div>
-		<a class="door wide" href="try/index.html">
-			<span class="text">
-				<h2>Try {{name}}</h2>
-				<p>Use the menus of a radio in this browser. It is a simulation. You do not need a radio.</p>
-			</span>
-			<span class="btn quiet">Try it</span>
-		</a>
-		<a class="door wide" href="channels/index.html">
-			<span class="text">
-				<h2>Codeplug</h2>
-				<p>Edit channels, zones and contacts. One file works on every {{name}} radio. Import and export CSV lists.</p>
-			</span>
-			<span class="btn quiet">Edit channels</span>
-		</a>
-		<a class="door wide" href="tools/satellite/index.html">
-			<span class="text">
-				<h2>Satellites</h2>
-				<p>Load new satellite data on a radio with RadioFoundry or {{name}}. A firmware update is not necessary. The radio must have the satellite feature.</p>
-			</span>
-			<span class="btn quiet">Load satellites</span>
-		</a>
-		<a class="door wide" href="tools/voice/index.html">
-			<span class="text">
-				<h2>Voice prompts</h2>
-				<p>Load a voice pack on a radio with a {{name}} build that has voice prompts. The radio speaks its channel, menus and status.</p>
-			</span>
-			<span class="btn quiet">Load a voice pack</span>
-		</a>
 	</div>
 	<div class="policy">
 		<p><b>Use {{name}} only if you accept opinionated features. Some features are not tested.</b></p>
@@ -129,23 +139,47 @@
 		<p>You can also install <a href="{{rf_flash}}">RadioFoundry</a> first and then update to {{name}}. To return to RadioFoundry, install RadioFoundry again. Then reset the settings of the radio.</p>
 		{{support_line}}
 	</div>
-	<div class="home-links"><a href="{{community}}">Discord community</a><a href="{{repo}}">GitHub</a><a href="{{issues}}">Report a problem</a></div>
+</div></section>
+
+<section class="room" id="toolbox" aria-labelledby="toolbox-title"><div class="room-in">
+	<h2 id="toolbox-title">Toolbox</h2>
+	<ul class="shelf">
+		<li><a href="channels/index.html">
+			<div class="text"><h3>Codeplug</h3><p>Edit channels, zones and contacts. One file works on every {{name}} radio. Import and export CSV lists.</p></div>
+			<span class="go">Edit channels<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg></span>
+		</a></li>
+		<li><a href="tools/satellite/index.html">
+			<div class="text"><h3>Satellites</h3><p>Load new satellite data on a radio with RadioFoundry or {{name}}. A firmware update is not necessary. The radio must have the satellite feature.</p></div>
+			<span class="go">Load satellites<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg></span>
+		</a></li>
+		<li><a href="tools/voice/index.html">
+			<div class="text"><h3>Voice prompts</h3><p>Load a voice pack on a radio with a {{name}} build that has voice prompts. The radio speaks its channel, menus and status.</p></div>
+			<span class="go">Load a voice pack<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg></span>
+		</a></li>
+	</ul>
+</div></section>
+
+<section class="room" id="lab" aria-labelledby="lab-title"><div class="room-in">
+	<h2 id="lab-title">Lab</h2>
+	<ul class="shelf">
+		<li><a href="try/index.html">
+			<div class="text"><h3>Try {{name}}</h3><p>Use the menus of a radio in this browser. It is a simulation. You do not need a radio.</p></div>
+			<span class="go">Try it<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg></span>
+		</a></li>
+		<li><a href="docs/features.html">
+			<div class="text"><h3>Features</h3><p>See each feature of {{name}}, the radios that have it and the page about it.</p></div>
+			<span class="go">Read the features<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg></span>
+		</a></li>
+	</ul>
 	<div class="fits">
-		<p class="label">For these radios</p>
+		<h3>For these radios</h3>
 		<ul>
 {{radios}}
 		</ul>
 	</div>
-</section>
+</div></section>
 
-<section class="news" aria-labelledby="news-title">
-	<h2 id="news-title">News</h2>
-	<p class="news-feed"><a href="news.xml">Atom feed</a></p>
-	<div class="news-list" id="news-list">
-{{news}}
-	</div>
-	{{news_more}}
-</section>
+</div><!-- /home -->
 
 </main>
 
