@@ -102,6 +102,15 @@
 
 @media (max-width: 44rem) {
 	.hx-symptoms, .hx-ways { grid-template-columns: 1fr; }
+	/* the files table as one block a file: no column off the side of a phone */
+	.hx .hx-files { min-width: 0; }
+	.hx-files thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+	.hx-files, .hx-files tbody, .hx-files tr, .hx-files th, .hx-files td { display: block; width: auto; }
+	.hx .hx-files th[scope="row"] { width: auto; }
+	.hx-files tr + tr { border-top: 1px solid var(--border); }
+	.hx-files th, .hx-files td { border: 0; }
+	.hx-files td::before { content: attr(data-label); display: block; margin-bottom: .15rem; color: var(--muted);
+		font-size: var(--text-sm); font-weight: 600; }
 	.hx-facts > div { grid-template-columns: 1fr; gap: var(--space-1); }
 	.hx-radio { padding: var(--space-4); }
 }

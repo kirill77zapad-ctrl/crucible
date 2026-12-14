@@ -130,6 +130,12 @@ WORDS = {
     'flash.storage.claim.retry': 'Try again',
     'flash.nav.finish_no_channels': 'Finish without channels',
     'report.something_wrong': 'Is there a problem?',
+    # Troubleshooting's reassurance: the shared words promise every radio a way back, but no one has confirmed one on
+    # each radio (help/index.html, Recovery by radio: Not confirmed)
+    'flash.help.calm_title': 'Update mode stays available.',
+    'flash.help.calm_text': 'The installer does not change the part of the radio that runs update mode. From update '
+                            'mode, the installer can usually write Crucible, your backup or the original firmware. '
+                            'Recovery and support, in the Help menu, gives the limits of your radio.',
     # Report a Problem saves a file only (data-reporting="off"): the shared words say it never holds firmware files or
     # backups, but the dialog offers them, selected, and the saved file holds each one left selected (report.js bundle)
     'report.text': 'The report is a .zip file on your computer. It contains the steps of this page, the errors and the '
