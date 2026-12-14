@@ -1340,7 +1340,7 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters 
 
 # AMBE+2 3600x2450 air frame FEC and interleaving (core/dmr/ambe), with vectors from the stock DM-1701 codec's FEC
 # and the DMR voice glue between the call stack, the FEC, the vocoder and the audio driver (fakes)
-TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambeVoiceDcTest ambeVoiceDcManualTest
+TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambeVoiceDcTest ambeVoiceDcManualTest ambeVoiceAgc2Test ambeVoiceDeessTest
 
 ambeFecTest: ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/dmr/ambe/ambeFec.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c
@@ -1355,6 +1355,12 @@ ambeVoiceLevelTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/sp
 AMBEDC  := $(CORE)/audio/rx_agc.c ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
 ambeVoiceDcTest: $(AMBEDC) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h
 	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC)
+# DMR's adaptive level revision 3 (CONFIG_TX_AGC2, core/dsp/tx_agc2.h) in place of the leveler's adaptive branch
+ambeVoiceAgc2Test: $(AMBEDC) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/tx_agc2.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h
+	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_AGC2=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC) -lm
+# ... with the de-esser after it (CONFIG_TX_DEESS, core/dsp/tx_deess.h): every tx_agc2 check again, then its own
+ambeVoiceDeessTest: $(AMBEDC) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/tx_agc2.h $(CORE)/dsp/tx_deess.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h
+	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_AGC2=1 -DCONFIG_TX_DEESS=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC) -lm
 ambeVoiceDcManualTest: $(AMBEDC) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h
 	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=0 -DCONFIG_TX_DC_BLOCK=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC)
 # The same with the voice capture built (CONFIG_VOICE_CAPTURE)
@@ -1379,12 +1385,15 @@ micGainTest: micGainTest.c $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(R
 	$(CC) $(CFLAGS) -DCONFIG_P25=1 -DCONFIG_IMBE=1 -I$(ROOT)/hal -Wshadow -o $@ micGainTest.c $(CORE)/radio/mic_gain.c
 
 # The DMR debug view must leave room for all existing fields in a single reply.
-TESTS   += dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest
+TESTS   += dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest dmrViewDeessTest
 DMRVIEW := dmrViewTest.c $(CORE)/debuglink/debuglink_view_dmr.c $(CORE)/debuglink/dl_fmt.c
 dmrViewTest: DMRVIEW_FLAGS := -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_AUDIO_PROBE=1
 dmrViewNoLimiterTest: DMRVIEW_FLAGS := -DCONFIG_AUDIO_PROBE=1
 dmrViewNoProbeTest: DMRVIEW_FLAGS := -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_AUDIO_PROBE=0
-dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest: $(DMRVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/mic_gain.h
+# With tx_agc2 and the de-esser (CONFIG_TX_AGC2, CONFIG_TX_DEESS): their keys still fit one reply
+dmrViewDeessTest: DMRVIEW_FLAGS := -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_AUDIO_PROBE=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_AGC2=1 \
+				   -DCONFIG_TX_DEESS=1
+dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest dmrViewDeessTest: $(DMRVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/mic_gain.h
 	$(CC) $(CFLAGS) $(DMRVIEW_FLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(DMRVIEW)
 
 # The debug link's Tier III view sections (core/debuglink/debuglink_t3.c): each fits a reply at its widest
@@ -1531,18 +1540,21 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambeVoiceDcTest ambeVoiceDcManualTest sigToneTest micGainTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest
+run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambeVoiceDcTest ambeVoiceDcManualTest ambeVoiceAgc2Test ambeVoiceDeessTest sigToneTest micGainTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest dmrViewDeessTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceLevelTest
 	./ambeVoiceCaptureTest
 	./ambeVoiceDcTest
 	./ambeVoiceDcManualTest
+	./ambeVoiceAgc2Test
+	./ambeVoiceDeessTest
 	./sigToneTest
 	./micGainTest
 	./dmrViewTest
 	./dmrViewNoLimiterTest
 	./dmrViewNoProbeTest
+	./dmrViewDeessTest
 	./refTrimTest
 	./speakerOutTest
 	./paKeyupTest

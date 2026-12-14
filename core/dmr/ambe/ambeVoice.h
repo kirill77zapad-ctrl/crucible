@@ -62,6 +62,10 @@ typedef struct {
 	uint32_t tx_mic_low_q8;	// lowest software mic gain in the latest transmission; 0 when unavailable
 	uint32_t tx_profile;	// ambe_tx_profile_t of the latest transmission
 	uint32_t tx_target_rms;	// its leveling target (relative to 32768), 0 = the manual gain with the peak limiter
+	uint32_t tx_agc2;	// 1: the latest transmission used DMR's adaptive level revision 3 (CONFIG_TX_AGC2)
+	uint32_t tx_agc2_capped;	// ... blocks its RMS cap (target + 2 dB) cut in that transmission
+	uint32_t tx_agc2_held;	// ... speech blocks its HF hold kept from raising the gain (a sibilant)
+	uint32_t tx_deess_blocks;	// ... blocks the de-esser cut (CONFIG_TX_DEESS)
 	uint32_t tx_frames;	// frames encoded
 	uint32_t tx_overflows;	// encoded frames dropped, queue full (the stack didn't pull)
 	// What the mic delivered in the latest transmission, block by block (20 ms), to tell speech from a cut or

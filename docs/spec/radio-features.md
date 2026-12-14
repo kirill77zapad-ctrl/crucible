@@ -597,6 +597,46 @@ target runs the same controller as P25 AGC (`tx_level_process`) and clears the c
 keys (`ambeVoiceTxProfile`); every other AMBE transmission (DMR, NXDN) uses the DMR profile. The profile is latched
 when the transmission starts.
 
+**Adaptive DMR level, revision 3 (`CONFIG_TX_AGC2`).** Revision 2 plus HF hold. Off by default; a downstream build turns it on per radio
+([feature matrix](../feature-matrix.md)). It replaces `tx_level_process`'s adaptive branch for a DMR-profile
+transmission with a target, and nothing else: Off (no target) keeps the manual gain with the peak limiter, and the NXDN
+and YSF profiles keep `tx_level_process`. The controller (`core/dsp/tx_agc2.h`) runs once per 20 ms block after the DC
+blocker:
+
+| Part | Behavior |
+|---|---|
+| Speech level | Tracks the talker's loud blocks; the speech gain is target minus that level, -24 to +33 dB. Rises 3 dB a block, falls 0.3 dB a speech block (3 dB for the first 30 speech blocks, 2.4 dB when recent speech peaks are 12 dB under it) |
+| Transients | A block 4 dB over the level cuts the gain at once; if such blocks stay rare (a click, pop or breath) the old level returns when they end, and a cut not confirmed by speech within 200 ms is undone. A low-frequency block (thump, handling) never moves the level |
+| HF hold | A speech block whose first-difference power is above its own power (a sibilant: /s/, /sh/) never lowers the level and uses none of the first 30 fast blocks, so the gain doesn't climb during an S, most of all at the start of a transmission. It still counts as speech for the peak, the confirmation and a rise of the level |
+| Noise | Minimum statistics over 1.6 s plus 1.5 dB. A block is speech only above -64 dBFS and 4.5 dB over the noise. Lift above the manual gain stops where the noise would pass -35 dBFS |
+| Peak limiter | Its own factor: cuts at once so no sample passes 28000, recovers 6 dB a block |
+| RMS cap | Every block's output RMS is at most the target + 2 dB, without state |
+| Start | Every transmission starts from the manual gain and an empty noise window; a target changed during a transmission, or set again after Off, starts it again |
+
+The debug link's `dmr_tx_audio` view adds `voice.tx_agc2` (1 when the latest transmission ran it),
+`voice.tx_agc2_capped` (blocks the RMS cap cut since it last started) and `voice.tx_agc2_held` (speech blocks HF hold
+kept, the whole transmission); `voice.tx_gain_q16`, `voice.tx_limited_blocks` (peak limiter cuts) and
+`voice.tx_mic_low_db` keep their meaning. The parameters come from simulation studies of one radio's DMR mic path
+(TTS speech, synthetic transients and noise); the radio's feature matrix row says where it is on.
+
+**De-esser (`CONFIG_TX_DEESS`).** Off by default; needs `CONFIG_TX_AGC2`, and a downstream build turns it on per
+radio ([feature matrix](../feature-matrix.md)). It runs on the blocks `tx_agc2` levels and on no others: Off, NXDN,
+YSF and the shared leveler never pass through it. `core/dsp/tx_deess.h`, once per 20 ms block after `tx_agc2`, so the
+leveler can't undo the cut:
+
+| Part | Behavior |
+|---|---|
+| Split | A 2-pole Butterworth high-pass at 2 kHz; the block is the rest plus the high part. With no cut the block leaves unchanged, sample for sample. No buffer and no added delay: the block is filtered once to measure and again from the same state to apply |
+| Detector | A block is cut only when its high part is over the target - 18 dB, no more than 3 dB under the rest of the block, and the block is 6 dB over the noise floor |
+| Cut | The smaller of the two excesses, at most 9 dB, on the high part only. A deeper cut ramps in over 2 ms, a shallower one over the block; a cut lifts at most 4 dB a block |
+| Noise floor | The minimum of the block levels, rising 0.3 dB a block, set by the first block of the transmission: steady hiss, a fan or noise at PTT is never cut. An S on the first block is left to HF hold |
+| Peaks | The output stays inside ±28000; the encoder peak (`voice.tx_enc_peak`) follows a block it changed |
+| Start | Starts again with `tx_agc2`: at every transmission, and when the target changes or comes back from Off |
+
+The debug link's `dmr_tx_audio` view adds `voice.tx_deess_blocks`: the blocks of the latest transmission it cut.
+Tuned on one split of TTS voices and checked on held-out voices and texts in simulation of one radio's DMR mic path
+(the 2026-12-14 de-esser study, its DS1); untested on a radio.
+
 **Mic test (`CONFIG_MIC_TEST`).** Settings > Talk & listen > Mic test meters the microphone with the transmitter
 off. The radio task borrows the receiver as the P25 parrot does: DMR mode, the mic routed to the PCM stream
 (`hal_radio_t.pcm_mic_route`), the stream started with the tester's callback (`core/audio/mic_test.c`). Local

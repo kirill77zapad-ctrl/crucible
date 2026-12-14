@@ -125,6 +125,18 @@ switch = "TX_DC_BLOCK"
 spec = "docs/spec/p25.md"
 source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c", "core/dmr/ambe/ambeVoice.c"]
 
+[feature.tx_agc2]
+switch = "TX_AGC2"
+spec = "docs/spec/radio-features.md"
+source = ["core/dsp/tx_agc2.h", "core/dmr/ambe/ambeVoice.c", "core/debuglink/debuglink_view_dmr.c"]
+manual = ["Digital AGC TX On, Mic gain 5, DMR. Key up and talk softly for 5 s: dmr_tx_audio reads voice.tx_agc2=1 and the far radio hears the soft voice at a normal level within about 1 s. Key up with a click or tap on the mic at the start, then talk softly: the click is no louder than the speech and the speech after it is not quiet (voice.tx_agc2_capped above 0). Key up again: the next over starts from Mic gain, not the last over's level. Digital AGC TX Off and DMR TX level Off: voice.tx_agc2=0 and the manual level as before. NXDN and YSF: voice.tx_agc2=0.", "Digital AGC TX On, DMR. Key up and start on an S (\"six sixty-six, testing the system\"): voice.tx_agc2_held is above 0 and the far radio hears the first S no louder than the vowels after it."]
+
+[feature.tx_deess]
+switch = "TX_DEESS"
+spec = "docs/spec/radio-features.md"
+source = ["core/dsp/tx_deess.h", "core/dmr/ambe/ambeVoice.c", "core/debuglink/debuglink_view_dmr.c"]
+manual = ["Digital AGC TX On, DMR. Key up and say \"she sells sea shells, six sixty-six\" at a normal level: dmr_tx_audio reads voice.tx_deess_blocks above 0, and the far radio hears the S softer than without the de-esser and the vowels unchanged. Key up with only a fan or hiss near the mic for 5 s: voice.tx_deess_blocks=0. Digital AGC TX Off and DMR TX level Off, or NXDN or YSF: voice.tx_deess_blocks=0."]
+
 [feature.mic_test]
 switch = "MIC_TEST"
 spec = "docs/spec/radio-features.md"

@@ -411,6 +411,14 @@
 #ifndef CONFIG_TX_DC_BLOCK
 #define CONFIG_TX_DC_BLOCK 0
 #endif
+// DMR's adaptive encoder input level, revision 3 (core/dsp/tx_agc2.h)
+#ifndef CONFIG_TX_AGC2
+#define CONFIG_TX_AGC2 0
+#endif
+// The de-esser after it (core/dsp/tx_deess.h)
+#ifndef CONFIG_TX_DEESS
+#define CONFIG_TX_DEESS 0
+#endif
 #ifndef CONFIG_TX_RUMBLE_FILTER
 #define CONFIG_TX_RUMBLE_FILTER 0
 #endif
@@ -842,6 +850,12 @@
 #endif
 #if CONFIG_TX_DC_BLOCK && !CONFIG_DMR
 #error "CONFIG_TX_DC_BLOCK needs CONFIG_DMR"
+#endif
+#if CONFIG_TX_AGC2 && !(CONFIG_TX_MIC_LIMITER && CONFIG_TX_DC_BLOCK)
+#error "CONFIG_TX_AGC2 needs CONFIG_TX_MIC_LIMITER and CONFIG_TX_DC_BLOCK"
+#endif
+#if CONFIG_TX_DEESS && !CONFIG_TX_AGC2
+#error "CONFIG_TX_DEESS needs CONFIG_TX_AGC2"
 #endif
 #if CONFIG_MIC_TEST && !CONFIG_DMR
 #error "CONFIG_MIC_TEST needs CONFIG_DMR"

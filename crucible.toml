@@ -93,7 +93,7 @@ note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NX
 # configurations: each switch here built off, so a release can drop it cleanly. Every other switch keeps its default and
 # is never built off: upstream's CI covers those. Host tests all run.
 [ci]
-matrix = ["P25", "P25_RX_SMOOTHING", "NXDN", "YSF", "YSF_VW", "YSF_POSITION", "M17", "MODE_SEARCH", "HOTSPOT", "HOTSPOT_SPLIT", "SFR", "DMR_IP_GATEWAY", "USB_NETWORK", "APRS", "SATELLITE_TLE", "TONE_SEARCH", "REPEATER_OPERATION", "ZONE_PRIORITY", "MDC1200", "MDC1200_RX", "APRS_SENT", "RSSI_GRAPH", "GPS_UTM", "MIC_TEST", "VOICE_PROMPTS", "BEEP", "CALLER_BIG", "SIGNAL_SLOPE", "HOME_COLORS", "HEARD_LIST", "HOME_KEYS", "MENU_GRID"]
+matrix = ["P25", "P25_RX_SMOOTHING", "TX_AGC2", "TX_DEESS", "NXDN", "YSF", "YSF_VW", "YSF_POSITION", "M17", "MODE_SEARCH", "HOTSPOT", "HOTSPOT_SPLIT", "SFR", "DMR_IP_GATEWAY", "USB_NETWORK", "APRS", "SATELLITE_TLE", "TONE_SEARCH", "REPEATER_OPERATION", "ZONE_PRIORITY", "MDC1200", "MDC1200_RX", "APRS_SENT", "RSSI_GRAPH", "GPS_UTM", "MIC_TEST", "VOICE_PROMPTS", "BEEP", "CALLER_BIG", "SIGNAL_SLOPE", "HOME_COLORS", "HEARD_LIST", "HOME_KEYS", "MENU_GRID"]
 # Best effort: features upstream maintains that Crucible ships but doesn't test on its radios. Their host tests run;
 # a failure is a warning in the release notes, not a blocker on its own (CRUCIBLE.md, "Releases")
 best_effort = ["DMR_IP_GATEWAY", "USB_NETWORK", "SATELLITE_TLE"]
