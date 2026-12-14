@@ -977,29 +977,65 @@ const OLD_FW = [
 ];
 const settle = async (e) => { for (let i = 0; i < 500 && !e.said; i++) await new Promise((done) => setTimeout(done, 5)); };
 
-test("a file's NXDN callsigns are left out of a write to firmware not verified for them, after it says so; the DMR database still goes", async () => {
-	for (const [name, fw, key] of OLD_FW) {
-		const e = editor(), b = withBoth(fw);
+// Firmware not verified for the directory (nxdn-iddb.md 5.4) holding one left by earlier firmware. The editor sends it
+// none, so a DMR write removes it: asked by unit ID after the codeplug's own are said to be held back. list: "foreign"
+// (a file with its own callsigns) or "local" (the radio's own, read, then a DMR change here); stop: the question
+// answered Cancel ("held", "loss") or none (every answer yes)
+async function heldWrite([name, fw, key], list, stop) {
+	const e = editor(), b = withBoth(fw);
+	const own = list === "foreign" ? [{ id: 5, call: "N5FILE" }] : CALLS;
+	if (list === "foreign") {
 		const file = withDb(codeplug("ALPHA", 9990001, 1), [DB[0]]);
-		nxdn.place(file, [{ id: 5, call: "N5FILE" }]);
+		nxdn.place(file, own);
 		e.open(file, { iddbChanged: true });
 		e.plug(b);
-		await e.ask();
-		const before = b.spi.slice();
-		await e.write({ ...ALL, iddb: true });
-		assert.equal(e.confirm?.text, key, `${name}: asked first`);
-		assert.ok(equal(b.spi, before), `${name}: nothing written before the answer`);
-		e.said = null;
-		e.confirm.go();
-		await settle(e);
-		assert.equal(e.said, "editor.write_done", name);
-		assert.equal(readHeader(b.spi).count, 1, `${name}: the file's DMR database`);
-		// the radio's old directory is not this codeplug's, and the file's never reached the radio
-		assert.notDeepEqual(nxdn.read(b.spi)?.units ?? null, [{ id: 5, call: "N5FILE" }], name);
-		assert.deepEqual(who(b.spi), ALPHA, `${name}: the codeplug went`);
-		// still the codeplug's, to save or to write to a radio that can show it
-		assert.deepEqual(nxdn.read(encode(e.model()).bytes).units, [{ id: 5, call: "N5FILE" }], name);
-		assert.equal(e.S.dbEdits.nxdn, true, name);
+	} else {
+		e.plug(b);
+		await e.read();
+		const users = Array.from({ length: 40 }, (_, i) => ({ id: 3100000 + i, call: `W${i}`, name: "A", last: "", city: "", state: "", country: "" }));
+		commitIddb(e.model(), planIddb(e.model(), importOp(users, { template: "{call}", textLen: 16 }), 0xE00000));
+		e.ctx.markIddb("dmr");
+	}
+	const before = b.spi.slice();
+	const tag = `${name}, ${list}, cancel at ${stop}`;
+	await e.ask();
+	e.confirm = null;
+	await e.write({ ...ALL, iddb: true });
+	assert.equal(e.confirm?.text, key, `${tag}: the codeplug's callsigns held back, said first`);
+	assert.ok(equal(b.spi, before), `${tag}: nothing written before the first answer`);
+	if (stop !== "held") {
+		const held = e.confirm;
+		e.confirm = null;
+		held.go();
+		assert.equal(e.confirm?.text, "editor.callerid.loss_ids", `${tag}: the radio's own callsigns, by unit ID`);
+		assert.ok(equal(b.spi, before), `${tag}: nothing written before the second answer`);
+		if (stop !== "loss") {
+			e.said = null;
+			const loss = e.confirm;
+			e.confirm = null;
+			loss.go();
+			await waitSaid(e);
+			assert.equal(e.said, "editor.write_done", tag);
+		}
+	}
+	if (stop) {
+		assert.ok(equal(b.spi, before), `${tag}: cancel writes nothing`);
+		assert.deepEqual(nxdn.read(b.spi).units, CALLS, `${tag}: the radio's directory kept`);
+	} else {
+		assert.equal(nxdn.read(b.spi), null, `${tag}: the radio's directory gone, with consent`);
+		assert.equal(readHeader(b.spi).count, list === "foreign" ? 1 : 40, `${tag}: the codeplug's DMR database`);
+		if (list === "foreign") assert.deepEqual(who(b.spi), ALPHA, `${tag}: the codeplug went`);
+	}
+	// the codeplug's own callsigns stay its own either way, to save or to write to a radio that can show them
+	assert.deepEqual(plain(nxdn.read(encode(e.model()).bytes).units), own, tag);
+	assert.equal(e.S.iddbChanged, true, tag);
+}
+
+test("firmware not verified for NXDN: a file's or the radio's own callsigns held back, then the radio's loss asked; cancel at either writes nothing", async () => {
+	for (const fw of OLD_FW) {
+		for (const list of ["foreign", "local"]) {
+			for (const stop of ["held", "loss", null]) await heldWrite(fw, list, stop);
+		}
 	}
 });
 
@@ -1051,9 +1087,13 @@ test("a DMR-only write to firmware not verified for NXDN never removes the radio
 			await e.write({ ...ALL, iddb: true });
 			assert.equal(e.confirm?.text, "editor.callerid.loss_ids", `${name}: asked first, by unit ID`);
 			assert.ok(equal(b.spi, before), `${name}: nothing written before the answer`);
-			if (answer === "cancel") continue;
+			if (answer === "cancel") {
+				assert.deepEqual(nxdn.read(b.spi).units, CALLS, `${name}: kept`);
+				continue;
+			}
 			assert.deepEqual(await yesToAll(e), ["editor.callerid.loss_ids"]);
 			assert.equal(readHeader(b.spi).count, 1, name);
+			assert.equal(nxdn.read(b.spi), null, `${name}: the radio's directory gone, with consent`);
 		}
 	}
 });

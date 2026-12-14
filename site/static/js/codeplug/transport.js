@@ -105,7 +105,6 @@ export function nxRanges(image, end = Infinity) {
 
 export const NXDN_ONLY = "nxdn";
 
-// The 4 KB blocks ranges touch, each with the parts of the ranges inside it: [[addr, [[a, b]]]]
 // The caller ID headers of an image as one string: the DMR ID database's header and the NXDN ID directory's where
 // that puts it (its records' CRC included). Two reads of a radio with the same key hold the same caller ID data
 export function callerIdKey(img) {
@@ -117,6 +116,7 @@ export function callerIdKey(img) {
 	return `${hex(b.subarray(IDDB_HEADER[0], IDDB_HEADER[1]))}/${hex(nx)}`;
 }
 
+// The 4 KB blocks ranges touch, each with the parts of the ranges inside it: [[addr, [[a, b]]]]
 export function blocksOf(ranges) {
 	const out = new Map();
 	for (const [a, b] of ranges) {
