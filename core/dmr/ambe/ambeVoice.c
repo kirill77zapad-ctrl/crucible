@@ -679,8 +679,12 @@ static void tx_block(const int16_t *mic)
 #endif
 		stats.tx_gain_q16 = mic_level.gain_q16;
 		stats.tx_limited_blocks = mic_level.limited_blocks;
+#if CONFIG_TX_AGC2
 		uint32_t applied = mic_level.gain_q16 >> 8;
 		uint16_t applied_q8 = (uint16_t)(applied > 0xFFFFu ? 0xFFFFu : applied);
+#else
+		uint16_t applied_q8 = (uint16_t)(mic_level.gain_q16 >> 8);
+#endif
 		if (applied_q8 < mic_low_q8) {
 			mic_low_q8 = applied_q8;
 		}

@@ -20,7 +20,12 @@ static const ambe_voice_stats_t voice = {
 	.tx_mic_low_q8 = CONFIG_TX_MIC_LIMITER ? 218 : 0,
 	.tx_mic_level_db = 51, .tx_mic_spread_db = 21, .tx_mic_zc = 84, .tx_mic_blocks = 300, .tx_mic_muted = 4,
 	.tx_profile = AMBE_TX_YSF, .tx_target_rms = 2068,
-	.tx_agc2 = 1, .tx_agc2_capped = 4294967295u, .tx_agc2_held = 4294967295u, .tx_deess_blocks = 4294967295u,
+#if CONFIG_TX_AGC2
+	.tx_agc2 = 1, .tx_agc2_capped = 4294967295u, .tx_agc2_held = 4294967295u,
+#endif
+#if CONFIG_TX_DEESS
+	.tx_deess_blocks = 4294967295u,
+#endif
 };
 
 static void health(dmr_modem_health_t *h)

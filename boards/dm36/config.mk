@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # Copyright (c) 2026 David Behnke
-# Staged adaptive DMR TX level and de-esser after mic path review
-BOARD_DMR_TX_AUDIO_STAGE := y
-# Copyright (c) 2026 David Behnke
 # USRP's 8 kHz 16-bit PCM (128 kbit/s plus headers) doesn't fit the 115200 baud host port, the radio's only IP link
 # (PPP, ppp.md 6): on the bench 81 of 180 frames of a call got out
 CONFIG_NET_USRP ?= n
