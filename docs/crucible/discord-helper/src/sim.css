@@ -137,11 +137,11 @@ button.small { min-height: 34px; padding: 4px 10px; font-size: 0.875rem; }
 /* decisions */
 .log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .empty { color: var(--muted); }
-.card { border: 1px solid var(--border); border-left: 4px solid var(--faint); border-radius: var(--radius); padding: 10px 12px; background: var(--bg); }
-.card.o-reply { border-left-color: var(--ok); }
-.card.o-shadow, .card.o-held { border-left-color: var(--warn); }
-.card.o-queued, .card.o-updated, .card.o-observed { border-left-color: var(--info); }
-.card.o-suspicious, .card.o-blocked { border-left-color: var(--bad); }
+.card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--bg); }
+.card.o-reply { border-color: var(--ok); }
+.card.o-shadow, .card.o-held { border-color: var(--warn); }
+.card.o-queued, .card.o-updated, .card.o-observed { border-color: var(--info); }
+.card.o-suspicious, .card.o-blocked { border-color: var(--bad); }
 .card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 0.85rem; color: var(--muted); }
 .card-top .who { color: var(--text); font-weight: 600; }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface-2); color: var(--text); }
@@ -151,7 +151,7 @@ button.small { min-height: 34px; padding: 4px 10px; font-size: 0.875rem; }
 .badge.o-suspicious, .badge.o-blocked, .badge.fail, .badge.R4, .badge.suspicious { background: var(--bad-soft); color: var(--bad); }
 .codes { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
 .codes li { font-family: var(--mono); font-size: 0.78rem; border: 1px solid var(--border); border-radius: 3px; padding: 0 5px; }
-.excerpt { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--border); background: var(--surface); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.92rem; }
+.excerpt { margin: 8px 0 0; padding: 6px 10px; border-radius: var(--radius); background: var(--surface); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.92rem; }
 .excerpt.none { color: var(--faint); font-style: italic; }
 details { margin-top: 8px; }
 summary { cursor: pointer; color: var(--link); font-weight: 600; font-size: 0.875rem; min-height: 28px; }
@@ -170,9 +170,9 @@ summary { cursor: pointer; color: var(--link); font-weight: 600; font-size: 0.87
 [role="tabpanel"] { min-width: 0; }
 [role="tabpanel"]:focus-visible { outline-offset: 4px; }
 pre.block { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; overflow: auto; max-height: 70vh; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; line-height: 1.45; margin: 0; }
-.notice { border: 1px solid var(--border); border-left: 4px solid var(--hot); background: var(--accent-soft); padding: 8px 12px; border-radius: var(--radius); margin: 0 0 12px; font-size: 0.9rem; }
-.notice.ok { border-left-color: var(--ok); background: var(--ok-soft); }
-.notice.bad { border-left-color: var(--bad); background: var(--bad-soft); }
+.notice { border: 1px solid var(--hot); background: var(--accent-soft); padding: 8px 12px; border-radius: var(--radius); margin: 0 0 12px; font-size: 0.9rem; }
+.notice.ok { border-color: var(--ok); background: var(--ok-soft); }
+.notice.bad { border-color: var(--bad); background: var(--bad-soft); }
 .bubble { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; }
 .bubble .bot { display: inline-block; font-size: 0.7rem; font-weight: 800; background: var(--hot); color: var(--iron); border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: 1px; }
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0 0 10px; font-size: 0.875rem; }
