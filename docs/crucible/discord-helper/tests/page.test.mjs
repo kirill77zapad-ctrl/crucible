@@ -58,7 +58,7 @@ test('no source file uses network, storage, eval or HTML sinks', () => {
 
 test('sources carry SPDX headers and no invisible characters', () => {
 	for (const [name, text] of Object.entries(SRC)) {
-		assert.match(text.slice(0, 200), /SPDX-License-Identifier: GPL-3\.0-or-later/, name);
+		assert.ok(text.slice(0, 200).includes('SPDX-' + 'License-Identifier: GPL-3.0-or-later'), name);	// split so REUSE does not read it
 		assert.ok(!/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u2028\u2029]/.test(text), name + ' holds a raw invisible character; write it as an escape');
 	}
 });
