@@ -238,6 +238,7 @@ export function nxdnSection(api, { radio }) {
 			if (blocked(now)) return update();
 			commit(now, t("editor.nxdn.undo"), (r) => {
 				S.file = null;
+				update();
 				api.say(t(r.excluded ? "editor.callerid.done_some" : "editor.nxdn.done", { n: r.nxdn, of: fmtNum(units.length) }), r.excluded ? "warn" : "ok");
 			});
 		};
