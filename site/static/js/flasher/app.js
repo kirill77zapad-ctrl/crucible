@@ -169,8 +169,8 @@ const RELEASES = document.body.dataset.releases || "";
 // line with their result, the steps and their words the page's (cardFor). Without it the stepper
 const CARD = document.body.dataset.card || "";
 // A page of prebuilt releases updates by default; #install starts a first install from the same releases, #backup and
-// #restore the backup and restore tasks
-const releaseTask = () => location.hash.match(/(?:^#|&)(install|backup|restore)(?:&|$)/)?.[1] || "update";
+// #restore the backup and restore tasks, #help Troubleshooting (a page of help links to it: no failure needed first)
+const releaseTask = () => location.hash.match(/(?:^#|&)(install|backup|restore|help)(?:&|$)/)?.[1] || "update";
 const NO_REPORTING = document.body.dataset.reporting === "off";
 const FLASH_LOG = !NO_REPORTING && new URLSearchParams(location.search).get("reporting") !== "0";
 
@@ -4146,6 +4146,11 @@ async function main() {
 		S.task = "install";
 		S.step = 0;
 		if (r && available(r, "install")) { selectRadio(r); S.step = 1; }
+	} else if (RELEASES && releaseTask() === "help") {
+		// Troubleshooting with the radio named (#help&radio=<id>) asks for the symptom at once, as from a failure
+		S.task = "help";
+		S.step = 0;
+		if (r) { selectRadio(r); S.step = 1; }
 	} else if (RELEASES || /(?:^#|&)update(?:&|$)/.test(location.hash)) {
 		S.task = RELEASES ? releaseTask() : "update";
 		S.step = 0;

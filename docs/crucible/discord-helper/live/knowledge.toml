@@ -10,8 +10,8 @@
 # Placeholders: {{docs}} is the documentation base URL, {{boards/<id>}} a radio's maker and model, {{radios}} the list
 # of Crucible radios. Answers use only hosts in the simulator's faq.allowed_hosts and never an @.
 
-version = 4
-reviewed = "2026-12-13"
+version = 5
+reviewed = "2026-12-14"
 docs = "https://tinker.wc8mi.net/crucible/docs/"
 
 # The simulator revision whose engine and FAQ this knowledge extends. bridge.js refuses to start when the engine or
@@ -67,7 +67,7 @@ all = [["report", "issue", "bug", "problem"], ["send", "include", "what", "how",
 any = { send = 2, include = 2, what = 1, how = 1, file = 1, open = 1, give = 1, need = 1 }
 need = 2
 none = ["browser", "install", "where do i ask"]
-answer = "Send the radio model, the release and the build from Settings > Advanced > About, what you did, what you expected and what the radio did, and the report file of the Crucible site if you have one. Open an issue: https://github.com/wc8mi/crucible/issues Refer to What to send: {{docs}}support.html#what-to-send"
+answer = "Send the radio model (on the {{boards/d578uv}}, also GD_Ver or AT_Ver), the release and the build from Settings > Advanced > About, what you did, what you expected and what the radio did. If you have one, attach the report file of the Crucible site or a Debug Recorder file. The site and the Debug Recorder send nothing: you save each file and you decide what to attach. Before you share a file in public, do not attach a backup, a firmware file or internal-flash.bin, clear these files in Report a Problem, and remove your callsign, DMR ID and email address from report.json and summary.txt. Open an issue: https://github.com/wc8mi/crucible/issues Refer to What to send: {{docs}}support.html#what-to-send and Before you share a file in public: {{docs}}support.html#before-you-share-a-file-in-public"
 
 [[faq]]
 id = "m17-status"

@@ -84,4 +84,5 @@ No. The site and the **Codeplug** page send nothing to a server. The **Report** 
 
 ## Where do I ask for help?
 
-Ask in the Crucible community or open an issue. Do not ask RadioFoundry. Refer to [Support](support.md).
+Ask in the Crucible community or open an issue. Do not ask RadioFoundry. Refer to [Support](support.md). If your
+radio does not start, read [Recovery and support](../help/index.html) first.

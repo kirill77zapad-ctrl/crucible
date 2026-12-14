@@ -30,6 +30,7 @@
 		<symbol id="i-toolbox" viewBox="0 0 80 60"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M27 15V8h26v7"/><rect x="4" y="15" width="72" height="40" rx="4"/><path d="M4 31h72"/><rect x="21" y="26" width="9" height="11" rx="1.5"/><rect x="50" y="26" width="9" height="11" rx="1.5"/></g></symbol>
 		<symbol id="i-flask" viewBox="0 0 60 70"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M21 4h18M24 4v22L5 62a3 3 0 0 0 3 4h44a3 3 0 0 0 3-4L36 26V4"/><path d="M13 46h34"/><circle cx="24" cy="56" r="3"/><circle cx="34" cy="51" r="2"/></g></symbol>
 		<symbol id="i-chip" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 3v3M12 3v3M15 3v3M9 18v3M12 18v3M15 18v3M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3"/></g></symbol>
+		<symbol id="i-help" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.6"/><path d="M12 17h.01"/></g></symbol>
 		<symbol id="i-book" viewBox="0 0 76 56"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"><path d="M38 12C30 5 18 4 5 6v42c13-2 25-1 33 6 8-7 20-8 33-6V6c-13-2-25-1-33 6Z"/><path d="M38 12v42"/></g></symbol>
 	</defs>
 </svg>
@@ -53,6 +54,7 @@
 		</div>
 		<p class="note">Safari, Firefox and phone browsers cannot install or update {{name}}. Opera on a computer can also connect.</p>
 		<p class="note">You can <a href="try/index.html">try {{name}}</a> in this browser. It is a simulation. You do not need a radio.</p>
+		<p class="note">Does your radio not start? <a href="help/index.html">Recovery and support</a> operates in this browser. It tells you what to do and how to get help.</p>
 	</div>
 </section>
 
@@ -104,6 +106,7 @@
 		<p class="hero-links">
 			<a class="hero-try" href="try/index.html"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1.5v13L14.5 8z"/></svg><span>Try it in your browser</span></a>
 			<a class="hero-fit" href="#radios"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#go"/></svg><span>Is my radio supported?</span></a>
+			<a class="hero-help" href="help/index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-help"/></svg><span>My radio does not start</span></a>
 		</p>
 	</div>
 </section>
@@ -124,12 +127,13 @@
 {{news}}
 	</div>
 	{{news_more}}
-	<p class="notes-links"><a href="{{repo}}/releases">Releases on GitHub</a><a href="{{issues}}">Report a problem</a><a href="{{community}}">Discord community</a><a href="{{repo}}">Source on GitHub</a></p>
+	<p class="notes-links"><a href="{{repo}}/releases">Releases on GitHub</a><a href="help/index.html">Recovery and support</a><a href="{{issues}}">Report a problem</a><a href="{{community}}">Discord community</a><a href="{{repo}}">Source on GitHub</a></p>
 </div></section>
 
 <section class="room" id="workbench" aria-labelledby="workbench-title"><div class="room-in">
 	<h2 id="workbench-title">Workbench</h2>
 	<p class="room-lead">Install {{name}}, update it, or keep a backup of a radio. Use Chrome or Edge on a computer, and the programming cable of the radio. New here? Follow the <a href="docs/getting-started.html">first steps</a>: check the radio, back up, install or update, write your first channels, then find the features.</p>
+	<p class="room-help"><a href="help/index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-help"/></svg><span>My radio does not start, or an install stopped</span></a> Read the steps for your radio, or ask a person.</p>
 	<noscript><p class="caution">The installer cannot operate without JavaScript. Turn on JavaScript to install, update, back up or restore a radio.</p></noscript>
 	<div class="benches">
 		<a class="bench" href="update.html#install" data-flow>
@@ -204,7 +208,7 @@
 </main>
 
 <footer class="foot"><div class="in">
-	<p><strong>Help:</strong> ask in the <a href="{{community}}">Crucible Community on Discord</a>, or <a href="{{issues}}">open an issue on {{repo_slug}}</a>. This page sends nothing to a server.</p>
+	<p><strong>Help:</strong> <a href="help/index.html">Recovery and support</a>. Ask in the <a href="{{community}}">Crucible Community on Discord</a>, or <a href="{{issues}}">open an issue on {{repo_slug}}</a>. This page sends nothing to a server.</p>
 	<p>{{name}} is maintained by {{maintainer}}. It is based on <a href="{{upstream}}">RadioFoundry</a> (MIT) and is not affiliated with it. Do not ask RadioFoundry about {{name}}. <a href="{{repo}}">Source</a>.</p>
 	{{support_link}}
 	<p>{{built}}</p>
