@@ -73,7 +73,7 @@ All of it stays in `$CRUCCI_HOME`, mode 0600:
 - Rates are the test's, not the design's. Simulator defaults: 1 answer a person in 10 min, 5 a day, 6 a channel and
   20 in all an hour, 60 a day, a flood mute of 24 h after 5 triggers in 10 min. Live test: the gate allows 1 message
   a person in 20 s, 8 a minute and 60 an hour; the engine 1 answer a person in 20 s, 60 a day, 40 a channel and 60 in
-  all an hour, 200 a day, a mute of 30 min after 12 triggers in 10 min. Testers send a prompt list in minutes.
+  all an hour, 200 a day, a mute of 10 min after 24 triggers in 10 min. Testers send a prompt list in minutes.
 - Matching is the simulator's: word-based, English, thresholds not yet tuned on real traffic.
 - The compatibility resolver knows the names in `board.toml` and the simulator's aliases. Another name for a listed
   radio gets the not-listed answer, which asks for the maker and model as printed on the radio.

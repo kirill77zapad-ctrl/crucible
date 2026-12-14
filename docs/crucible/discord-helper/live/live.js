@@ -140,7 +140,9 @@ function createLive(knowledge, opts) {
 	const data = Object.assign({}, Data, {
 		faq, guild: 'live', authors,
 		channels: [{ id: 'test', label: '#test', forum: false, reply: true }],
-		safety: Object.assign({}, Data.safety, opts.safety || { flood_count: 12, mute_ms: 30 * 60e3 })
+		// flood: the gate already allows one message a person in 20 s (30 in 10 min); 24 triggers in 10 min mutes
+		// for 10 min, so a tester's prompt list (one every 25 s) never trips it while a flood past the gate still does
+		safety: Object.assign({}, Data.safety, opts.safety || { flood_count: 24, mute_ms: 10 * 60e3 })
 	});
 	const limits = Object.assign({ userWindowMs: 20e3, userPerWindow: 1, userPerDay: 60, channelPerHour: 40,
 		globalPerHour: 60, globalPerDay: 200 }, opts.limits || {});
