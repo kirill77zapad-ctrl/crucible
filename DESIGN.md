@@ -322,6 +322,22 @@ glyph.
 - Once stopped (done or error) the casting sets: cooling to hot-core, no flame.
 - Reduced motion: no width transition, the edge holds at full opacity.
 
+### Front page (Crucci's bench)
+The front page (`site/crucible/installer/`) follows the approved homepage comp, an exception to the rules above for
+that page only:
+- Iron band (`#120e0c`) with the hot-core mark and a cream wordmark, not the hot-core band. GitHub sits after the
+  menu, then the theme switch behind a 1px seam. Try it leaves the menu: the hero links it.
+- Hero: the artwork of Crucci the Bandit at the bench (`site/crucible/art/crucci-bench.webp`, cut unchanged from the
+  comp at x 570-1536, y 65-660) on the right 63%, its left edge masked into the night ground (`#110c09`); a live name
+  tag on an iron plate at the bench's front edge. Barlow Condensed 800 for the h1, the four rooms and the section
+  heads; the hero buttons' labels in Barlow Condensed 600. On phones the artwork leads at full width.
+- Four rooms (Workbench, Toolbox, Lab, Logbook) on the iron strip (`#231c19`), each a hot-core line icon, a condensed
+  name and a line of what it holds; they lead to the sections below.
+- Crucci's Bench Notes, the news, on cream paper (`#fdefda`) in both themes: one row a note (date, title, arrow),
+  which opens under its row when its link is followed. The sections under it keep the iron or greensand ground.
+- Home is open to every browser. The browser gate and the terms come up when an install, update, backup or restore
+  starts, and Continue goes on to that page.
+
 ## Do's and Don'ts
 
 ### Do:
