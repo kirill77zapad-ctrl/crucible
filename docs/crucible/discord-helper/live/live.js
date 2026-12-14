@@ -20,9 +20,12 @@ function sha256File(p) { return crypto.createHash('sha256').update(fs.readFileSy
 function loadPinned(knowledge, opts) {
 	opts = opts || {};
 	const pin = knowledge.engine_pin;
-	const ep = path.join(SRC, 'engine.js'), dp = path.join(SRC, 'data.js');
-	const got = { engine: sha256File(ep), data: sha256File(dp) };
-	if (!opts.allowUnpinned && (got.engine !== pin.engine_sha256 || got.data !== pin.data_sha256))
+	const ep = path.join(SRC, 'engine.js'), dp = path.join(SRC, 'data.js'), cp = path.join(SRC, 'catalog.js');
+	// data.js loads catalog.js (the radios, generated from crucible.toml and board.toml): pinned too, since a board
+	// change alters the radios without changing data.js
+	const got = { engine: sha256File(ep), data: sha256File(dp), catalog: sha256File(cp) };
+	if (!opts.allowUnpinned && (got.engine !== pin.engine_sha256 || got.data !== pin.data_sha256 ||
+		got.catalog !== pin.catalog_sha256))
 		throw new Error('simulator engine or data differs from the pinned revision ' + pin.rev.slice(0, 9) +
 			' (knowledge.toml [engine_pin]); review the simulator change and update the pin');
 	return { Engine: require(ep), Data: require(dp), pin, got };
@@ -51,11 +54,11 @@ function createCompat(knowledge, simRadios) {
 	const add = (a, b) => { if (a && !alias.has(a)) alias.set(a, b); };
 	for (const r of knowledge.radios) for (const a of r.aliases) add(a, r.board);
 	for (const r of knowledge.rf_only) for (const a of r.aliases) add(a, r.board);
-	// the simulator's hand-made short aliases (dm32, db25, d578 ...): only for boards the knowledge knows
+	// the simulator's aliases (board.toml names and its short forms: dm32, db25, d578 ...), only for boards the
+	// knowledge knows; a second build of a radio (variant_of) counts as its radio
 	for (const r of simRadios || []) {
-		const b = shipped.has(r.board) ? r.board : rfOnly.has(r.board) ? r.board :
-			[...rfOnly.values()].find((x) => r.aliases.some((a) => x.aliases.includes(a)))?.board;
-		if (b) for (const a of r.aliases) add(a, b);
+		const b = r.variant_of || r.board;
+		if (shipped.has(b) || rfOnly.has(b)) for (const a of r.aliases) add(a, b);
 	}
 	const makers = knowledge.compat.makers.map((m) => m.replace(/\s+/g, ''));
 	const intent = new Set(knowledge.compat.intent);

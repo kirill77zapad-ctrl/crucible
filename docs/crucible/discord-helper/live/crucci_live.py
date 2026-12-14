@@ -42,10 +42,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 API = 'https://discord.com/api/v10'
 GATEWAY = 'wss://gateway.discord.gg/?v=10&encoding=json'
 INTENTS = (1 << 0) | (1 << 9)	# GUILDS, GUILD_MESSAGES; no privileged intent (a mention carries its content)
-# one list of the hosts a reply may link to: the knowledge's, built from the simulator's data.js
+# One list of the hosts a reply may link to and one reply limit: the knowledge's, read from the simulator's data.js
 with open(os.path.join(HERE, 'knowledge.json'), encoding='utf-8') as _f:
-	ALLOWED_HOSTS = tuple(json.load(_f)['allowed_hosts'])
-MAX_REPLY = 1900
+	_k = json.load(_f)
+	ALLOWED_HOSTS, MAX_REPLY = tuple(_k['allowed_hosts']), int(_k['reply_max'])
+	del _k
 # Exit codes. A LaunchAgent restarts on a nonzero code (KeepAlive SuccessfulExit false): 0 is every stop that must
 # stay stopped (STOP, HALT, a signal). A fail-closed stop writes HALT first, so its restart exits 0 at once.
 EXIT = {'ok': 0, 'busy': 1, 'no_token': 2, 'preflight': 3, 'fatal': 4, 'usage': 64, 'crash': 70, 'config': 78}

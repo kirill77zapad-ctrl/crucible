@@ -17,9 +17,11 @@ docs = "https://tinker.wc8mi.net/crucible/docs/"
 # The simulator revision whose engine and FAQ this knowledge extends. bridge.js refuses to start when the engine or
 # data file differs from these hashes: update all three together after reviewing the simulator's change.
 [engine_pin]
-rev = "9237928adb747d735a95052af3f045fce6b7053b"
-engine_sha256 = "26c52634b1b8b9685fcfccc1da264506ac6d025789c2bb575b202098f5c25503"
-data_sha256 = "740b53ba8de2a47f5db64dd242d831d63bbe77d32bc5ba8e7a342ed3738469ca"
+rev = "12ad97fbdbaa2de4e505ea51b9e3870516405312"
+engine_sha256 = "32610ecc584e2fa74fda0ae6fdc45b2af408d2d021aea9fea70a71f35f4c94c1"
+data_sha256 = "6eab691f2b4780914e7bcc16d9b3ed864fc159e156744243ffb16662ce55c5e4"
+# src/catalog.js: the radios data.js loads, generated from crucible.toml and board.toml, so a board change shows here
+catalog_sha256 = "a6a0d1c76963f76805dbbbacb43dc86175cc436ff3583c96b5e4429f222a21f7"
 
 # Extra FAQ entries, in the simulator's entry format (src/data.js). Scoring and the abstain rules are the engine's.
 [[faq]]

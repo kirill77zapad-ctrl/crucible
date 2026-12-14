@@ -245,7 +245,7 @@ test('every reply passes the adapter checks: length, no @, allowed hosts, no con
 		h.at(Date.parse('2027-01-01T00:00:00Z') + Math.random() * 0);
 		const r = harness().ask(q);
 		if (!r.text) continue;
-		assert.ok(r.text.length <= 1900, q);
+		assert.ok(r.text.length <= K.reply_max, q);
 		assert.ok(!r.text.includes('@'), q);
 		assert.ok(!/[\u0000-\u0009\u000B-\u001F​-‏‪-‮⁠-⁤﻿]/.test(r.text), q);
 		for (const u of r.text.match(/https?:\/\/[^/\s]+/g) || []) assert.ok(K.allowed_hosts.includes(u.split('//')[1]), q);
@@ -324,4 +324,29 @@ test('triage: a shared member slot never reports one person\'s case under anothe
 	assert.ok(c.case, c.reason);
 	assert.equal(c.case.user_ref, 'p-three');
 	assert.notEqual(c.case.case_id, a.case.case_id);
+});
+
+test('pinned catalog: a board or crucible.toml change in the simulator radios is refused too', () => {
+	const bad = JSON.parse(JSON.stringify(K));
+	bad.engine_pin.catalog_sha256 = '0'.repeat(64);
+	assert.throws(() => loadPinned(bad), /pinned revision/);
+});
+
+test('second builds of a radio (variant_of) count as that radio, and the hardware version decides', () => {
+	const { Data } = loadPinned(K);
+	const at = Data.radios.find((r) => r.board === 'd578uva');
+	assert.equal(at.variant_of, 'd578uv');
+	const compat = createCompat(K, Data.radios);
+	for (const a of at.aliases) {
+		const r = compat.resolve('is the ' + a + ' supported?');
+		assert.ok(r && r.board === 'd578uv', a);
+	}
+	const h = harness();
+	assert.equal(h.ask('is the AT-D578UV supported?').reason, 'COMPAT_VARIANT_NEEDED');
+	const atr = h.ask('is the AT-D578UV AT32 supported?');
+	assert.equal(atr.reason, 'COMPAT_VARIANT_TESTING');
+	assert.equal(atr.engine.fields.radio, 'd578uva');
+	assert.equal(h.ask('is the AT-D578UV GD32 supported?').reason, 'COMPAT_VARIANT_TESTING');
+	for (const q of ['is the DM-1801 PRO supported?', 'is the GD-88 supported?', 'is the RT10 supported?'])
+		assert.equal(h.ask(q).reason, 'COMPAT_RF_ONLY', q);
 });

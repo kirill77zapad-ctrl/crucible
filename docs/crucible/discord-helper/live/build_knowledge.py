@@ -22,8 +22,18 @@ import tomllib
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..'))
 OUT = os.path.join(HERE, 'knowledge.json')
-ALLOWED_HOSTS = ('tinker.wc8mi.net', 'github.com', 'radiofoundry.org')
-MAX_REPLY = 1700	# leaves room for the footer under Discord's 2000 and the engine's 1900
+MAX_REPLY = 1700	# leaves room for the footer under the simulator's reply_max
+
+
+def simulator_limits(src):
+	"""The allowed hosts and the reply limit, read from the simulator's data.js: one list for the simulator, the
+	knowledge and the adapter's last check before a send."""
+	text = src.read('docs/crucible/discord-helper/src/data.js')
+	hosts = re.search(r'\ballowed_hosts:\s*\[([^\]]*)\]', text)
+	reply = re.search(r'\breply_max:\s*(\d+)', text)
+	if not hosts or not reply:
+		fail('src/data.js lacks allowed_hosts or reply_max')
+	return tuple(re.findall(r"'([a-z0-9.-]+)'", hosts.group(1))), int(reply.group(1))
 
 
 class Sources:
@@ -60,8 +70,13 @@ def fail(msg):
 	sys.exit(1)
 
 
+ALLOWED_HOSTS = ()
+
+
 def build():
+	global ALLOWED_HOSTS
 	src = Sources()
+	ALLOWED_HOSTS, reply_max = simulator_limits(src)
 	kn = src.toml('docs/crucible/discord-helper/live/knowledge.toml')
 	ct = src.toml('crucible.toml')
 	shipped = list(ct['radios']['boards'])
@@ -180,6 +195,7 @@ def build():
 		'engine_pin': kn['engine_pin'],
 		'docs': docs,
 		'allowed_hosts': list(ALLOWED_HOSTS),
+		'reply_max': reply_max,
 		'radios': radios,
 		'rf_only': rf_only,
 		'variants': variants,
