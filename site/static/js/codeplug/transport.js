@@ -106,6 +106,17 @@ export function nxRanges(image, end = Infinity) {
 export const NXDN_ONLY = "nxdn";
 
 // The 4 KB blocks ranges touch, each with the parts of the ranges inside it: [[addr, [[a, b]]]]
+// The caller ID headers of an image as one string: the DMR ID database's header and the NXDN ID directory's where
+// that puts it (its records' CRC included). Two reads of a radio with the same key hold the same caller ID data
+export function callerIdKey(img) {
+	const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+	const b = img.bytes;
+	if (b.length < IDDB_HEADER[1]) return "";
+	const at = nxdn.headAddr(b);
+	const nx = at !== null && b.length >= at + nxdn.HEADER ? b.subarray(at, at + nxdn.HEADER) : new Uint8Array(0);
+	return `${hex(b.subarray(IDDB_HEADER[0], IDDB_HEADER[1]))}/${hex(nx)}`;
+}
+
 export function blocksOf(ranges) {
 	const out = new Map();
 	for (const [a, b] of ranges) {
@@ -308,6 +319,21 @@ export class CpsSerial {
 		return this.fastOr(() => this.fastBlocks(img, [[at, at + nxdn.HEADER]], { signal }).then(() => img), () => this.cpsGet(img, [[at, at + nxdn.HEADER]], { signal }));
 	}
 
+	// The NXDN ID directory the radio holds now, read alone (never the DMR database's records) and checked as the radio
+	// checks it: {head (an image with the ID database's header, the directory's header and, when whole, the directory),
+	// state, dir}. state "none": no directory header; "ok": dir is nxdnid.js read()'s answer, inside this radio's room;
+	// "bad": a header the editor can't trust the records of (records past the room, or a CRC that doesn't match), so what
+	// a write would do to them can't be told (nxdn-iddb.md 6.3). cache: an image of this radio, trusted per block by CRC
+	async readNxdnLive({ signal, cache = null } = {}) {
+		const head = await this.readIddbHeader({ signal });
+		if (!nxdn.readHeaderAt(head.bytes)) return { head, state: "none", dir: null };
+		if (nxdn.extent(head.bytes) > this.end) return { head, state: "bad", dir: null };
+		const rest = nxdn.ranges(head.bytes);
+		await this.fastOr(() => this.fastBlocks(head, rest, { signal, cache }).then(() => head), () => this.cpsGet(head, rest, { signal }));
+		const dir = nxdn.read(head.bytes);
+		return { head, state: dir ? "ok" : "bad", dir };
+	}
+
 	// What a write sends. Fast: the blocks whose CRC on the radio differs from want's (have: the radio's bytes as last
 	// read, trusted for a block only where its CRC matches). CPS: the codeplug's bytes that differ from have (null:
 	// everything), and with iddb the whole ID database (never read back first: it can be megabytes). cache (fast
@@ -375,8 +401,8 @@ export class CpsSerial {
 	// A write of the NXDN ID directory alone (iddb "nxdn") checked against the radio before anything is sent: the DMR
 	// database's header read from the radio now, never taken from an image read earlier, must be the one the directory
 	// was placed after (nxdn-iddb.md 5.3). Otherwise the directory could land inside the radio's DMR database
-	async checkNxdnOnly(want, { signal } = {}) {
-		const live = await this.readIddbHeader({ signal });
+	async checkNxdnOnly(want, { signal, live = null } = {}) {
+		live ??= await this.readIddbHeader({ signal });
 		const [a, b] = IDDB_HEADER;
 		const at = (x) => x.bytes.length >= b ? x.bytes.subarray(a, b) : null;
 		const mine = at(want), theirs = at(live);
@@ -400,11 +426,16 @@ export class CpsSerial {
 	// Write the plan; throws when the radio refuses a sector. iddb as in iddbWriteRanges(). An NXDN ID directory goes
 	// only to firmware verified for it (nxdn-iddb.md 5.4): a write that carries one, or the directory alone, to any
 	// other is refused before anything is planned, whichever of the fast protocol, the CPS or the fallback would send it
-	async write(want, have, { iddb = false, progress = () => {}, signal, cache = null } = {}) {
+	// expect (with iddb): callerIdKey() of the radio as the write was planned on. The radio's caller ID headers are read
+	// again just before anything is sent, and a write planned on others is refused (callerid_changed): the radio was
+	// written by something else, or swapped, while the questions waited
+	async write(want, have, { iddb = false, progress = () => {}, signal, cache = null, expect = null } = {}) {
 		if (!this.nxdn && (iddb === NXDN_ONLY || (iddb && nxdn.readHeaderAt(want.bytes))))
 			throw new TransportError("nxdn_unsupported", { why: this.nxdnFw.why, release: this.nxdnFw.release ?? "", min: nxdn.MIN_NAME });
 		if (iddb && dbEnd(want.bytes) > this.end) throw new TransportError("iddb_too_big");
-		if (iddb === NXDN_ONLY) await this.checkNxdnOnly(want, { signal });
+		const live = iddb && (expect !== null || iddb === NXDN_ONLY) ? await this.readIddbHeader({ signal }) : null;
+		if (live && expect !== null && callerIdKey(live) !== expect) throw new TransportError("callerid_changed");
+		if (iddb === NXDN_ONLY) await this.checkNxdnOnly(want, { signal, live });
 		return this.fastOr(() => this.fastWrite(want, have, { iddb, progress, signal, cache }), () => this.cpsWrite(want, have, { iddb, progress, signal }));
 	}
 

@@ -101,7 +101,7 @@ function commit(m, p, img, choice) {
 	if (m.base !== p.base) throw new Error("plan_stale");
 	if (p.proj.reduced && !choice) throw new Error("nxdn_reduce_unapproved");
 	const source = chosen(p.source, p.proj, choice);
-	const proj = choice ? project(img.bytes, source, p.end) : p.proj;
+	const proj = choice ? project(p.measure ?? img.bytes, source, p.end) : p.proj;
 	const r = apply(img, proj, p.end);
 	m.base = img;
 	m.iddb = iddb.readHeader(img.bytes);
@@ -127,11 +127,13 @@ export function commitIddb(m, p, choice = null) {
 	return { ...res, ...commit(m, p, p.img.clone(), choice) };
 }
 
-// NXDN callsigns from a source ({units, name}) planned after the model's DMR ID database, in the room before end:
-// {base, source, proj, end}. Nothing changes yet
-export function planNxdn(m, source, end = Infinity) {
+// NXDN callsigns from a source ({units, name, cap}) planned after the model's DMR ID database, in the room before end:
+// {base, source, proj, end, measure}. measure: the bytes whose DMR header the room is measured after, when it isn't the
+// model's (a read that skipped the radio's DMR database: its header as the radio holds it, nxdn-iddb.md 6.1); the
+// callsigns kept are still placed in the model after its own. Nothing changes yet
+export function planNxdn(m, source, end = Infinity, measure = null) {
 	const s = { units: source.units, name: source.name ?? null, cap: source.cap ?? null };
-	return { base: m.base, source: s, proj: project(m.base.bytes, s, end), end };
+	return { base: m.base, source: s, proj: project(measure ?? m.base.bytes, s, end), end, measure };
 }
 
 // The planned NXDN callsigns placed (commitIddb's rules): {nxdn, excluded}

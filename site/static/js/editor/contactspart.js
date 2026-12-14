@@ -443,20 +443,14 @@ function output(kind) {
 		// planned on a copy with the NXDN callsigns after it: DMR comes first, and fewer NXDN callsigns is asked first
 		const end = iddbEnd(targetRadio());
 		const go = () => {
-			const p = planIddb(api.model, importOp(sel, { template: pr.template, upper: pr.upper, textLen: pr.textLen, end, fmt: idFormat() }), end);
-			const made = (choice) => {
-				if (api.model.base !== p.base) return;	// the codeplug changed while the question waited: nothing happens
-				let r = null;
-				api.change(t("editor.rid.undo_db"), () => {
-					r = commitIddb(api.model, p, choice);
-				});
-				api.markIddb();
-				const nx = choice ? " " + t(choice === "dmr_only" ? "editor.callerid.dmr_done_none" : "editor.callerid.dmr_done_some", { n: r.nxdn, of: r.nxdn + r.excluded }) : "";
-				api.say(t("editor.rid.db_done", { n: r.count }) + (r.dropped ? " " + t("editor.rid.db_dropped", { n: r.dropped }) : "") + nx,
-					r.dropped || choice ? "warn" : "ok");
-			};
-			if (p.proj.reduced) return api.approveNxdn(p.proj, made, { radio: targetRadio()?.name ?? "" });
-			made(null);
+			const op = importOp(sel, { template: pr.template, upper: pr.upper, textLen: pr.textLen, end, fmt: idFormat() });
+			// a reduction's answer is taken only for the codeplug, connection and room it was asked on (api.runPlan)
+			api.runPlan(planIddb(api.model, op, end), { label: t("editor.rid.undo_db"), kind: "dmr", commit: commitIddb,
+				replan: () => planIddb(api.model, op, end), radio: targetRadio()?.name ?? "", after: (r, choice) => {
+					const nx = choice ? " " + t(choice === "dmr_only" ? "editor.callerid.dmr_done_none" : "editor.callerid.dmr_done_some", { n: r.nxdn, of: r.nxdn + r.excluded }) : "";
+					api.say(t("editor.rid.db_done", { n: r.count }) + (r.dropped ? " " + t("editor.rid.db_dropped", { n: r.dropped }) : "") + nx,
+						r.dropped || choice ? "warn" : "ok");
+				} });
 		};
 		if (api.model.iddb) api.confirmDialog(t("editor.rid.replace_confirm", { n: api.model.iddb.count }), t("editor.rid.write_db"), go);
 		else go();

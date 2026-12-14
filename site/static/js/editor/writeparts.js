@@ -191,7 +191,9 @@ export function partsState(file, own, have, base) {
 // the box would send the NXDN callsigns alone (iddbScope), so the radio's DMR database stays whatever it is
 export function iddbState({ header, nxdn = null, known, changed, skipped, edits = null }) {
 	const any = header || nxdn;
-	const state = any ? (changed ? "changed" : known ? "same" : "unknown") : changed ? "erase" : skipped ? "unread" : "none";
+	// a read that skipped the DMR database: the NXDN callsigns it read alone are the radio's own, nothing to send
+	const state = !changed && skipped && !header ? "unread"
+		: any ? (changed ? "changed" : known ? "same" : "unknown") : changed ? "erase" : skipped ? "unread" : "none";
 	const nxdnOnly = !!edits && !edits.dmr && (edits.nxdn || !header);
 	return { state, offered: ["unknown", "changed", "erase"].includes(state), start: changed, nxdnOnly };
 }

@@ -95,8 +95,10 @@ callsigns fit and which unit IDs do not fit. Then select one of these:
 | **Cancel** | Nothing changes. |
 
 The page keeps the full list of callsigns in the browser with the channel file. When more space is available, for
-example after you remove the DMR ID database, click **Place More Callsigns**. Click **Export NXDN List** to save the
-full list as a file. A saved channel file has only the callsigns that the radio gets.
+example after you remove the DMR ID database, click **Place More Callsigns**.
+
+**Important:** A saved channel file has only the callsigns that the radio gets. The full list stays only in the
+browser. Before you open a different channel file, click **Export NXDN List** to save the full list as a file.
 
 ### Writes
 
@@ -107,11 +109,20 @@ Before the write, the page reads the start of the DMR ID database on the radio. 
 ID database. If the radio has a different DMR ID database from the one that the page read before, the page does not
 write. Read the radio again, then add the callsigns.
 
-If a write removes NXDN callsigns from the radio, the page tells you before the write. If the write stops before it
-is complete, the DMR ID database stays the same, and you can write again.
+Before each write that can change the caller ID data, the page reads the NXDN callsigns on the radio. If the write
+removes callsigns from the radio, the page shows their unit IDs before the write.
 
-A long read of the radio asks first if it must read the DMR ID database and the NXDN callsigns. If you click
-**Skip**, they stay on the radio.
+If you do not add or remove NXDN callsigns, the write keeps the callsigns that are on the radio. This is also true
+when you write a new DMR ID database, and when the channel file has no NXDN callsigns.
+
+If the page cannot read the NXDN callsigns on the radio, it does not write the DMR ID database. To replace those
+callsigns, add or remove NXDN callsigns on the page.
+
+If the radio changes while the page shows a question, the page does not write. Read the radio again, then write. If
+the write stops before it is complete, the DMR ID database stays the same, and you can write again.
+
+A long read of the radio asks first if it must read the DMR ID database. If you click **Skip**, the DMR ID database
+stays on the radio. The page always reads the NXDN callsigns.
 
 A private contact with the same ID has priority. An NXDN unit ID and a DMR ID with the same number are two different
 stations. Thus the radio does not use the DMR ID database for NXDN callers. When the radio does not find the ID, it

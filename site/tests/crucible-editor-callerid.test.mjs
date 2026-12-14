@@ -290,7 +290,7 @@ test("the reduction question: keep the ones that fit, DMR only, or cancel with n
 	assert.equal(shown.pop().ok, null);
 });
 
-// --- The read prompt for a radio with NXDN callsigns and no DMR database (app.js readRadio) ---
+// --- The read prompt and what a read that skips the DMR database keeps (app.js readRadio) ---
 
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
 const cut = (from, to) => {
@@ -310,7 +310,7 @@ async function readWith(radio, { skip, rate = 100 }) {
 	S.conn = { transport: tr, radio: RADIOS[0], image: null, uid: null, cable: false, dbKnown: false, rate };
 	const ctx = {
 		S, performance, IDDB_HEADER, EDITOR_REGIONS, equal, h: (tag, attrs, ...c) => ({ tag, c }), t: (k, p) => (p ? `${k} ${JSON.stringify(p)}` : k),
-		dbHeader: iddb.readHeader, nxdnHeader: nxdn.readHeaderAt, dbRanges: () => [], decode, diag: { note() {} },
+		dbHeader: iddb.readHeader, nxdnHeader: nxdn.readHeaderAt, nxdnRanges: nxdn.ranges, nxdnPlace: nxdn.place, dbRanges: () => [], decode, diag: { note() {} },
 		exclusive: (fn) => (e.run = fn()), connect: async () => S.conn, onLine: async () => {}, keepRadioImage() {}, refresh() {}, draftSoon() {},
 		withProgress: (title, fn) => fn({ set() {} }, undefined), say() {}, offerUpdate() {}, convertDue: () => false, iddbEdited() {},
 		confirmDialog() {}, upgradeIddb() {}, fail: async (stage, err) => { throw err; },
@@ -327,41 +327,135 @@ async function readWith(radio, { skip, rate = 100 }) {
 	return { ...e, S, tr };
 }
 
-test("a slow read of a radio with NXDN callsigns and no DMR database asks first, and a skip is kept", async () => {
+test("a radio with NXDN callsigns and no DMR database is read whole without asking: only the DMR database is offered", async () => {
 	const img = encode(empty());
 	const list = units(3000, 1, 3);
 	nxdn.place(img, list);
-	for (const skip of [true, false]) {
-		const radio = new FakeCpsRadio({ board: "r", image: img.bytes, features: "FM,DMR,NXDN,NXDN_ID_LOOKUP", release: "v0.15.0" });
-		const r = await readWith(radio, { skip, rate: 100 });
-		// asked about the NXDN callsigns, never with a DMR database's count it doesn't have
-		assert.match(r.asked.title, /editor\.iddb_read\.title_nxdn/);
-		assert.match(r.asked.text, /editor\.iddb_read\.text_nxdn.*"units":3000/);
-		if (skip) {
-			assert.deepEqual({ ...r.S.iddbSkipped, bytes: 0, seconds: 0 }, { count: 0, nxdn: 3000, bytes: 0, seconds: 0 });
-			assert.equal(r.S.conn.dbKnown, false, "the radio's callsigns are not known");
-			assert.equal(nxdn.readHeaderAt(r.loaded.base.bytes), null, "none half-read into the codeplug");
-		} else {
-			assert.equal(r.S.iddbSkipped, null);
-			assert.equal(r.S.conn.dbKnown, true);
-			assert.deepEqual(nxdn.read(r.loaded.base.bytes).units, list);
-		}
-	}
-	// fast enough to read without asking: no question, everything read
 	const radio = new FakeCpsRadio({ board: "r", image: img.bytes, features: "FM,DMR,NXDN,NXDN_ID_LOOKUP", release: "v0.15.0" });
-	const r = await readWith(radio, { skip: true, rate: 1e9 });
-	assert.equal(r.asked, null);
-	assert.equal(nxdn.read(r.loaded.base.bytes).count, 3000);
+	const r = await readWith(radio, { skip: true, rate: 100 });
+	assert.equal(r.asked, null, "no question, even at a slow rate");
+	assert.equal(r.S.iddbSkipped, null);
+	assert.equal(r.S.conn.dbKnown, true);
+	assert.deepEqual(nxdn.read(r.loaded.base.bytes).units, list);
 });
 
-test("a slow read of a radio with both asks about both", async () => {
+// A radio with a DMR database of 2000 names and 500 NXDN callsigns
+function radioWithBoth() {
 	const img = encode(empty());
 	iddb.write(img, Array.from({ length: 2000 }, (_, i) => ({ id: 1000 + i, text: `D${i}` })), { format: "N", textLen: 16 });
 	nxdn.place(img, units(500));
-	const radio = new FakeCpsRadio({ board: "r", image: img.bytes, features: "FM,DMR,NXDN,NXDN_ID_LOOKUP", release: "v0.15.0" });
+	return { img, radio: new FakeCpsRadio({ board: "r", image: img.bytes, features: "FM,DMR,NXDN,NXDN_ID_LOOKUP", release: "v0.15.0" }) };
+}
+
+test("a slow read that skips the DMR database still reads the NXDN callsigns alone, unit by unit", async () => {
+	const { img, radio } = radioWithBoth();
 	const r = await readWith(radio, { skip: true, rate: 100 });
-	assert.match(r.asked.text, /editor\.iddb_read\.text_both.*"n":2000.*"units":500/);
-	assert.deepEqual([r.S.iddbSkipped.count, r.S.iddbSkipped.nxdn], [2000, 500]);
+	// asked about the DMR database alone, its own size
+	assert.match(r.asked.text, /editor\.iddb_read\.text .*"n":2000/);
+	assert.deepEqual([r.S.iddbSkipped.count, r.S.iddbSkipped.nxdn], [2000, 0]);
 	assert.equal(iddb.readHeader(r.loaded.base.bytes), null, "the model's DMR header erased: a write leaves the radio's");
+	// the radio's callsigns are the codeplug's, placed after its own (no) DMR database, as a saved file holds them
+	assert.deepEqual(nxdn.read(r.loaded.base.bytes).units, units(500));
+	assert.equal(nxdn.read(r.loaded.base.bytes).start, PAGE);
+	// and the radio's bytes as known hold them where the radio does, after its DMR database
+	assert.deepEqual(nxdn.read(r.S.conn.image.bytes).units, units(500));
+	assert.equal(nxdn.read(r.S.conn.image.bytes).start, nxdn.start(img.bytes));
+	assert.ok(equal(r.S.conn.liveHead, img.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1])), "the radio's DMR header kept to measure the room");
 	assert.ok(equal(radio.spi.subarray(AREA1, AREA1 + 12), img.bytes.subarray(AREA1, AREA1 + 12)), "the radio untouched");
+});
+
+test("NXDN callsigns the radio holds that don't match their checksum are never taken into the codeplug", async () => {
+	const { img, radio } = radioWithBoth();
+	// one record byte changed on the radio: its records no longer match the header's CRC
+	const at = 0x50000 + nxdn.start(img.bytes) + PAGE + 2;
+	radio.spi[at] ^= 0x01;
+	const r = await readWith(radio, { skip: true, rate: 100 });
+	assert.deepEqual([r.S.iddbSkipped.count, r.S.iddbSkipped.nxdn], [2000, 500], "said to be on the radio, unread");
+	assert.equal(nxdn.readHeaderAt(r.loaded.base.bytes), null);
+});
+
+// --- One path for every caller ID plan (app.js runPlan) and the room after a skipped DMR database (nxdnMeasure) ---
+
+const PLAN = cut("function runPlan(", "// A DMR change (an output.js op)");
+
+// runPlan() with a model and a connection; a reduction's question kept to answer later (e.answer)
+function planner(m) {
+	const S = { model: m, conn: { id: 1 }, iddbSkipped: null, dbEdits: { dmr: false, nxdn: false } };
+	const e = { said: null, changes: 0, marked: null };
+	const ctx = {
+		S, t: (k) => k, IDDB_HEADER, dbHeader: iddb.readHeader, refresh() {}, api: () => ({}),
+		say: (text) => { e.said = text; },
+		change: (label, fn) => { fn(); e.changes++; },
+		iddbEdited: (kind) => { e.marked = kind; },
+		reductionDialog: (api, proj, go) => { e.answer = go; },
+	};
+	runInNewContext(PLAN, ctx);
+	return { e, S, ctx };
+}
+
+test("a reduction's answer is taken only for the codeplug, connection and room it was asked on; cancel changes nothing", () => {
+	const list = units(50);
+	const small = AREA1 + PAGE + PAGE + 20 * 8;
+	const ask = (room) => {
+		const r = planner(model());
+		r.room = room;
+		const plan = () => planNxdn(r.S.model, src(list), r.room);
+		r.ctx.runPlan(plan(), { label: "add", kind: "nxdn", commit: commitNxdn, replan: plan });
+		assert.ok(r.e.answer, "asked first");
+		assert.equal(r.e.changes, 0, "nothing changed before the answer");
+		return r;
+	};
+	// the radio plugged in again while the question waited
+	let r = ask(small);
+	r.S.conn = { id: 2 };
+	r.e.answer("subset");
+	assert.equal(r.e.said, "editor.callerid.plan_stale");
+	assert.equal(nxdn.readHeaderAt(r.S.model.base.bytes), null);
+	// another radio's room
+	r = ask(small);
+	r.room = small + 10 * 8;
+	r.e.answer("subset");
+	assert.equal(r.e.said, "editor.callerid.plan_stale");
+	assert.equal(r.e.changes, 0);
+	// another change to the codeplug meanwhile
+	r = ask(small);
+	r.S.model.base = r.S.model.base.clone();
+	r.e.answer("dmr_only");
+	assert.equal(r.e.said, "editor.callerid.plan_stale");
+	// cancel: no answer, nothing changed
+	r = ask(small);
+	assert.equal(r.e.changes, 0);
+	assert.equal(callerid.sourceOf(r.S.model).units.length, 0);
+	// the same codeplug, connection and room: the subset placed, the full list kept, then restored whole when room returns
+	r = ask(small);
+	r.e.answer("subset");
+	assert.equal(r.e.said, null);
+	assert.equal(r.e.marked, "nxdn");
+	assert.equal(nxdn.read(r.S.model.base.bytes).count, 20);
+	assert.deepEqual(callerid.sourceOf(r.S.model), { units: list, name: "nxdn.csv", cap: 20 });
+	const all = planNxdn(r.S.model, { ...callerid.sourceOf(r.S.model), cap: null }, Infinity);
+	r.ctx.runPlan(all, { label: "more", kind: "nxdn", commit: commitNxdn, replan: () => null });
+	assert.deepEqual(nxdn.read(r.S.model.base.bytes).units, list, "full restore");
+	assert.deepEqual(nxdn.parseCsv(callerid.toCsv(callerid.sourceOf(r.S.model).units)).units, list, "and its export");
+});
+
+test("after a read that skipped the DMR database, the NXDN room is measured after the radio's DMR header", () => {
+	const r = planner(model());
+	const radio = dmrHeader(blank(), 20000);
+	r.S.conn.liveHead = radio.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1]);
+	r.S.iddbSkipped = { count: 20000, nxdn: 0 };
+	const measure = r.ctx.nxdnMeasure();
+	assert.ok(measure, "measured after the radio's DMR database");
+	const end = nxdn.headAddr(radio.bytes) + PAGE + 30 * 8;
+	const p = planNxdn(r.S.model, src(units(50)), end, measure);
+	assert.equal(p.proj.start, nxdn.start(radio.bytes), "never page 1: the radio's DMR database is there");
+	assert.deepEqual([p.proj.kept.length, p.proj.excluded.length], [30, 20], "the exclusions exact before any change");
+	commitNxdn(r.S.model, p, "subset");
+	assert.equal(nxdn.read(r.S.model.base.bytes).count, 30, "the codeplug places what the radio has room for");
+	assert.equal(callerid.sourceOf(r.S.model).units.length, 50);
+	// a codeplug with a DMR database of its own measures after its own; no skipped read, no live header
+	dmrHeader(r.S.model.base, 10);
+	assert.equal(r.ctx.nxdnMeasure(), null);
+	const q = planner(model());
+	assert.equal(q.ctx.nxdnMeasure(), null);
 });

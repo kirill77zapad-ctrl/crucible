@@ -32,7 +32,8 @@ export function reductionDialog(api, proj, go, { radio = "", installed = null, l
 	if (out.length) body.push(h("p", { class: "small" }, t("editor.callerid.excluded", { n: out.length, ids: idList(out) })));
 	const lost = against(installed, proj.kept).lost;
 	if (lost?.length) body.push(h("p", { class: "small" }, t("editor.callerid.lost", { n: lost.length, ids: idList(lost) })));
-	else if (!installed && liveNx && n < liveNx.count) body.push(h("p", { class: "small" }, t("editor.callerid.lost_count", { n: liveNx.count - n })));
+	// the radio's own callsigns it can't read correctly: all of them are replaced
+	else if (!installed && liveNx) body.push(h("p", { class: "small" }, t("editor.callerid.lost_count", { n: liveNx.count })));
 	body.push(h("p", { class: "small muted" }, t("editor.callerid.reduce_keep")));
 	let d = null;
 	const only = button(t("editor.callerid.dmr_only"), () => {
@@ -98,8 +99,8 @@ export function nxdnSection(api, { radio }) {
 		return r ? { end: iddbEnd(r), name: r.name } : { end: Infinity, name: "" };
 	};
 
-	// The plan of a file's units after the codeplug's DMR database
-	const planOf = (units) => planNxdn(api.model, { units, name: S.file?.name ?? null }, room().end);
+	// The plan of a file's units after the codeplug's DMR database, or the radio's when a read skipped it (api.measure)
+	const planOf = (units) => planNxdn(api.model, { units, name: S.file?.name ?? null }, room().end, api.measure);
 
 	// Why the callsigns can't be added now, as text, or null. A plan that keeps fewer than the file holds is no
 	// refusal: Add asks which to keep
@@ -136,14 +137,17 @@ export function nxdnSection(api, { radio }) {
 		if (total > placed) {
 			lines.push(h("p", { class: "small" }, t(src.cap === 0 ? "editor.callerid.dmr_only_kept" : "editor.callerid.source_kept",
 				{ n: total, placed: fmtNum(placed) })));
+			// a saved file is the radio's format: it holds what is placed, never the rest of the list (nxdn-iddb.md 6.1)
+			lines.push(h("p", { class: "notice" }, t("editor.callerid.file_note", { export: t("editor.callerid.export") })));
 		}
 		// room returned (a smaller DMR database, a bigger radio): place again from the full list, asked as an import is
 		const r = room();
-		const again = total > placed ? planNxdn(api.model, { ...src, cap: null }, r.end) : null;
+		const replan = () => planNxdn(api.model, { ...src, cap: null }, room().end, api.measure);
+		const again = total > placed ? replan() : null;
 		const more = again && again.proj.place && again.proj.kept.length > placed;
 		if (more) lines.push(h("p", { class: "small" }, t("editor.callerid.room_returned", { n: again.proj.kept.length, of: fmtNum(total) })));
 		const acts = [
-			more ? button(t("editor.callerid.place_more"), () => commit(again, t("editor.callerid.place_more"))) : null,
+			more ? button(t("editor.callerid.place_more"), () => commit(again, t("editor.callerid.place_more"), replan)) : null,
 			total ? button(t("editor.callerid.export"), () => api.download("nxdn-callsigns.csv", new TextEncoder().encode(toCsv(src.units)), "text/csv")) : null,
 			have || total ? button(t("editor.nxdn.remove"), () => api.confirmDialog(t("editor.nxdn.remove_confirm"), t("editor.nxdn.remove"), () => {
 				api.change(t("editor.nxdn.remove"), () => eraseNxdn(api.model));
@@ -154,7 +158,7 @@ export function nxdnSection(api, { radio }) {
 		// the radio's own callsigns a read left there: Write to Radio replaces them only with a change made here
 		const sk = api.iddbSkipped;
 		const parts = [];
-		if (sk?.nxdn) parts.push(h("p", { class: "notice" }, t("editor.callerid.radio_unread", { n: sk.nxdn })));
+		if (sk?.nxdn) parts.push(h("p", { class: "notice" }, t("editor.callerid.radio_bad", { n: sk.nxdn })));
 		if (sk?.count) parts.push(h("p", { class: "small muted" }, t("editor.callerid.dmr_unread")));
 		installed.replaceChildren(...parts);
 	}
@@ -210,21 +214,11 @@ export function nxdnSection(api, { radio }) {
 		add.disabled = !!why;
 	}
 
-	// A plan made: asked first when it keeps fewer than it asks for, then one undoable change. A plan made on another
-	// codeplug image than the one now (an undo, a read, another change while a dialog waited) is planned again, never
-	// applied
-	function commit(p, label, after = () => {}) {
-		const go = (choice) => {
-			if (api.model.base !== p.base) return update();
-			let r = null;
-			api.change(label, () => {
-				r = commitNxdn(api.model, p, choice);
-			});
-			api.markIddb("nxdn");
-			after(r);
-		};
-		if (p.proj.reduced) return api.approveNxdn(p.proj, go, { radio: room().name });
-		go(null);
+	// A plan made (api.runPlan): asked first when it keeps fewer than it asks for, then one undoable change. The answer
+	// is taken only when replan() makes the same plan again: the codeplug, the connection, its firmware and its room
+	// unchanged while the question waited
+	function commit(p, label, replan, after = () => {}) {
+		api.runPlan(p, { label, kind: "nxdn", commit: commitNxdn, replan, radio: room().name, after });
 	}
 
 	function apply() {
@@ -236,7 +230,11 @@ export function nxdnSection(api, { radio }) {
 			// the codeplug changed
 			const now = planOf(units);
 			if (blocked(now)) return update();
-			commit(now, t("editor.nxdn.undo"), (r) => {
+			const replan = () => {
+				const q = planOf(units);
+				return blocked(q) ? null : q;
+			};
+			commit(now, t("editor.nxdn.undo"), replan, (r) => {
 				S.file = null;
 				update();
 				api.say(t(r.excluded ? "editor.callerid.done_some" : "editor.nxdn.done", { n: r.nxdn, of: fmtNum(units.length) }), r.excluded ? "warn" : "ok");

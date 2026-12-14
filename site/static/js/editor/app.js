@@ -11,7 +11,7 @@ import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browser
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
-import { CpsSerial, TransportError, estimate, dbRanges, iddbRanges, dbEnd, idDbEnd, NXDN_ONLY } from "../codeplug/transport.js";
+import { CpsSerial, TransportError, estimate, dbRanges, iddbRanges, dbEnd, idDbEnd, NXDN_ONLY, callerIdKey } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { usableUid } from "./identity.js";
 import { PARTS, copyRegions, mergeParts, areaAfter, partsState, partText, partTexts, iddbState, areaOf,
@@ -21,7 +21,7 @@ import { areaForWrite, decodeArea, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, S
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { planIddb, commitIddb, planNxdn, commitNxdn, convertOp, fitOp, eraseOp, iddbEnd } from "../codeplug/sources/output.js";
-import { readHeaderAt as nxdnHeader, read as nxdnRead, ranges as nxdnRanges, erase as nxdnErase, MIN_NAME as NXDN_MIN } from "../codeplug/nxdnid.js";
+import { readHeaderAt as nxdnHeader, ranges as nxdnRanges, erase as nxdnErase, place as nxdnPlace, MIN_NAME as NXDN_MIN } from "../codeplug/nxdnid.js";
 import { sourceOf, cleanSource, project, apply as applyNxdn, against, idList } from "../codeplug/callerid.js";
 import { reductionDialog } from "./nxdnpart.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
@@ -1223,14 +1223,13 @@ function convertDue(radio) {
 // A read of the ID database expected to take this long or longer (seconds) is offered, not made
 const IDDB_ASK = 20;
 
-// db: the DMR database's header, nx: the NXDN ID directory's; either may be null (a radio with NXDN callsigns and no
-// DMR database is asked too)
-function askIddb(c, db, nx, bytes, seconds) {
+// db: the DMR database's header; bytes and seconds: what reading it takes. Only the DMR database is offered: the NXDN
+// callsigns are read whatever the answer (readRadio)
+function askIddb(c, db, bytes, seconds) {
 	return new Promise((done) => {
 		let yes = false;
-		const what = db && nx ? "editor.iddb_read.text_both" : db ? "editor.iddb_read.text" : "editor.iddb_read.text_nxdn";
-		dialog(t(db ? "editor.iddb_read.title" : "editor.iddb_read.title_nxdn"), [h("p", {}, t(what, { radio: c.radio.name, n: db?.count ?? 0,
-			units: nx?.count ?? 0, size: kb(bytes), time: duration(seconds) })), h("p", {}, t("editor.iddb_read.skip_help"))],
+		dialog(t("editor.iddb_read.title"), [h("p", {}, t("editor.iddb_read.text", { radio: c.radio.name, n: db.count,
+			size: kb(bytes), time: duration(seconds) })), h("p", {}, t("editor.iddb_read.skip_help"))],
 		t("editor.iddb_read.read"), (close) => {
 			yes = true;
 			close();
@@ -1307,30 +1306,48 @@ async function readRadio() {
 				head.bytes.subarray(IDDB_HEADER[0], IDDB_HEADER[1])));
 			const db = dbHeader(head.bytes), nx = nxdnHeader(head.bytes);
 			const dbBytes = c.transport.iddbBytes(head);
+			// the slow part is the DMR database: only it is offered, and the NXDN callsigns are always read
+			const dmrBytes = dbBytes - c.transport.nxdnRest(head).reduce((n, [a, b]) => n + b - a, 0);
 			const rate = c.rate || (c.cable ? 9000 : 30000);
-			const seconds = cached ? 0 : Math.ceil(dbBytes / rate);
-			const readDb = dbBytes > 0 && (seconds < IDDB_ASK || await askIddb(c, db, nx, dbBytes, seconds));
-			// what the read leaves on the radio unread: the DMR database, the NXDN callsigns, or both
-			const skipped = (db || nx) && !readDb;
+			const seconds = cached ? 0 : Math.ceil(dmrBytes / rate);
+			const readDb = dbBytes > 0 && (!db || seconds < IDDB_ASK || await askIddb(c, db, dmrBytes, seconds));
+			// the read leaves the radio's DMR database unread: its NXDN callsigns are read alone, checked as the radio checks
+			// them, so every later plan knows them unit by unit (nxdn-iddb.md 6.3)
+			const skipped = !!db && !readDb;
 			const t0 = performance.now(), moved = c.transport.moved;
 			// the header just read serves as the cache for its own block on a first read
-			const img = await withProgress(t("editor.reading", { radio: c.radio.name }), (bar, signal) =>
-				c.transport.read({ iddb: readDb, signal, cache: c.image || c.cache || head, progress: (n, total) => bar.set(n, total) }));
+			let live = null;
+			const img = await withProgress(t("editor.reading", { radio: c.radio.name }), async (bar, signal) => {
+				const r = await c.transport.read({ iddb: readDb, signal, cache: c.image || c.cache || head, progress: (n, total) => bar.set(n, total) });
+				if (skipped && nx) live = await c.transport.readNxdnLive({ signal, cache: c.image || c.cache });
+				return r;
+			});
 			// how fast this radio and cable read, for the next estimate (a read from the cache says nothing): by the bytes
 			// that crossed the link, not the progress, which also counts blank blocks the fast protocol skips. A read of a
 			// few blocks is mostly round trips: too few to tell
 			const took = c.transport.moved - moved;
 			if (!c.image && took >= 65536) c.rate = took / Math.max(0.25, (performance.now() - t0) / 1000);
 			diag.note("read done", { bytes: img.bytes.length, iddb: readDb, dbBytes, seconds });
+			// the NXDN directory read alone, into the radio's bytes as known
+			if (live?.state === "ok") {
+				for (const [a, b] of nxdnRanges(live.head.bytes)) {
+					img.ensure(b);
+					img.bytes.set(live.head.bytes.subarray(a, b), a);
+				}
+			}
 			c.image = img.clone();
 			c.dbKnown = !skipped;
+			c.liveHead = head.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1]);
 			keepRadioImage(c);
-			if (db && !readDb) {
-				// the model without the database (its header erased): a write leaves the radio's as it is
+			if (skipped) {
+				// the model without the DMR database (its header erased): a write leaves the radio's as it is. The radio's
+				// NXDN callsigns are the codeplug's, placed after its own (none) as a saved file holds them
 				img.bytes.fill(0xFF, IDDB_HEADER[0], IDDB_HEADER[1]);
+				if (live?.state === "ok") nxdnPlace(img, live.dir.units);
 			}
 			load(decode(img), `${c.radio.id}-codeplug`, { fromRadio: true });
-			S.iddbSkipped = skipped ? { count: db?.count ?? 0, nxdn: nx?.count ?? 0, bytes: dbBytes, seconds } : null;
+			// nxdn: callsigns the radio holds that this page couldn't read whole (a directory it can't trust)
+			S.iddbSkipped = skipped ? { count: db.count, nxdn: live?.state === "bad" ? nx.count : 0, bytes: dmrBytes, seconds } : null;
 			if (S.iddbSkipped) refresh();
 			say(t("editor.read_done", { radio: c.radio.name, channels: S.model.channels.length, contacts: S.model.contacts.length }), "ok");
 			// the database's format against what this radio's firmware reads (iddb-compact.md 6)
@@ -1438,9 +1455,6 @@ async function planWrite(ticks = null) {
 		const live = await c.transport.readIddbHeader();
 		const liveHead = live.bytes.length >= IDDB_HEADER[1] ? live.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1]) : null;
 		const liveNx = nxdnHeader(live.bytes);
-		// the radio's NXDN callsigns, unit by unit, when this session read them and the radio's are still those
-		const knownNx = c.dbKnown && c.image && liveNx ? nxdnRead(c.image.bytes) : null;
-		const installed = knownNx && knownNx.count === liveNx.count && knownNx.start === liveNx.start ? knownNx.units : null;
 		stage = "plan write";
 		// An opened file (including a restored draft) is a replacement, not an edit of this radio's keys.
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
@@ -1455,6 +1469,24 @@ async function planWrite(ticks = null) {
 		const parts = partsState(file, own, c.image, S.texts);
 		const header = dbHeader(own.bytes), nxdn = nxdnHeader(own.bytes);
 		const db = iddbState({ header, nxdn, known: c.dbKnown, changed: S.iddbChanged, skipped: !!S.iddbSkipped, edits: S.dbEdits });
+		// a write that may carry caller ID data: the radio's NXDN callsigns read now, unit by unit, and checked as the radio
+		// checks them. Never taken from an earlier read: the radio may have been written since, with the same count
+		let nxLive = { head: live, state: liveNx ? "bad" : "none", dir: null };
+		if (liveNx && (db.offered || S.iddbChanged)) {
+			stage = "read NXDN callsigns";
+			nxLive = await withProgress(t("editor.comparing", { radio: c.radio.name }), (bar, signal) =>
+				c.transport.readNxdnLive({ signal, cache: c.image }));
+			stage = "plan write";
+		}
+		const installed = nxLive.state === "ok" ? nxLive.dir.units : null;
+		// what the write is planned on, checked again just before anything is sent (transport.js write: expect)
+		const expect = callerIdKey(nxLive.head);
+		// the NXDN callsigns the write places: the codeplug's own, or, when nothing here asked to change the radio's (no
+		// NXDN import or removal, none in the codeplug), the radio's own, placed again after the DMR database the write
+		// leaves (nxdn-iddb.md 6.3). A DMR change never drops them unasked
+		const mine = sourceOf(S.model);
+		const keepLive = !S.dbEdits.nxdn && !mine.units.length && !!installed?.length;
+		const source = keepLive ? { units: installed, name: null, cap: null } : mine;
 		const prepared = c.prepared ? `${t("editor.storage.done", { radio: c.radio.name })} ` : "";
 		c.prepared = false;
 		// with nothing to write the dialog still opens: the radio may need another person's identity
@@ -1488,7 +1520,7 @@ async function planWrite(ticks = null) {
 			// an edit left out keeps the codeplug unsaved; the radio's own settings or keys kept over a file's are no edit
 			const unsent = PARTS.some((p) => !sent[p] && parts[p].changed);
 			const out = { sent, unsent, iddb, own, person, same, older: d.older, tooBig, want: null, bytes: 0, seconds: 0, scope: { scope: false }, nxdnHeld: false, iddbHeld: false,
-				proj: null, installed, liveNx };
+				proj: null, source, installed, liveNx };
 			const boxes = iddb || PARTS.some((p) => ticked[p]);
 			if (!boxes && !person) return { ...out, nothing: true };
 			let whole = d.own.clone();
@@ -1518,19 +1550,22 @@ async function planWrite(ticks = null) {
 			// the NXDN callsigns as this radio takes them: the codeplug's source projected after the DMR database this write
 			// leaves on the radio (for the directory alone the radio's own, read just now), in this radio's room
 			if (out.scope.scope && nxdnOk && !out.scope.refuse && !tooBig) {
+				// callsigns on the radio this page can't read whole: what the write does to them can't be told, so only an
+				// NXDN change made here (an import or a removal) replaces them
+				if (nxLive.state === "bad" && !S.dbEdits.nxdn) return { ...out, scope: { ...out.scope, refuse: "nxdn_unread" } };
 				if (out.scope.scope === NXDN_ONLY) {
 					if (!liveHead) return { ...out, scope: { ...out.scope, refuse: "nxdn_dmr_changed" } };
 					out.want.ensure(IDDB_HEADER[1]);
 					out.want.bytes.set(liveHead, IDDB_HEADER[0]);
 				}
-				out.proj = project(out.want.bytes, sourceOf(S.model), c.transport.end);
+				out.proj = project(out.want.bytes, source, c.transport.end);
 				if (out.proj.reduced) return out;
 				applyNxdn(out.want, out.proj, c.transport.end);
-				// NXDN callsigns on the radio that this write leaves out: by unit when this session read them, else by count
+				// NXDN callsigns on the radio that this write leaves out, by unit ID as read just now; all of them, by count,
+				// when the radio's can't be read (an NXDN change made here replaces them)
 				if (liveNx) {
-					const diff = against(installed, out.proj.kept);
-					out.nxLoss = installed ? (diff.lost.length ? { ids: diff.lost, count: diff.lost.length } : null)
-						: out.proj.kept.length < liveNx.count ? { ids: null, count: liveNx.count - out.proj.kept.length } : null;
+					const lost = installed ? against(installed, out.proj.kept).lost : null;
+					out.nxLoss = !installed ? { ids: null, count: liveNx.count } : lost.length ? { ids: lost, count: lost.length } : null;
 				}
 			}
 			if (!tooBig) {
@@ -1561,13 +1596,16 @@ async function planWrite(ticks = null) {
 			close();
 			if (x.tooBig) return offerFit(c, ticked);
 			// an NXDN ID directory the radio's DMR database leaves no safe place for: nothing is written
-			if (x.scope.refuse) return say(t("editor.nxdn.dmr_changed", { radio: c.radio.name }), "bad");
+			if (x.scope.refuse) {
+				return say(x.scope.refuse === "nxdn_unread" ? t("editor.callerid.radio_bad_write", { radio: c.radio.name, n: liveNx.count })
+					: t("editor.nxdn.dmr_changed", { radio: c.radio.name }), "bad");
+			}
 			// fewer NXDN callsigns fit in this radio than the codeplug places: asked first, then planned again
 			if (x.proj?.reduced) return offerNxdnFit(c, x, ticked);
 			const names = partNames({ parts, db, ticked });
 			const go = () => {
 				diag.note("write plan", { sent: x.sent, iddb: x.scope.scope, bytes: x.bytes, nxdnHeld: x.nxdnHeld });
-				writeChosen(c, { ...x, iddb: x.scope.scope }, names, prepared);
+				writeChosen(c, { ...x, iddb: x.scope.scope, expect: x.scope.scope ? expect : null }, names, prepared);
 			};
 			// a codeplug from a file with a DMR database of its own: the directory goes after it, so it replaces the radio's
 			const ask = x.scope.ask === "replace" ? () => confirmDialog(t("editor.nxdn.replace_dmr", { radio: c.radio.name }), t("editor.nxdn.replace_dmr_go"), go) : go;
@@ -1590,24 +1628,58 @@ function nxdnHeldText(c) {
 	return t(`editor.nxdn.held.${fw.why || "unknown"}`, { radio, release: fw.release || "", min: NXDN_MIN });
 }
 
+// A caller ID plan (output.js planIddb or planNxdn) made through one path. A reduction of the NXDN callsigns placed is
+// asked first (nxdnpart.js reductionDialog), and its answer is taken only for the codeplug, connection and room the plan
+// was made on: replan() makes the same plan again when the answer comes, and one that differs (or null: the change can
+// no longer be made) changes nothing. Then commit(model, plan, choice) as one undoable change of kind ("dmr" or
+// "nxdn"), and after(commit's answer, choice)
+function runPlan(p, { label, kind, commit, replan, radio = S.conn?.radio?.name ?? "", after = () => {} }) {
+	const conn = S.conn;
+	const go = (choice) => {
+		const now = choice ? replan() : p;
+		if (S.conn !== conn || !now || now.base !== p.base || now.base !== S.model.base || !sameProjection(now.proj, p.proj)) {
+			say(t("editor.callerid.plan_stale"), "warn");
+			return refresh();
+		}
+		let r = null;
+		change(label, () => {
+			r = commit(S.model, now, choice);
+		});
+		markIddb(kind);
+		after(r, choice);
+	};
+	if (p.proj.reduced) return reductionDialog(api(), p.proj, go, { radio });
+	go(null);
+}
+
+const sameProjection = (a, b) => a.place === b.place && a.start === b.start && a.room === b.room && a.want === b.want &&
+	a.kept.length === b.kept.length;
+
+// kind: "dmr" (the DMR database) or "nxdn" (the NXDN ID directory alone)
+function markIddb(kind = "dmr") {
+	iddbEdited(kind);
+	// an NXDN change replaces the radio's callsigns, never its DMR database: one a read left unread stays unread
+	const sk = S.iddbSkipped;
+	S.iddbSkipped = kind === "nxdn" && sk?.count ? { ...sk, nxdn: 0 } : null;
+}
+
+// The bytes the NXDN callsigns' room is measured after (planNxdn's measure): the connected radio's DMR header, as read,
+// when the read skipped its DMR database and the codeplug holds none of its own; else null (the codeplug's own)
+function nxdnMeasure() {
+	const c = S.conn;
+	if (!c?.liveHead || !S.iddbSkipped?.count || dbHeader(S.model.base.bytes)) return null;
+	const b = new Uint8Array(IDDB_HEADER[1]).fill(0xFF);
+	b.set(c.liveHead, IDDB_HEADER[0]);
+	return b;
+}
+
 // A DMR change (an output.js op) planned with the NXDN callsigns after it, asked when it leaves fewer of them room,
 // then made as one undoable change. after(r): what follows it, with op's answer
 function dmrChange(op, end, label, after) {
 	const p = planIddb(S.model, op, end);
 	if (!p) return after(null);
-	const go = (choice) => {
-		let r = null;
-		change(label, () => {
-			r = commitIddb(S.model, p, choice);
-		});
-		iddbEdited("dmr");
-		after(r);
-	};
-	if (p.proj.reduced) return reductionDialog(api(), p.proj, go, { radio: radioNameFor(end) });
-	go(null);
+	runPlan(p, { label, kind: "dmr", commit: commitIddb, replan: () => planIddb(S.model, op, end), after });
 }
-
-const radioNameFor = (end) => (S.conn && end === S.conn.transport.end ? S.conn.radio.name : S.conn?.radio?.name ?? "");
 
 // The ID database rewritten in format C for a radio that reads it, as one undoable change; Write to Radio sends it
 function upgradeIddb() {
@@ -1635,31 +1707,42 @@ function offerFit(c, ticks) {
 // that fit (lowest unit IDs first) or DMR only, as one undoable change that keeps the full list; then the write
 // starts again. Cancel changes nothing
 function offerNxdnFit(c, x, ticks) {
+	const base = S.model.base;
 	reductionDialog(api(), x.proj, (choice) => {
-		const source = sourceOf(S.model);
+		// the answer belongs to the codeplug and the connection the write was planned on: another change or another
+		// connection while it waited changes nothing (Write to Radio plans it all again)
+		if (S.conn !== c || S.model.base !== base) {
+			say(t("editor.callerid.plan_stale"), "warn");
+			return refresh();
+		}
+		// the source planned: the codeplug's, or the radio's own callsigns kept (they become the codeplug's, whole)
+		const next = { ...x.source, cap: choice === "dmr_only" ? 0 : x.proj.kept.length };
 		change(t("editor.callerid.undo_fit"), () => {
 			// the codeplug's own directory too, where it fits as asked after the codeplug's DMR database
-			const next = { ...source, cap: choice === "dmr_only" ? 0 : x.proj.kept.length };
-			const p = planNxdn(S.model, next, c.transport.end);
+			const p = planNxdn(S.model, next, c.transport.end, nxdnMeasure());
 			if (p.proj.reduced) S.model.nxdnSource = next;
 			else commitNxdn(S.model, p);
 		});
-		iddbEdited("nxdn");
+		markIddb("nxdn");
 		writeRadio(ticks);
 	}, { radio: c.radio.name, installed: x.installed, liveNx: x.liveNx });
 }
 
 // own: the codeplug as the editor holds it; want: what goes to the radio, with the radio's own bytes in the parts not
 // sent; names: the parts as the result names them (writedialog.js partNames)
-function writeChosen(c, { want, own, sent, iddb, unsent, person, nxdnHeld }, names, prepared) {
+function writeChosen(c, { want, own, sent, iddb, unsent, person, nxdnHeld, expect = null }, names, prepared) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
+			// caller ID data planned on this connection goes to no other: a radio plugged in again while the questions
+			// waited is planned again from the start
+			if (iddb && S.conn !== c) return say(t("editor.callerid.plan_stale"), "warn");
 			const res = await withProgress(t("editor.writing", { radio: c.radio.name }), async (bar, signal) => {
 				// the CPS rewrites the whole codeplug with a database; the fast protocol checks every block's CRC itself. An
 				// NXDN ID directory alone (iddb "nxdn") never writes the DMR database: the transport checks the radio's DMR
 				// header again first
-				const r = await c.transport.write(want, iddb && !c.transport.fast ? null : c.image, { iddb, signal, cache: c.cache, progress: (n, total) => bar.set(n, total, t("editor.progress.write")) });
+				const r = await c.transport.write(want, iddb && !c.transport.fast ? null : c.image, { iddb, signal, cache: c.cache, expect,
+					progress: (n, total) => bar.set(n, total, t("editor.progress.write")) });
 				step = "verify codeplug";
 				await c.transport.verify(want, r.plan, { progress: (n, total) => bar.set(n, total, t("editor.progress.verify")) });
 				step = "finish write";
@@ -1679,6 +1762,7 @@ function writeChosen(c, { want, own, sent, iddb, unsent, person, nxdnHeld }, nam
 			} else if (iddb) {
 				c.image = want.clone();
 				c.dbKnown = true;
+				c.liveHead = want.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1]);
 				S.iddbChanged = false;
 				S.dbEdits = { dmr: false, nxdn: false };
 				S.iddbSkipped = null;
@@ -1806,15 +1890,11 @@ function api() {
 		upgradeIddb,
 		get radios() { return S.radios; },
 		root: ROOT,
-		// kind: "dmr" (the DMR database) or "nxdn" (the NXDN ID directory alone)
-		markIddb(kind = "dmr") {
-			iddbEdited(kind);
-			// an NXDN change replaces the radio's callsigns, never its DMR database: one a read left unread stays unread
-			const sk = S.iddbSkipped;
-			S.iddbSkipped = kind === "nxdn" && sk?.count ? { ...sk, nxdn: 0 } : null;
-		},
-		// a reduction of the NXDN callsigns placed, asked before anything changes (nxdnpart.js reductionDialog)
-		approveNxdn: (proj, go, opts) => reductionDialog(api(), proj, go, opts),
+		markIddb,
+		// a caller ID plan made, a reduction asked first and checked again when answered (runPlan)
+		runPlan,
+		// the bytes the NXDN callsigns' room is measured after when not the codeplug's (nxdnMeasure)
+		get measure() { return nxdnMeasure(); },
 		// the radio's ID database when a read skipped it ({count: DMR names, nxdn: NXDN callsigns, bytes, seconds}), and
 		// reading it now
 		get iddbSkipped() { return S.iddbSkipped; },
