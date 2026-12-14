@@ -3,7 +3,7 @@
 # Copyright (c) 2026 David Behnke
 """Crucible's test links: one URL that offers a tester one exact firmware image (CRUCIBLE.md, "Test links").
 
-  python3 tools/crucible_testlinks.py add --package ZIP --board dm32 --title "..." --test "..." [--test ...]
+  python3 tools/crucible_testlinks.py add --package ZIP --board b1 --title "..." --test "..." [--test ...]
                                           [--variant hotspot] [--option NAME=value] [--feedback URL] [--unlisted]
   python3 tools/crucible_testlinks.py list
   python3 tools/crucible_testlinks.py url <tag>/<slug>          # the link and a message to send with it
@@ -65,7 +65,7 @@ def sha256(data):
 
 def slug(board, variant='full', options=None):
     """The link's folder under test/<tag>/: the board, then the image when it is not the normal one, then each option
-    value in the order of its name (dm32, dm32-hotspot, mduv380-10w)."""
+    value in the order of its name (b1, b1-hotspot, b2-10w)."""
     parts = [board] + ([variant] if variant and variant != 'full' else [])
     parts += [str(v).lower() for _, v in sorted((options or {}).items())]
     return '-'.join(parts)
@@ -523,8 +523,8 @@ def cli(argv):
 def self_test():
     project = {'name': 'Crucible', 'repo': 'https://github.com/o/r', 'issues': 'https://github.com/o/r/issues',
                'community': 'https://discord.gg/x', 'flasher': 'https://example.org/crucible/'}
-    assert slug('dm32') == 'dm32' and slug('dm32', 'hotspot') == 'dm32-hotspot'
-    assert slug('mduv380', 'full', {'POWER': '10W'}) == 'mduv380-10w'
+    assert slug('b1') == 'b1' and slug('b1', 'hotspot') == 'b1-hotspot'
+    assert slug('b2', 'full', {'POWER': '10W'}) == 'b2-10w'
     assert feedback_ok('https://github.com/o/r/pull/5', project) and not feedback_ok('https://evil.example/o/r', project)
     assert not feedback_ok('https://github.com/o/r-other/issues', project)
     blob, man = b'\x01\x02\x03', {'board': 'b1', 'git': 'abc1234def', 'git_time': 5, 'image': {'size': 3}}
