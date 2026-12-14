@@ -49,6 +49,10 @@ The Crucible images do not contain the AMBE voice codec. The installer gets the 
 manufacturer, on your computer. On {{boards/db25d}} and {{boards/dm32}}, the installer usually reads the codec from
 the radio and asks for the file only if it cannot. The file does not leave your computer.
 
+On {{boards/dm36}}, the installer reads the codec from a backup of the radio. Baofeng publishes no firmware file for
+this radio. Keep each backup file. On {{boards/d578uv}}, the DMR chip has its own voice codec, and the installer does
+not use a firmware file for it.
+
 Without the codec, FM operates but DMR voice does not. Do the install again with the firmware file.
 
 ### If the install stops
@@ -64,8 +68,17 @@ are on the [Radios](radios.md) page.
   firmware file with the update tool of the manufacturer.
 - {{boards/db25d}} and {{boards/dm32}}: keep the backup that the installer makes. **Troubleshooting** writes it back
   to the radio.
+- {{boards/d578uv}}: no one has confirmed a return to the manufacturer's firmware, on the GD32 version or on the
+  AT32 version. **Troubleshooting** offers **Restore Original Firmware** with the AnyTone files of one version for
+  your version of the radio: `.CDD`, `.CDI` and `.spi`. The GD32 version and the AT32 version have different files.
+  The installer does not change the update mode of this radio. Ask in the Crucible community before you try.
+  <!-- unsure: Has a Crucible tester returned this radio (the GD32 and the AT32 version) to the AnyTone firmware with Troubleshooting? -->
+- {{boards/dm36}}: no one has confirmed a return to the manufacturer's firmware. The installer makes a backup and
+  offers to write it back with **Troubleshooting**. Do not use an update tool of Baofeng. Keep the backup file and ask
+  in the Crucible community before you try.
 
-Then write your channel file with the CPS.
+Then write your channel file with the CPS. [Recovery and support](../help/index.html) has the steps for each radio
+and opens **Troubleshooting** without an error.
 
 ## Update Crucible
 
@@ -97,6 +110,24 @@ codec. The site does not change the codec that is in the radio.
 You can select a version that is older than the version on the radio. The site then shows a caution. Make a backup
 first. Then select **I have a backup and I accept the risk**. An older version can read your settings in a different
 way.
+
+### A test link
+
+A maintainer can send you a test link for a test release. The link opens a page for one version, one radio and one
+image. The page tells you what to test and where to send the result.
+
+1. Open the link on a computer with Chrome or Edge.
+2. Read the caution and the steps in **What to test**.
+3. Click **Update to** and the version name.
+4. Do the update as above. The site shows only the version of the link.
+5. Send the result with **Send the result**.
+
+The site does not show a test link in its lists. Each person with the link can open it. If the site shows **STOP**,
+do not continue. A link can be closed, or it can be for a different radio. The site never installs a different version
+in its place.
+
+To return to a full release, click **Leave the test link**. Then select the full release and confirm the older
+version.
 
 ### If the update stops
 

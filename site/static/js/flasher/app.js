@@ -65,6 +65,7 @@ import { hiddenRelease, optionWords } from "./hidden.js";
 import { DROP_OK, START_KEEP, currentBuild, planUpdate } from "./update.js";
 import { storageClaimStep, storageRegion } from "./storageclaim.js";
 import * as rel from "./releases.js";
+import * as tl from "./testlink.js";
 import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, BOOTLOADER } from "./origversion.js";
 import { readOriginal, deviceKind, spiSeconds, Guard } from "./origbackup.js";
 import { toSerial, CLICK_WAIT_MS } from "./netmode.js";
@@ -169,8 +170,12 @@ const RELEASES = document.body.dataset.releases || "";
 // line with their result, the steps and their words the page's (cardFor). Without it the stepper
 const CARD = document.body.dataset.card || "";
 // A page of prebuilt releases updates by default; #install starts a first install from the same releases, #backup and
-// #restore the backup and restore tasks
-const releaseTask = () => location.hash.match(/(?:^#|&)(install|backup|restore)(?:&|$)/)?.[1] || "update";
+// #restore the backup and restore tasks, #help Troubleshooting (a page of help links to it: no failure needed first)
+// A Crucible test link (?test=<tag>/<slug>, testlink.js): one pinned image of a page of releases, for the install and
+// update only. A malformed one is kept as its error, never dropped: the page then offers nothing
+let TEST = "", TEST_BAD = null;
+try { TEST = RELEASES ? tl.linkId(location.search) : ""; } catch (e) { TEST = "bad"; TEST_BAD = e; }
+const releaseTask = () => location.hash.match(/(?:^#|&)(install|backup|restore|help)(?:&|$)/)?.[1] || "update";
 const NO_REPORTING = document.body.dataset.reporting === "off";
 const FLASH_LOG = !NO_REPORTING && new URLSearchParams(location.search).get("reporting") !== "0";
 
@@ -467,9 +472,65 @@ async function loadData() {
 	// the prebuilt releases this page offers (releases.js), their paths relative to the index
 	const index = RELEASES ? { ...rel.parseIndex(await (await fetch(new URL(RELEASES, location.href))).json()), base: new URL(RELEASES, location.href) } : null;
 	const card = CARD ? await (await fetch(new URL(CARD, location.href))).json() : null;
+	const testLink = TEST ? await loadTestLink() : null;
 	// hidden: radios a Crucible site packages but never lists (hidden.js), never offered in the picker
 	return { radios: radios.radios, hidden: radios.hidden || [], features: feats, groups: features.groups, reported: features.reported || [],
-		variants: vars, fb, releases: releases.releases, site, index, card };
+		variants: vars, fb, releases: releases.releases, site, index, card, testLink };
+}
+
+// The test link's file from this site (test/<id>/link.json, a path made from the checked id): {link} or {error}
+async function loadTestLink() {
+	if (TEST_BAD) return { error: TEST_BAD };
+	let link = null;
+	try {
+		const r = await fetch(new URL(tl.linkPath(TEST), location.href), { cache: "no-cache" });
+		if (!r.ok) throw new tl.TestLinkError("missing", `HTTP ${r.status}`);
+		link = tl.parseLink(await r.json(), TEST);
+		return { link: tl.usable(link) };
+	} catch (e) {
+		// a closed link keeps its words (its note) for the STOP; any other failure has none
+		return { error: e instanceof tl.TestLinkError ? e : new tl.TestLinkError("missing", String(e?.message || e)), link };
+	}
+}
+
+// On every step of a test link: what it installs and that nothing else is offered, what to test, where to report and the
+// way out of the link (the normal page). Its STOP, when the link cannot be used
+const testLink = () => S.data?.testLink?.link || null;
+function testStopText(e) {
+	const link = testLink(), d = e.detail || {};
+	// the option as the installer names it (Power: 10 W), the bare name and value when the radio does not say
+	const opt = (o) => Object.entries(o || {}).map(([k, v]) => {
+		const x = (S.radio ? buildOptions() : []).find((b) => b.name === k), val = x?.values.find((y) => y.id === v);
+		return val ? `${x.title || k}: ${val.title}` : `${k} ${v}`;
+	}).join(", ") || t("flash.image.normal");
+	if (e.kind === "radio") return t("flash.testlink.stop.radio", { want: link?.radio || d.want, got: S.radio?.name || d.got });
+	if (e.kind === "options") return t("flash.testlink.stop.options", { want: opt(d.want), got: opt(d.got) });
+	return t(`flash.testlink.stop.${["bad", "withdrawn", "changed"].includes(e.kind) ? e.kind : "missing"}`);
+}
+function testBanner() {
+	const T = S.data.testLink, link = T.link, leave = tl.withoutLink(location.href);
+	const out = h("a", { href: leave }, t("flash.testlink.leave"));
+	if (T.error) return h("div", { class: "notice bad testlink-banner", role: "alert" },
+		h("p", {}, h("b", {}, testStopText(T.error))), link?.note ? h("p", {}, link.note) : null, h("p", {}, out));
+	const back = link.stable ? t("flash.testlink.back", { name: link.stable.name }) : t("flash.testlink.back_none");
+	return h("div", { class: "notice warn testlink-banner", role: "note" },
+		h("p", {}, h("b", {}, t("flash.testlink.title", { name: link.name, radio: link.radio })), " ",
+			t("flash.testlink.text", { image: imageTitle(link.variant) })),
+		link.test.length ? h("details", { class: "testlink-test" }, h("summary", {}, t("flash.testlink.what")),
+			h("ol", {}, link.test.map((x) => h("li", {}, x.replace(/\*\*|`/g, ""))))) : null,
+		h("p", { class: "small" }, link.feedback ? [h("a", { href: link.feedback, target: "_blank", rel: "noopener" }, t("flash.testlink.feedback")), " · "] : null,
+			back, " ", out));
+}
+// The one entry a test link offers this radio, or its STOP: the radio read, its options and the image against the link
+function testOffer(opts, variant, runningPower) {
+	const T = S.data.testLink;
+	if (T.error) return { stop: T.error };
+	const wrong = tl.mismatch(T.link, { board: S.board?.id, options: opts, variant })
+		|| (runningPower && (T.link.options.POWER || "") !== runningPower
+			? new tl.TestLinkError("options", "the radio runs another power", { want: T.link.options, got: { POWER: runningPower } }) : null);
+	if (wrong) return { stop: wrong };
+	T.entry ||= tl.entry(T.link);
+	return { entry: T.entry };
 }
 
 const fb = () => (S.sim ? S.sim.fb : S.data.fb);
@@ -972,6 +1033,7 @@ function render() {
 	app.append(shown);
 	render.stepper = card ? () => {} : () => { const n = stepper(); shown.replaceWith(n); shown = n; };
 	if (S.sim) host.append(h("p", { class: "small muted sim-line" }, t("flash.sim.banner")), ...[simRadioPanel()].filter(Boolean));
+	if (S.data?.testLink) host.append(testBanner());
 	if (VERSION_REF && S.task === "install") host.append(versionBanner());
 	else if (S.task === "install" && S.step === 0) host.append(...[betaNotice()].filter(Boolean));
 	// an experimental radio (radios.json experimental) says so on every step after it is picked, the write's too
@@ -1064,6 +1126,7 @@ async function reset() {
 	for (const k of Object.keys(S)) delete S[k];
 	Object.assign(S, initialState(), keep);
 	if (RELEASES) S.task = releaseTask();	// a page of prebuilt releases has no start view
+	if (TEST && S.task !== "install") S.task = "update";	// a test link: only its install or its update
 	setAdapter(null);	// the next connect names its own
 	render();
 }
@@ -1325,7 +1388,7 @@ const imageTitle = (id) => (id === "full" ? t("flash.image.normal")
 	: tOr(`flash.image.title.${id}`, imagesOf(S.radio).find((i) => i.id === id)?.title || id));
 const imageNote = (img) => tOr(`flash.image.note.${S.radio.id}.${img.id}`, img.note);
 const imageNow = () => (S.task === "install" || !S.data.index ? null : rel.variantFor(S.data.index, S.board.id, S.now?.probe?.version?.preset));
-const imagePicked = () => S.image || imageNow() || "full";
+const imagePicked = () => S.data?.testLink?.link?.variant || S.image || imageNow() || "full";
 const imageNeedsOk = () => imagesOf(S.radio).length > 0 && imagePicked() !== (imageNow() || "full");
 
 // The Image choice of a release page, for a radio with a second image: the normal one and each variant with its note,
@@ -1334,7 +1397,8 @@ const imageNeedsOk = () => imagesOf(S.radio).length > 0 && imagePicked() !== (im
 // when the new image has it (releasePick)
 function imageChoice(draw) {
 	const imgs = imagesOf(S.radio);
-	if (!imgs.length) return [];
+	// a closed, missing or mismatched test link installs nothing, so it offers no image change (no hotspot opt-in)
+	if (!imgs.length || (S.data?.testLink && (S.data.testLink.error || S.testStopped))) return [];
 	const pick = imagePicked(), now = imageNow();
 	const redraw = (sel) => { draw(); document.querySelector(sel)?.focus(); };
 	const choose = (id) => { S.image = id; S.imageOk = false; S.firmware = null; S.releaseError = null; redraw(".image-choice input:checked"); };
@@ -1344,9 +1408,11 @@ function imageChoice(draw) {
 			h("strong", {}, imageTitle(id)),
 			now === id ? h("span", { class: "release-tag release-tag-installed" }, t("flash.image.running")) : null),
 		h("span", { class: "small muted" }, text));
-	const out = [h("h3", { id: "image-heading" }, t("flash.image.heading")), h("p", { class: "small muted" }, t("flash.image.help")),
+	// a test link names its image: no choice, only the warning and its box when the radio runs another one
+	const out = S.data?.testLink ? [] : [h("h3", { id: "image-heading" }, t("flash.image.heading")), h("p", { class: "small muted" }, t("flash.image.help")),
 		h("div", { class: "choice-grid image-grid", role: "radiogroup", "aria-labelledby": "image-heading" },
 			card("full", t("flash.image.normal_text")), ...imgs.map((i) => card(i.id, imageNote(i))))];
+	if (!out.length && !imageNeedsOk()) return [];
 	if (imageNeedsOk()) {
 		// polite, not an alert: it is redrawn with every tick of its box
 		out.push(h("div", { class: "notice warn image-warning", "aria-live": "polite" },
@@ -1365,14 +1431,17 @@ function releasePick(out, status, draw) {
 	const p = S.task === "install" ? null : S.now?.probe, ix = S.data.index, opts = S.buildOptions || {};
 	// the Image picked: on an update the one the radio runs until the user picks another (ADR 013 D6)
 	const variant = imagePicked();
-	const withTests = rel.showTests(ix, S.board.id, opts, !!S.showTests, variant);
-	const list = rel.forRadio(ix, S.board.id, opts, { tests: withTests, variant });
-	const hidden = withTests ? 0 : rel.hiddenTests(ix, S.board.id, opts, variant);
+	const runningPower = powerOption()?.values.find((v) => v.board_name === p?.board)?.id;
+	// a test link offers its one image or a STOP, never the list (testlink.js)
+	const offer = S.data.testLink ? testOffer(opts, variant, runningPower) : null;
+	S.testStopped = !!offer?.stop;	// imageChoice: a link that offers nothing asks for no image change
+	const withTests = !offer && rel.showTests(ix, S.board.id, opts, !!S.showTests, variant);
+	const list = offer ? (offer.entry ? [offer.entry] : []) : rel.forRadio(ix, S.board.id, opts, { tests: withTests, variant });
+	const hidden = offer || withTests ? 0 : rel.hiddenTests(ix, S.board.id, opts, variant);
 	if (S.pick && !list.includes(S.pick)) S.pick = list.find((e) => e.release === S.pick.release) || null;
 	S.pick ||= list[0] || null;
-	if (S.firmware && S.firmware.tag !== S.pick?.release.tag) S.firmware = null;
+	if (S.firmware && (S.firmware.tag !== S.pick?.release.tag || !S.pick)) S.firmware = null;
 	// another image is no reinstall, even on the same commit: "unknown" says neither installed, newer nor older
-	const runningPower = powerOption()?.values.find((v) => v.board_name === p?.board)?.id;
 	const powerChanged = runningPower && opts.POWER !== runningPower;
 	const direction = (img) => {
 		const d = rel.direction(p, img);
@@ -1412,7 +1481,9 @@ function releasePick(out, status, draw) {
 		const o = buildOptions().find((x) => x.name === k);
 		return o?.values.find((x) => x.id === v)?.title || `${k}=${v}`;
 	}).join(", ");
-	const none = !list.length ? notice(t("flash.release.none", { radio: S.radio.name + (optionText ? ` (${optionText})` : "") }), "bad") : null;
+	const none = offer?.stop ? h("div", { class: "notice bad testlink-stop", role: "alert" }, h("p", {}, h("b", {}, testStopText(offer.stop))),
+		h("p", {}, h("a", { href: tl.withoutLink(location.href) }, t("flash.testlink.leave"))))
+		: !list.length ? notice(t("flash.release.none", { radio: S.radio.name + (optionText ? ` (${optionText})` : "") }), "bad") : null;
 	const tests = hidden || S.showTests ? h("label", { class: "toggle release-tests" },
 		h("input", { type: "checkbox", checked: !!S.showTests, onchange: (ev) => { S.showTests = ev.target.checked; S.pick = null; draw(); } }),
 		h("span", {}, h("b", {}, t("flash.release.show_tests")), h("span", { class: "why" }, t("flash.release.show_tests_text", { n: hidden }))), h("span")) : null;
@@ -1486,8 +1557,18 @@ async function loadRelease(entry, redraw) {
 	S.releaseError = null;
 	redraw();
 	try {
-		const [m, img] = await Promise.all([fetch(new URL(entry.image.manifest, base)).then(ok).then((r) => r.json()),
-			fetch(new URL(entry.image.image, base)).then(ok).then((r) => r.arrayBuffer()).then((x) => new Uint8Array(x))]);
+		let m, img;
+		if (entry.link) {
+			// a test link: the files under the site root, byte for byte the ones its build pinned (testlink.js)
+			const root = new URL("./", location.href), get = (path) => fetch(new URL(path, root), { cache: "no-cache" }).then(ok).then((r) => r.arrayBuffer()).then((x) => new Uint8Array(x));
+			const [mb, ib] = await Promise.all([get(entry.image.manifest), get(entry.image.image)]);
+			await tl.checkPinned(entry.link, mb, ib);
+			m = JSON.parse(new TextDecoder().decode(mb));
+			img = ib;
+		} else {
+			[m, img] = await Promise.all([fetch(new URL(entry.image.manifest, base)).then(ok).then((r) => r.json()),
+				fetch(new URL(entry.image.image, base)).then(ok).then((r) => r.arrayBuffer()).then((x) => new Uint8Array(x))]);
+		}
 		rel.checkManifest(entry.image, m);
 		await verify(m, img, fb(), S.board.id);
 		const wrong = rel.optionMismatches(m, S.buildOptions);
@@ -1495,7 +1576,7 @@ async function loadRelease(entry, redraw) {
 		S.firmware = { manifest: m, image: img, source: entry.release.name, origin: "release", variant: m.variant || "custom", tag: entry.release.tag };
 		diag.note("update: release", { tag: entry.release.tag, git: m.git, direction: rel.direction(S.now?.probe, entry.image) });
 	} catch (e) {
-		S.releaseError = errorText(e);
+		S.releaseError = e instanceof tl.TestLinkError ? testStopText(e) : errorText(e);
 	}
 	S.releaseLoading = false;
 	redraw();
@@ -4146,8 +4227,14 @@ async function main() {
 		S.task = "install";
 		S.step = 0;
 		if (r && available(r, "install")) { selectRadio(r); S.step = 1; }
+	} else if (RELEASES && !TEST && releaseTask() === "help") {
+		// Troubleshooting with the radio named (#help&radio=<id>) asks for the symptom at once, as from a failure
+		S.task = "help";
+		S.step = 0;
+		if (r) { selectRadio(r); S.step = 1; }
 	} else if (RELEASES || /(?:^#|&)update(?:&|$)/.test(location.hash)) {
 		S.task = RELEASES ? releaseTask() : "update";
+		if (TEST) S.task = "update";	// a test link: only its install (above) or its update
 		S.step = 0;
 	} else if (r && available(r, "install")) {
 		S.task = "install";

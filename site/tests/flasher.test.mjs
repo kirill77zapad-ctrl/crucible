@@ -1345,21 +1345,23 @@ test("a release page installs from its releases", () => {
 	assert.doesNotMatch(view, /requestBuild|api\(/);
 });
 
-// A page of prebuilt releases has no start view: its hash picks the task. #install, #backup and #restore (alone or
-// among other parts, as #sim&backup) start that task; anything else updates. Page start and Start over both use it
-test("a release page takes install, backup and restore from its hash", () => {
+// A page of prebuilt releases has no start view: its hash picks the task. #install, #backup, #restore and #help (alone
+// or among other parts, as #sim&backup) start that task; anything else updates. Page start and Start over both use it
+test("a release page takes install, backup, restore and help from its hash", () => {
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const def = src.match(/^const releaseTask = (\(\) => .*);$/m);
 	assert.ok(def, "releaseTask is one arrow function");
 	const task = (hash) => new Function("location", `return (${def[1]})();`)({ hash });
 	for (const [hash, want] of [["", "update"], ["#install", "install"], ["#backup", "backup"], ["#restore", "restore"],
 		["#sim&backup", "backup"], ["#restore&radio=dm1701", "restore"], ["#update", "update"], ["#backups", "update"],
-		["#restart", "update"], ["#help", "update"], ["#sim", "update"]])
+		["#restart", "update"], ["#help", "help"], ["#help&radio=dm36", "help"], ["#helper", "update"], ["#sim", "update"]])
 		assert.equal(task(hash), want, `hash "${hash}"`);
 	const main = src.slice(src.indexOf("async function main("));
 	assert.match(main, /S\.task = RELEASES \? releaseTask\(\) : "update";/);
 	const reset = src.slice(src.indexOf("async function reset("), src.indexOf("\n}\n", src.indexOf("async function reset(")));
 	assert.match(reset, /if \(RELEASES\) S\.task = releaseTask\(\);/);
+	// #help with a radio asks for the symptom at once, as Troubleshooting from a failure does
+	assert.match(main, /releaseTask\(\) === "help"\) \{[^}]*S\.task = "help";[^}]*if \(r\) \{ selectRadio\(r\); S\.step = 1; \}/);
 });
 
 // A card step may carry its own caution (data/install-card.json, a step's "notice"): drawn in the open step above the

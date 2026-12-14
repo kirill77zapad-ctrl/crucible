@@ -10,8 +10,8 @@
 # Placeholders: {{docs}} is the documentation base URL, {{boards/<id>}} a radio's maker and model, {{radios}} the list
 # of Crucible radios. Answers use only hosts in the simulator's faq.allowed_hosts and never an @.
 
-version = 4
-reviewed = "2026-12-13"
+version = 6
+reviewed = "2026-12-14"
 docs = "https://tinker.wc8mi.net/crucible/docs/"
 
 # The simulator revision whose engine and FAQ this knowledge extends. bridge.js refuses to start when the engine or
@@ -67,7 +67,7 @@ all = [["report", "issue", "bug", "problem"], ["send", "include", "what", "how",
 any = { send = 2, include = 2, what = 1, how = 1, file = 1, open = 1, give = 1, need = 1 }
 need = 2
 none = ["browser", "install", "where do i ask"]
-answer = "Send the radio model, the release and the build from Settings > Advanced > About, what you did, what you expected and what the radio did, and the report file of the Crucible site if you have one. Open an issue: https://github.com/wc8mi/crucible/issues Refer to What to send: {{docs}}support.html#what-to-send"
+answer = "Send the radio model (on the {{boards/d578uv}}, also GD_Ver or AT_Ver), the release and the build from Settings > Advanced > About, what you did, what you expected and what the radio did. If you have one, attach the report file of the Crucible site or a Debug Recorder file. The site and the Debug Recorder send nothing: you save each file and you decide what to attach. Before you share a file in public, do not attach a backup, a firmware file or internal-flash.bin, clear these files in Report a Problem, and remove your callsign, DMR ID and email address from report.json and summary.txt. Open an issue: https://github.com/wc8mi/crucible/issues Refer to What to send: {{docs}}support.html#what-to-send and Before you share a file in public: {{docs}}support.html#before-you-share-a-file-in-public"
 
 [[faq]]
 id = "m17-status"
@@ -95,6 +95,15 @@ any = { did = 1, each = 2, every = 2, all = 1, feature = 2, my = 1, air = 1 }
 need = 2
 none = []
 answer = "No. Many features have host tests only. The release notes and the pages tell you what has tests on air. Report a problem when a feature does not operate on your radio. Refer to Questions and answers: {{docs}}faq.html#did-each-feature-get-a-test-on-my-radio"
+
+[[faq]]
+id = "compare-radios"
+source = "site/crucible/docs/radios.md#compatibility-and-tests"
+all = [["compare", "comparison", "matrix", "table", "record", "records", "evidence"], ["radio", "radios", "feature", "features", "test", "tests", "version", "versions"]]
+any = { compare = 2, comparison = 2, matrix = 2, record = 2, records = 2, evidence = 2, which = 1, tested = 1, where = 1 }
+need = 2
+none = ["channel", "csv", "backup", "restore"]
+answer = "Radio compatibility compares each Crucible radio and each version of it: features, releases, recovery and the tests that people did, with the date and the firmware of each test: https://tinker.wc8mi.net/crucible/compatibility/index.html Refer to Radios: {{docs}}radios.html#compatibility-and-tests"
 
 # Replies that are not FAQ answers: a request for missing facts, a deferral to a person, the compatibility answers.
 # They never contain message text. {{case}} is the private case id, {{name}} a radio's maker and model, {{check}} the

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# Test links (CRUCIBLE.md "Test links"): each [[link]] offers one exact image of one release to a tester, at
+# <flasher>test/<release>/<slug>/. tools/crucible_testlinks.py writes this file (add, withdraw); read its --help
+# before an edit by hand. The SHA-256 values pin the image and its manifest: the site build refuses a package whose
+# files differ. A [[release]] with unlisted = true is offered only through its open links.
+
+[[link]]
+release = "v0.15.1"
+board = "dm32"
+variant = "full"
+options = {}
+image_sha256 = "f3213aa5574f4923ff62140a3efa3ef461318584c93697652332196aa005e1ad"
+manifest_sha256 = "08d44f1f1059916023a17e0f403f9abb00b51716c69eb24447cfeec50683ea40"
+git = "2ae39a7d"
+title = "DMR transmit audio level, revision 2 (adaptive TX level)"
+test = [
+	"Set **Digital AGC TX** to On. Make DMR calls to a person or to a parrot. Ask if your voice is clear and at a good level.",
+	"Speak softly, then loudly, then from 30 cm. Tell us if the level changes too much or if the audio has distortion.",
+	"Make an FM call and, if you can, an NXDN or YSF call. Tell us if they are different from v0.15.0.",
+	"In the result, give your **Digital AGC TX** setting and your microphone (the radio or a hand microphone).",
+]
+feedback = ""
+status = "open"
+note = ""
+created = "2026-12-14"
