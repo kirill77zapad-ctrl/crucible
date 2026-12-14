@@ -38,9 +38,10 @@ import { History } from "../static/js/editor/undo.js";
 import { equal } from "../static/js/flasher/bytes.js";
 
 const AREA1 = 0x50000, AREA2 = 0xD8000, PAGE = 4096;
-// The radios' rooms as image addresses (board.c openfw_end - openfw_eeprom): the DM-32UV with voice prompts and the
-// DM-36 end at 7 MiB, the MD-9600 at 14 MiB; a NAND radio with base storage only has 544 KiB of database space
-const ROOMS = { dm32: 0x700000, dm36: 0x700000, md9600: 0xE00000 };
+// Every radio's room as an image address (radios.json codeplug: end - base), the smallest included
+const FIXTURES = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
+const ROOMS = Object.fromEntries(JSON.parse(readFileSync(`${FIXTURES}/radios.json`, "utf8")).radios
+	.filter((r) => r.codeplug).map((r) => [r.id, r.codeplug.end - r.codeplug.base]));
 const units = (n, from = 1, step = 1, len = 6) => Array.from({ length: n }, (_, i) => {
 	const id = from + step * i;
 	return { id, call: `N${String(id).padStart(len - 1, "0")}`.slice(0, len) };
@@ -101,13 +102,14 @@ test("every DMR layout is measured as the radio measures it, across the seam, an
 	assert.deepEqual([p.place, p.kept.length, p.reduced], [false, 0, true]);
 });
 
-test("the DM-32UV, DM-36 and MD-9600 rooms: DMR keeps all it needs, NXDN fits in the rest down to none", () => {
+test("each radio's room: DMR keeps all it needs, NXDN fits in the rest down to none", () => {
+	assert.ok(Object.keys(ROOMS).length > 3);
 	const all = units(nxdn.UNIT_MAX, 1, 1, 8);	// every standard unit ID, 8-character callsigns
 	assert.equal(nxdn.sizeOf(all), PAGE + nxdn.UNIT_MAX * 10);
 	for (const [radio, end] of Object.entries(ROOMS)) {
 		const room = nxdn.space(end);
-		// an empty DMR database: the most NXDN callsigns a codeplug can hold all fit
-		assert.equal(callerid.project(blank().bytes, src(all), end).kept.length, nxdn.UNIT_MAX, radio);
+		// an empty DMR database: page 1 on, as many as the room holds (on most radios every standard unit ID)
+		assert.equal(callerid.project(blank().bytes, src(all), end).kept.length, Math.min(nxdn.UNIT_MAX, Math.floor((room - 2 * PAGE) / 10)), radio);
 		// a DMR database that leaves room for exactly 1000 records after its last page
 		const rec = 15, room1000 = PAGE + 1000 * 10;
 		const dmrPages = Math.floor((room - room1000) / PAGE);
