@@ -176,8 +176,6 @@ const CARD = document.body.dataset.card || "";
 let TEST = "", TEST_BAD = null;
 try { TEST = RELEASES ? tl.linkId(location.search) : ""; } catch (e) { TEST = "bad"; TEST_BAD = e; }
 const releaseTask = () => location.hash.match(/(?:^#|&)(install|backup|restore|help)(?:&|$)/)?.[1] || "update";
-// with a test link only its install (#install) or its update
-const pageTask = () => (TEST && releaseTask() !== "install" ? "update" : releaseTask());
 const NO_REPORTING = document.body.dataset.reporting === "off";
 const FLASH_LOG = !NO_REPORTING && new URLSearchParams(location.search).get("reporting") !== "0";
 
@@ -1123,7 +1121,8 @@ async function reset() {
 	// exactly a fresh load: fields set along the way (buildOptions, keyFromRadio, ...) go, the rest start over
 	for (const k of Object.keys(S)) delete S[k];
 	Object.assign(S, initialState(), keep);
-	if (RELEASES) S.task = pageTask();	// a page of prebuilt releases has no start view
+	if (RELEASES) S.task = releaseTask();	// a page of prebuilt releases has no start view
+	if (TEST && S.task !== "install") S.task = "update";	// a test link: only its install or its update
 	setAdapter(null);	// the next connect names its own
 	render();
 }
@@ -1385,7 +1384,7 @@ const imageTitle = (id) => (id === "full" ? t("flash.image.normal")
 	: tOr(`flash.image.title.${id}`, imagesOf(S.radio).find((i) => i.id === id)?.title || id));
 const imageNote = (img) => tOr(`flash.image.note.${S.radio.id}.${img.id}`, img.note);
 const imageNow = () => (S.task === "install" || !S.data.index ? null : rel.variantFor(S.data.index, S.board.id, S.now?.probe?.version?.preset));
-const imagePicked = () => testLink()?.variant || S.image || imageNow() || "full";
+const imagePicked = () => S.data?.testLink?.link?.variant || S.image || imageNow() || "full";
 const imageNeedsOk = () => imagesOf(S.radio).length > 0 && imagePicked() !== (imageNow() || "full");
 
 // The Image choice of a release page, for a radio with a second image: the normal one and each variant with its note,
@@ -4218,17 +4217,18 @@ async function main() {
 	const r = m && S.data.radios.find((x) => x.id === m[1]);
 	// #update: the Update task (the Codeplug Editor's Update Firmware button); a page of prebuilt releases has no start
 	// view, so its hash picks the task (releaseTask)
-	if (RELEASES && pageTask() === "install") {
+	if (RELEASES && releaseTask() === "install") {
 		S.task = "install";
 		S.step = 0;
 		if (r && available(r, "install")) { selectRadio(r); S.step = 1; }
-	} else if (RELEASES && pageTask() === "help") {
+	} else if (RELEASES && !TEST && releaseTask() === "help") {
 		// Troubleshooting with the radio named (#help&radio=<id>) asks for the symptom at once, as from a failure
 		S.task = "help";
 		S.step = 0;
 		if (r) { selectRadio(r); S.step = 1; }
 	} else if (RELEASES || /(?:^#|&)update(?:&|$)/.test(location.hash)) {
-		S.task = RELEASES ? pageTask() : "update";
+		S.task = RELEASES ? releaseTask() : "update";
+		if (TEST) S.task = "update";	// a test link: only its install (above) or its update
 		S.step = 0;
 	} else if (r && available(r, "install")) {
 		S.task = "install";
