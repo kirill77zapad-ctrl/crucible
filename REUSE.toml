@@ -65,6 +65,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 David Behnke"
 SPDX-License-Identifier = "MIT"
 
+# The front page's artwork: Crucci at the bench, cut from the approved homepage comp (drawn for Crucible with OpenAI Codex)
+[[annotations]]
+path = ["site/crucible/art/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 David Behnke"
+SPDX-License-Identifier = "MIT"
+
 # Crucible's decision records: the screens of each record's prototype
 [[annotations]]
 path = ["docs/crucible/adr/**/*.png"]

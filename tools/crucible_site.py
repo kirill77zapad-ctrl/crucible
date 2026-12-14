@@ -428,7 +428,8 @@ CSP = ('<meta http-equiv="Content-Security-Policy" content="default-src \'self\'
 UPSTREAM_API = 'const API = "https://api.radiofoundry.org/v1/";'
 
 # The update page sends a visitor who has not accepted the terms on this computer to the front page (ADR 001)
-TERMS_FIRST = '<script>try{if(localStorage.getItem("crucible-terms")!=="1")location.replace("./#terms")}catch(e){}</script>'
+TERMS_FIRST = ('<script>try{if(localStorage.getItem("crucible-terms")!=="1"){try{sessionStorage.setItem("crucible-next",location.href)}'
+               'catch(e){}location.replace("./#terms")}}catch(e){}</script>')
 
 
 class SiteError(Exception):
@@ -638,6 +639,9 @@ def docs(out, project, boards, radios, assets, built, index=None, features=None)
     import crucible_docs
     index = {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image']), ''))
                                           for i in r['images']]) for r in index['releases']]} if index else None
+    # crucible.toml [radios] order, not a set's: the pages list the radios the same way on every build
+    order = (crucible.config(ROOT) or {}).get('radios', {}).get('boards', [])
+    boards = sorted(boards, key=lambda b: (order.index(b) if b in order else len(order), b))
     ctx = crucible_docs.context(project, boards, radios, assets, latest=newest(index), index=index,
                                 update_mode=update_mode(), variants=crucible.variants(ROOT))
 
@@ -695,11 +699,13 @@ NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Sate
        ('tools/index.html', 'Tools'), ('try/index.html', 'Try it'), ('docs/index.html', 'Docs'))
 
 
-def nav(root, here=None):
-    """The band's menu; root leads to the site root, here is the NAV page this page belongs to (aria-current)."""
+def nav(root, here=None, skip=(), extra=''):
+    """The band's menu; root leads to the site root, here is the NAV page this page belongs to (aria-current), skip
+    the pages left out (the front page's hero has its own Try it link), extra links after them (the front page's
+    GitHub link, so that phones lay the menu out as one grid)."""
     links = ''.join(f'<a href="{root}{href}"' + (' aria-current="page"' if href == here else '') + f'>{label}</a>'
-                    for href, label in NAV)
-    return f'<nav class="cx-nav" aria-label="Site">{links}</nav>'
+                    for href, label in NAV if href not in skip)
+    return f'<nav class="cx-nav" aria-label="Site">{links}{extra}</nav>'
 
 
 def shell(page, project, assets, built, root, title, body, help_more='', styles=(), own=(), terms=True, here=None):
@@ -1121,7 +1127,7 @@ def read_news(folder, names=None):
 
 def news_date(date):
     d = datetime.date.fromisoformat(date)
-    return f'{d.day} {d.strftime("%B")} {d.year}'
+    return f'{d.day} {d.strftime("%b")} {d.year}'
 
 
 def news_html(posts, repo, render):
@@ -1257,7 +1263,8 @@ def front_page(template, project, radios, assets, built, news='', news_more=''):
         cls = ' class="radio-experimental"' if note else ''
         items.append(f'\t\t\t<li{cls}>{html.escape(model)}{tag} <small>{small}</small>{line}</li>')
     fill = {k: html.escape(project[k]) for k in ('name', 'tagline', 'repo', 'issues', 'upstream', 'maintainer', 'community')}
-    fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav(''), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
+    fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav('', skip=(TRY_PAGE,), extra=f'<a class="band-out" href="{html.escape(project["repo"])}">GitHub'
+                                 '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#out"/></svg></a>'), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
                 repo_slug=html.escape(project['repo'].removeprefix('https://github.com/')))
     if project.get('support'):
         fill.update(support_line=f'<p class="support-line">{support_line(project)}</p>',
@@ -1349,7 +1356,7 @@ def build(out, packages, github, site_out=None):
                           for x, item in zip(posts, items)]}
         (out / 'data' / 'news.json').write_text(json.dumps(feed, ensure_ascii=False, indent=1) + '\n')
         (out / 'news.xml').write_text(news_atom(posts, items, project))
-        more = ('<button class="btn quiet" type="button" id="news-more" data-feed="data/news.json">More news</button>'
+        more = ('<button class="btn quiet" type="button" id="news-more" data-feed="data/news.json">More notes</button>'
                 if len(items) > NEWS_FIRST else '')
         (out / 'index.html').write_text(front_page(template, project, radios['radios'], assets, built,
                                                    '\n'.join(items[:NEWS_FIRST]), more))
@@ -1793,8 +1800,8 @@ def self_test():
                 pass
             else:
                 raise AssertionError('a radio without words or a backend passed')
-    home = re.search(r'<section data-screen="home".*?</section>', tpl_real, re.S).group(0)
-    for para in re.findall(r'<(?:p|li|h2)[^>]*>(.*?)</(?:p|li|h2)>', home, re.S):
+    home = re.search(r'<div data-screen="home".*?<!-- /home -->', tpl_real, re.S).group(0)
+    for _, para in re.findall(r'<(p|li|h2|h3)\b[^>]*>(.*?)</\1>', home, re.S):	# \b: not <path>
         for x in sentences(para):
             assert not re.search(banned, x, re.I) and len(x.split()) <= 25, f'front page: {x}'
     assert f'href="{SAT_PAGE}"' in home, 'the front page links the satellite page'
@@ -1893,7 +1900,7 @@ def self_test():
         else:
             raise AssertionError(f'bad post accepted: {name} {text!r}')
     item = news_html([good], 'https://github.com/o/r', lambda b: '<p>' + html.escape(b) + '</p>')[0]
-    assert 'id="news-2026-01-02-a-b"' in item and 'href="#news-2026-01-02-a-b"' in item and '2 January 2026' in item
+    assert 'id="news-2026-01-02-a-b"' in item and 'href="#news-2026-01-02-a-b"' in item and '2 Jan 2026' in item
     assert 'href="https://github.com/o/r/releases/tag/crucible-x-1"' in item
     try:
         render = markdown_renderer()
