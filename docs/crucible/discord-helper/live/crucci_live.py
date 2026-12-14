@@ -42,6 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 API = 'https://discord.com/api/v10'
 GATEWAY = 'wss://gateway.discord.gg/?v=10&encoding=json'
 INTENTS = (1 << 0) | (1 << 9)	# GUILDS, GUILD_MESSAGES; no privileged intent (a mention carries its content)
+GENERAL_EVENTS = ('MESSAGE_CREATE', 'MESSAGE_UPDATE', 'MESSAGE_DELETE', 'MESSAGE_REACTION_ADD', 'MESSAGE_REACTION_REMOVE')
 # One list of the hosts a reply may link to and one reply limit: the knowledge's, read from the simulator's data.js
 with open(os.path.join(HERE, 'knowledge.json'), encoding='utf-8') as _f:
 	_k = json.load(_f)
@@ -369,8 +370,8 @@ class Triage:
 class Bridge:
 	"""bridge.js as a child process. One line in, one line out, under a lock. Restarted once if it dies."""
 
-	def __init__(self, node='node', script=os.path.join(HERE, 'bridge.js')):
-		self.cmd = [node, script]
+	def __init__(self, node='node', script=os.path.join(HERE, 'bridge.js'), args=()):
+		self.cmd = [node, script, *args]
 		self.lock = threading.Lock()
 		self.proc = None
 		self.info = None
@@ -534,11 +535,12 @@ def preflight(dc, home):
 	return 'ok'
 
 
-async def gateway(dc, home, crucci, should_stop, tick=lambda: None):
+async def gateway(dc, home, crucci, should_stop, tick=lambda: None, monitor=None):
 	"""One gateway session. Returns 'stop', 'reconnect', 'ready_reconnect' (after READY) or 'fatal'; raises on a
 	network error or a closed socket (the caller reads the close code)."""
 	import websockets
 	c = home.cfg
+	gch = monitor.g['channel_id'] if monitor else None
 	async with websockets.connect(GATEWAY, max_size=2 ** 22) as ws:
 		hello = json.loads(await ws.recv())
 		interval = hello['d']['heartbeat_interval'] / 1000.0
@@ -556,7 +558,8 @@ async def gateway(dc, home, crucci, should_stop, tick=lambda: None):
 				await asyncio.sleep(interval)
 
 		hb = asyncio.create_task(beat())
-		await ws.send(json.dumps({'op': 2, 'd': {'token': dc._token, 'intents': INTENTS,
+		intents = INTENTS | (monitor.intents if monitor else 0)
+		await ws.send(json.dumps({'op': 2, 'd': {'token': dc._token, 'intents': intents,
 			'properties': {'os': 'darwin', 'browser': 'crucci-live-test', 'device': 'crucci-live-test'}}}))
 		ready = False
 		try:
@@ -586,6 +589,12 @@ async def gateway(dc, home, crucci, should_stop, tick=lambda: None):
 					ready = True
 					home.log('ready', guilds=len(gids), faq=crucci.bridge.info.get('faq_version'),
 						knowledge=crucci.bridge.info.get('knowledge_version'), engine=crucci.bridge.info.get('engine_rev', '')[:9])
+				elif monitor and t in ('GUILD_CREATE', 'GUILD_UPDATE'):
+					monitor.dispatch(t, d)	# an owner_id that is not the configured owner turns the monitor off
+				elif monitor and ready and isinstance(d, dict) and d.get('channel_id') == gch and t in GENERAL_EVENTS:
+					# the #general monitor: silent intake, and a reply only on the owner's fresh pushpin. dispatch never
+					# raises: an error turns the monitor off and the session goes on
+					await asyncio.to_thread(monitor.dispatch, t, d)
 				elif t == 'MESSAGE_CREATE' and ready:
 					text, info = await asyncio.to_thread(crucci.decide, d)
 					if text is None:
@@ -742,9 +751,38 @@ def run(home, persistent, term, token_fn=token_from_keychain, discord_cls=Discor
 					home.halt('dependency')
 				return EXIT['config']
 			gateway_fn = lambda *a: asyncio.run(gateway(*a))	# noqa: E731
+		# the #general monitor (general_monitor.py): None unless config.json enables it. A refusal starts nothing (a
+		# persistent run writes HALT); Discord out of reach (no network, 429, 5xx) is retried with the same backoff
+		import general_monitor	# here: it imports this module
+		backoff.reset()
+		while True:
+			try:
+				monitor = general_monitor.setup(home, dc, bridge_factory=lambda: bridge_cls(node=home.cfg.get('node', 'node'),
+					args=('--monitor',)))
+				break
+			except general_monitor.Transient as e:
+				home.log('general_unreachable', step=str(e), mode=mode)
+				if not persistent:
+					print('crucci: Discord did not answer the #general monitor checks; nothing started')
+					return EXIT['preflight']
+				if wait(backoff.next()):
+					return _stopped(home, term, mode)
+			except general_monitor.Refused as e:
+				print('crucci: the #general monitor refused to start (%s); nothing started' % e)
+				home.log('general_refused', why=str(e))
+				if persistent:
+					home.halt('general_' + str(e))
+				return EXIT['fatal'] if persistent else EXIT['preflight']
+			except (OSError, RuntimeError, ValueError) as e:
+				home.log('bridge_fail', kind=type(e).__name__, part='general')
+				if persistent:
+					home.halt('bridge')
+				return EXIT['fatal']
 		try:
 			bridge = bridge_cls(node=home.cfg.get('node', 'node'))
 		except (OSError, RuntimeError, ValueError) as e:
+			if monitor:
+				monitor.bridge.close()
 			home.log('bridge_fail', kind=type(e).__name__)
 			print('crucci: the engine bridge did not start; see the log')
 			if persistent:
@@ -780,6 +818,8 @@ def run(home, persistent, term, token_fn=token_from_keychain, discord_cls=Discor
 				house['bridge'] = t
 				try:
 					bridge.recycle()
+					if monitor:
+						monitor.bridge.recycle()
 					home.log('bridge_recycled')
 				except (OSError, RuntimeError, ValueError) as e:
 					home.log('bridge_recycle_fail', kind=type(e).__name__)	# ask() restarts it, or says BRIDGE_DOWN
@@ -788,7 +828,7 @@ def run(home, persistent, term, token_fn=token_from_keychain, discord_cls=Discor
 		try:
 			while not should_stop():
 				try:
-					res = gateway_fn(dc, home, crucci, should_stop, tick)
+					res = gateway_fn(dc, home, crucci, should_stop, tick, *((monitor,) if monitor else ()))
 				except Exception as e:
 					code = close_code(e)
 					res = 'fatal_close' if code in FATAL_CLOSE else 'error'
@@ -805,6 +845,8 @@ def run(home, persistent, term, token_fn=token_from_keychain, discord_cls=Discor
 					break
 		finally:
 			bridge.close()
+			if monitor:
+				monitor.bridge.close()
 			home.log('stopped', mode=mode, why=_why(home, term, now() >= deadline))
 		return EXIT['ok']
 	finally:
