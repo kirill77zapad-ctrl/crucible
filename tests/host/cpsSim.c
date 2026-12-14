@@ -6,7 +6,7 @@
 // and the fast codeplug protocol (CODEPLUG, docs/spec/cps-fast.md; tools/cps_fast.py --exec):
 //
 //   cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--kinds] [--detail] [--iddb ID]... [--nxdn ID]... [--no-staging]
-//          [--features LIST]
+//          [--features LIST] [--release NAME]
 //
 // --populate stores a small codeplug first, --image loads a flash image (file offset = flash address), --dump
 // writes the flash to FILE when stdin closes, --list prints the stored channels, contacts and zones and exits, --kinds
@@ -19,7 +19,8 @@
 // site/tests/cpdump.mjs. Built with modes off (make cpdump-off), the same image prints what such a build reads. A "reboot" (C 6 0 /
 // 1) re-reads the settings and the codeplug, as the radio would after its restart. --no-staging takes the staging area
 // out of the map (a radio whose fast protocol writes go through the journal block by block). --features sets the
-// VERSION features list, so a host can be shown an older radio (without CPS_FAST or IDDB_COMPACT).
+// VERSION features list, so a host can be shown an older radio (without CPS_FAST or IDDB_COMPACT). --release adds
+// VERSION's release= (a release build, as tools/kf8s_build.py stamps it); without it the radio runs no release.
 //
 // Built with SIM_RADIO_H (make sim-radio), it is one real radio instead: that board's name, flash map, power levels
 // and features, from its sources (site/tests/fixtures.py sim_radios), and it answers GET_VIEW's power section with the
@@ -447,11 +448,14 @@ static size_t get_view(const uint8_t *req, uint16_t len, uint8_t *o, size_t cap)
 	return 6 + t.len;
 }
 
+static const char *release_name;
+
 static size_t dl_handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *o, size_t cap)
 {
 	switch (cmd) {
 	case DL_CMD_VERSION: {
-		int n = snprintf((char *)o + 1, cap - 1, "proto=1\nboard=%s\nfeatures=%s\n", board_name, features);
+		int n = snprintf((char *)o + 1, cap - 1, "proto=1\nboard=%s\nfeatures=%s\n%s%s%s", board_name, features,
+			release_name ? "release=" : "", release_name ? release_name : "", release_name ? "\n" : "");
 		o[0] = DL_ST_OK;
 		return 1u + (size_t)(n < 0 ? 0 : n < (int)cap - 1 ? n : (int)cap - 2);
 	}
@@ -521,13 +525,15 @@ int main(int argc, char **argv)
 			map.staging_addr = map.staging_size = 0;
 		} else if (strcmp(argv[i], "--features") == 0 && i + 1 < argc) {
 			features = argv[++i];
+		} else if (strcmp(argv[i], "--release") == 0 && i + 1 < argc) {
+			release_name = argv[++i];
 		} else if (strcmp(argv[i], "--board-name") == 0 && i + 1 < argc) {
 			board_name = argv[++i];
 		} else if (strcmp(argv[i], "--master") == 0 && i + 1 < argc) {
 			master = atoi(argv[++i]);
 		} else {
 			fprintf(stderr, "usage: cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--kinds] [--detail] [--iddb ID]... [--nxdn ID]... "
-				"[--no-staging] [--features LIST] [--board-name NAME] [--master LEVEL]\n");
+				"[--no-staging] [--features LIST] [--release NAME] [--board-name NAME] [--master LEVEL]\n");
 			return 2;
 		}
 	}

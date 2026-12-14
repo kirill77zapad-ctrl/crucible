@@ -20,6 +20,39 @@ const AREA1_SIZE = 0x40000;
 const AREA2 = FL + 0xB8000;
 const CALL = /^[A-Z0-9][A-Z0-9/-]*$/;
 
+// The firmware the editor adds or writes an NXDN ID directory for (nxdn-iddb.md 5.4): a Crucible release of at least
+// MIN_RELEASE, as the connected radio reports it (VERSION's release=), that also lists NXDN_ID_LOOKUP. Neither alone
+// is enough: a development build reports no release, and a release built without the switch has no lookup
+export const MIN_RELEASE = [0, 15, 0];
+export const MIN_NAME = `v${MIN_RELEASE.join(".")}`;
+const RELEASE = /^v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/;
+
+// A Crucible release name (vMAJOR.MINOR.PATCH, nothing after it) as [major, minor, patch], or null for anything else
+// (none, RadioFoundry's calendar names, a suffix)
+export function releaseOf(name) {
+	const m = RELEASE.exec(typeof name === "string" ? name : "");
+	return m ? [+m[1], +m[2], +m[3]] : null;
+}
+
+const older = (a, b) => {
+	const i = a.findIndex((x, k) => x !== b[k]);
+	return i >= 0 && a[i] < b[i];
+};
+
+// What the connected firmware is for the directory, from its probe ({features, version: {release}}): {ok, why,
+// release}. why: null when ok, "unknown" (no Crucible release reported), "old" (older than MIN_RELEASE) or
+// "no_feature" (a release without NXDN_ID_LOOKUP)
+export function firmware(probe) {
+	const release = probe?.version?.release ?? null;
+	const features = String(probe?.features || "").split(",");
+	const r = releaseOf(release);
+	let why = null;
+	if (!r) why = "unknown";
+	else if (older(r, MIN_RELEASE)) why = "old";
+	else if (!features.includes("NXDN_ID_LOOKUP")) why = "no_feature";
+	return { ok: !why, why, release };
+}
+
 // Database offset -> image address (iddb-compact.md 2)
 export const dbAddr = (o) => (o < AREA1_SIZE ? AREA1 + o : AREA2 + (o - AREA1_SIZE));
 

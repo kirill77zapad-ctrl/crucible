@@ -152,11 +152,12 @@ test("the write box counts a directory alone, and undo of a removal offers the w
 	assert.equal(nxdn.readHeaderAt(m.base.bytes), null);
 });
 
-// cpsSim as a radio (codeplug.test.mjs simRadio)
-function simRadio(args = []) {
+// cpsSim as a radio (codeplug.test.mjs simRadio). release: VERSION's release= (null: none, a development build); by
+// default the first release the editor sends a directory to (nxdn-iddb.md 5.4)
+function simRadio(args = [], { release = nxdn.MIN_NAME } = {}) {
 	const d = mkdtempSync(join(tmpdir(), "rfoundry-nxdn-"));
 	const dump = join(d, "flash.bin");
-	const p = spawn(fx.cpssim, [...args, "--dump", dump], { stdio: ["pipe", "pipe", "inherit"] });
+	const p = spawn(fx.cpssim, [...(release ? ["--release", release] : []), ...args, "--dump", dump], { stdio: ["pipe", "pipe", "inherit"] });
 	const s = {
 		buf: new Uint8Array(0),
 		clear() { s.buf = new Uint8Array(0); },
@@ -206,11 +207,11 @@ function lookups(flash, dmr = [], units = []) {
 }
 
 // A radio started on a flash image; its file goes when the radio closes. args: more of cpsSim's (its features)
-async function radioFrom(flash, args = []) {
+async function radioFrom(flash, args = [], opts = {}) {
 	const d = mkdtempSync(join(tmpdir(), "rfoundry-nxdn-img-"));
 	const f = join(d, "flash.bin");
 	writeFileSync(f, flash);
-	const s = simRadio(["--image", f, ...args]);
+	const s = simRadio(["--image", f, ...args], opts);
 	const close = s.close;
 	s.close = async () => {
 		const out = await close();
@@ -507,4 +508,75 @@ test("a 4-byte BCD DMR database whose format letter is C is measured by its reco
 	b.bytes.set([0x49, 0x64, 0x43, 36 + 0x4A, 0x30, 0x30, 0x31, 0, 100, 0, 0, 0], AREA1);
 	assert.equal(nxdn.dmrEnd(b.bytes), 12 + 36 * 100);
 	assert.equal(nxdn.start(b.bytes), 4096);
+});
+
+// --- The firmware the editor sends a directory to (nxdn-iddb.md 5.4): a release of at least v0.15.0 with the lookup ---
+
+test("only a Crucible release of at least v0.15.0 that lists NXDN_ID_LOOKUP is verified for the directory", () => {
+	const fw = (release, features = "FM,DMR,NXDN_ID_LOOKUP") => nxdn.firmware({ features, version: release === undefined ? {} : { release } });
+	for (const r of ["v0.15.0", "v0.15.1", "v0.16.0", "v1.0.0", "v10.2.3"]) assert.deepEqual(fw(r), { ok: true, why: null, release: r }, r);
+	for (const r of ["v0.14.9", "v0.14.0", "v0.9.99", "v0.0.1"]) assert.equal(fw(r).why, "old", r);
+	// no release (a development build), RadioFoundry's calendar names, a suffix, a short or padded version
+	for (const r of [undefined, null, "", "v26.11", "v26.12b1", "v0.15.0-beta.1", "v0.15", "0.15.0", "v0.015.0", " v0.15.0"]) assert.equal(fw(r).why, "unknown", String(r));
+	assert.equal(fw("v0.15.0", "FM,DMR,NXDN").why, "no_feature");
+	assert.equal(fw("v0.15.0", "").why, "no_feature");
+	assert.deepEqual(nxdn.firmware(null), { ok: false, why: "unknown", release: null });
+	assert.deepEqual(nxdn.releaseOf("v0.15.0"), [0, 15, 0]);
+	assert.equal(nxdn.MIN_NAME, "v0.15.0");
+});
+
+test("firmware not verified for the directory gets none of it, fast, CPS or fallback; the DMR database still goes", async () => {
+	const CPS = "FM,DMR,IDDB_COMPACT,NXDN_ID_LOOKUP";
+	const cases = [
+		{ name: "older release, fast", args: [], release: "v0.14.0", why: "old" },
+		{ name: "no release, fast", args: [], release: null, why: "unknown" },
+		{ name: "calendar release, CPS", args: ["--features", CPS], release: "v26.11", why: "unknown" },
+		{ name: "release without the lookup, CPS", args: ["--features", "FM,DMR,IDDB_COMPACT"], release: "v0.15.0", why: "no_feature" },
+		{ name: "older release, fallback", args: [], release: "v0.14.0", why: "old", fallback: true },
+	];
+	const start = await radioWithBoth();
+	for (const c of cases) {
+		const { s, tr } = await radioFrom(start, c.args, { release: c.release });
+		assert.equal(tr.nxdn, false, c.name);
+		assert.equal(tr.nxdnFw.why, c.why, c.name);
+		if (c.fallback) tr.fastWrite = async () => { throw new FastError("BEGIN", 0, REASON.RANGE); };
+		const before = await tr.read();
+		const was = dmrBytes(before);
+		const next = before.clone();
+		nxdn.place(next, [{ id: 77, call: "N7NEW" }], tr.end);
+		const full = before.clone();
+		iddb.write(full, dmrRecs(40, 5000, 1), { format: "C" });
+		nxdn.place(full, [{ id: 78, call: "N7FULL" }], tr.end);
+		const sent = recordWrites(tr);
+		for (const [want, scope] of [[next, NXDN_ONLY], [full, true]]) {
+			await assert.rejects(tr.write(want, before, { iddb: scope }), (e) => e.code === "nxdn_unsupported" && e.params.why === c.why && e.params.min === "v0.15.0", `${c.name}: ${scope}`);
+		}
+		// a directory removed (header erased) is still the directory alone: refused too
+		const gone = before.clone();
+		nxdn.erase(gone);
+		await assert.rejects(tr.write(gone, before, { iddb: NXDN_ONLY }), (e) => e.code === "nxdn_unsupported");
+		assert.deepEqual(sent, [], `${c.name}: nothing sent`);
+		// the DMR database without a directory still goes, as for any older firmware
+		const dmrOnly = full.clone();
+		nxdn.erase(dmrOnly);
+		const r = await tr.write(dmrOnly, before, { iddb: true });
+		await tr.verify(dmrOnly, r.plan);
+		await tr.finish();
+		const out = await s.close();
+		assert.notDeepEqual(dmrBytes(CodeplugImage.from(out)), was, `${c.name}: the DMR database was written`);
+		const look = lookups(out, [5000], [77, 78]);
+		assert.equal(look[0], "iddb count 40", c.name);
+		assert.ok(!look.some((l) => /N7NEW|N7FULL/.test(l)), `${c.name}: no new directory: ${look}`);
+	}
+	// the same radio on v0.15.0 takes the directory
+	const { s, tr } = await radioFrom(start);
+	assert.equal(tr.nxdn, true);
+	const before = await tr.read();
+	const next = before.clone();
+	nxdn.place(next, [{ id: 77, call: "N7NEW" }], tr.end);
+	const r = await tr.write(next, before, { iddb: NXDN_ONLY });
+	await tr.verify(next, r.plan);
+	await tr.finish();
+	const look = lookups(await s.close(), [], [77]);
+	assert.ok(look.includes("nxdn count 1") && look.includes('nxdn 77 "N7NEW"'), String(look));
 });

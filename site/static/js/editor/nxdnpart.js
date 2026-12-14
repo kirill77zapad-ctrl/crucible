@@ -4,7 +4,10 @@
 // nxdn.csv the user picks. The file is read in this browser and never sent anywhere. Before anything changes, the
 // section shows what the file held, the rows it skipped and why, and the room the directory takes beside the DMR ID
 // database; a directory that doesn't fit, or can't be placed safely after that database, is refused, never the DMR
-// database cut to make room.
+// database cut to make room. A new file is taken only with a radio connected whose firmware is verified for the
+// directory (nxdn-iddb.md 5.4: a Crucible release of at least v0.15.0 that lists NXDN_ID_LOOKUP); its preview belongs
+// to that connection, and adding it checks again. Without one, the section says what the radio needs; the codeplug's
+// own directory can still be removed, opened and saved.
 
 import { h, button, num as fmtNum } from "../flasher/dom.js";
 import * as nxdn from "../codeplug/nxdnid.js";
@@ -17,26 +20,43 @@ const kb = (n) => fmtNum(Math.ceil(n / 1024));
 // is checked against without a connection (the tab's own pick), or null
 export function nxdnSection(api, { radio }) {
 	const { t } = api;
-	const S = { file: null };	// {name, size, parsed}
+	const S = { file: null };	// {name, size, parsed, conn: the connection it was chosen on}
 	const current = h("div", { class: "rid-current" });
 	const status = h("div", { class: "nxdn-status", "aria-live": "polite" });
 	const picker = h("input", { type: "file", accept: ".csv,.txt", hidden: true, onchange: async () => {
 		const f = picker.files?.[0];
 		picker.value = "";
 		if (!f) return;
+		const fw = api.nxdnFirmware;
+		if (!fw?.ok) return update();	// the radio went away while the file was picked
 		const parsed = nxdn.parseCsv(await f.text());
-		S.file = { name: f.name, size: f.size, parsed };
+		S.file = { name: f.name, size: f.size, parsed, conn: fw.conn };
 		update();
 	} });
 	const add = button(t("editor.nxdn.add"), () => apply(), { primary: true });
+	const choose = button(t("editor.nxdn.choose"), () => picker.click());
+	const gate = h("p", { class: "notice nxdn-gate", "aria-live": "polite" });
 	const el = h("section", { class: "rid-step nxdn" },
 		h("h3", {}, t("editor.nxdn.title")),
 		h("p", { class: "small muted" }, t("editor.nxdn.lead")),
 		current,
-		h("div", { class: "rid-row" }, button(t("editor.nxdn.choose"), () => picker.click()), picker,
+		gate,
+		h("div", { class: "rid-row" }, choose, picker,
 			h("a", { href: nxdn.SOURCE, target: "_blank", rel: "noopener" }, t("editor.nxdn.download"))),
 		status,
 		h("div", { class: "rid-row" }, add));
+
+	// Why a new file can't be taken now, as text, or null: the connected firmware must be verified for the directory
+	function unverified() {
+		const fw = api.nxdnFirmware;
+		if (!fw) return t("editor.nxdn.gate.none", { min: nxdn.MIN_NAME });
+		if (fw.ok) return null;
+		return t(`editor.nxdn.gate.${fw.why}`, { radio: api.radio.name, release: fw.release || "", min: nxdn.MIN_NAME });
+	}
+
+	// A preview chosen on a connection that is no longer the verified one now (the radio was unplugged, swapped or
+	// reconnected): it is never applied
+	const stale = () => !!S.file && (!api.nxdnFirmware?.ok || api.nxdnFirmware.conn !== S.file.conn);
 
 	// The room this directory is checked against: the connected radio's own, else the radio picked for the check
 	const room = () => {
@@ -48,6 +68,9 @@ export function nxdnSection(api, { radio }) {
 	// Why the directory can't be added now, as text, or null
 	function blocked(units) {
 		const b = api.model.base.bytes;
+		const gated = unverified();
+		if (gated) return gated;
+		if (stale()) return t("editor.nxdn.stale");
 		if (api.iddbSkipped) return t("editor.nxdn.skipped");
 		if (nxdn.start(b) === null) return t("editor.nxdn.no_place");
 		if (!units.length) return t("editor.nxdn.none_usable");
@@ -78,8 +101,17 @@ export function nxdnSection(api, { radio }) {
 			have ? button(t("editor.nxdn.remove"), () => api.confirmDialog(t("editor.nxdn.remove_confirm"), t("editor.nxdn.remove"), () => {
 				api.change(t("editor.nxdn.remove"), () => eraseNxdn(api.model));
 				api.markIddb("nxdn");
-			}), { danger: true }) : null,
-			api.nxdnShown === false ? h("p", { class: "notice" }, t("editor.nxdn.old_firmware", { radio: api.radio.name })) : null].filter(Boolean));
+			}), { danger: true }) : null].filter(Boolean));
+		const gated = unverified();
+		gate.textContent = gated || "";
+		gate.hidden = !gated;
+		choose.hidden = !!gated;
+		if (S.file && stale()) {
+			status.replaceChildren(h("p", { class: "rid-summary bad" }, gated ? t("editor.nxdn.stale_gone") : t("editor.nxdn.stale")));
+			add.hidden = false;
+			add.disabled = true;
+			return;
+		}
 		if (!S.file) {
 			status.replaceChildren();
 			add.hidden = true;
@@ -109,6 +141,8 @@ export function nxdnSection(api, { radio }) {
 		const units = S.file?.parsed.units ?? [];
 		if (blocked(units)) return update();
 		const go = () => {
+			// checked again at the moment of the change: the confirmation may have waited while the radio went away
+			if (blocked(units)) return update();
 			let r = null, err = null;
 			// a refusal leaves the model as it was and no undo step
 			api.change(t("editor.nxdn.undo"), () => {
