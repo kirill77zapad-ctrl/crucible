@@ -360,6 +360,58 @@ an older post loads it. `--self-test` checks the posts. Rebuild and deploy the s
 Documentation for testers: the [usage and testing guide](docs/kf8sfork/README.md) and the
 [changelog](docs/kf8sfork/CHANGELOG.md).
 
+## Test links
+
+A test link sends a tester to one exact image without **Show test releases**:
+`<flasher>test/<version>/<slug>/`, for example `https://tinker.wc8mi.net/crucible/test/v0.15.1/dm32/` for the
+DM-32UV's normal image of v0.15.1. The slug is the board, then the image when it is not the normal one, then each
+build option value (`dm32-hotspot`, `mduv380-10w`). The page says Test release, the version, radio, image, build and
+SHA-256, the steps to test, where to report, and how to return to the newest full release. Its Update button goes
+through the front page's browser gate and terms and keeps the link (`update.html?test=<version>/<slug>`).
+
+| Part | What |
+|---|---|
+| `site/crucible/test-links.toml` | The catalog, the trusted source: each `[[link]]` pins release, board, options, image (variant), commit and the SHA-256 of the image and its manifest. `[[release]] unlisted = true` makes a release link-only |
+| `tools/crucible_testlinks.py` | `add` (reads the package, checks its sidecar and SHA256SUMS, pins the one matching image), `list`, `url` (the link and a message to paste), `withdraw`, `--self-test` |
+| `tools/crucible_site.py` | Writes `test/<version>/<slug>/index.html` and `link.json`. Refuses a pinned image that changed, is ambiguous or is missing from a package it has. A package not in the build is no error: the page says STOP, the firmware is not here |
+| `site/static/js/flasher/testlink.js` | The update page with `?test=`: reads only this site's `test/<id>/link.json`, offers that one image, checks the radio read, its options and image against the link and the downloaded bytes against the pins. Any difference is a STOP with the way back; never another version, never a URL from the address, nothing stored |
+
+The normal steps stay: the backup offer, the older-version caution and its box, the image change warning and its
+box, and the write's own radio check.
+
+**Make and send a link.**
+
+```
+python3 tools/crucible_testlinks.py add --package ~/src/crucible-release-pkg/v0.15.1/crucible-v0.15.1.zip \
+    --board dm32 --title "DMR transmit audio level, revision 2" --test "Make DMR calls ..." [--test ...] \
+    [--variant hotspot] [--option POWER=10w] [--feedback <issue or PR URL>] [--unlisted]
+python3 tools/crucible_testlinks.py url v0.15.1/dm32        # the link and a message to paste
+```
+
+Commit the catalog through a pull request. Build the site with `--package` for every local ZIP a link names (the
+link's page otherwise says the firmware is not here), read the page, then deploy. A feedback link must go to this
+repository or the community; without one the page uses the issue chooser.
+
+**Who sees it.** A test link is not a secret and not access control. Anyone who has the link, or guesses it (the
+paths are plain), can open the page and install the image. The catalog is in this public repository, so anyone who
+reads the source can find every link, and a link-only release's files are on the public site at their link's path.
+What a link changes is discovery on the site: the site lists it nowhere (not the front page, the news, the feed, the
+docs or the compatibility page), and the build never serves the catalog itself (`crucible_site.py` leaves out every
+`*.toml` and backup file under `site/crucible/` and fails if one reaches the served folder). A listed release stays
+where it is (v0.15.1 is still a test release under **Show test releases**). A link-only release (`--unlisted`) is a
+local package only: it stays out of `releases/index.json`, the voice packs, the docs and the compatibility page, and
+its files sit beside its link. A GitHub release cannot be link-only (GitHub lists it); the build refuses that. Do not
+use a test link for anything that must stay private.
+
+`add` and `withdraw` write the catalog only after the whole new catalog reads back valid (a hidden file beside it,
+then one rename), so a refused command (a foreign `--feedback` link, an unknown option or image) leaves it byte for
+byte.
+
+**Retire a link.** `python3 tools/crucible_testlinks.py withdraw <version>/<slug> --note "<why>"`, commit, rebuild,
+deploy. The page and the update page then say STOP with the note and offer no image; a link-only release's files
+leave the site. Withdraw a link before you remove its package from the build. Never rebuild a version under a
+link: make a new version and a new link (`add` refuses a second link for the same folder).
+
 ## Documentation
 
 The site's `docs/` folder (`/crucible/docs/`) is Crucible's own user documentation and FAQ: static pages, a search over
