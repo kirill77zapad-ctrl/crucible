@@ -14,6 +14,12 @@ Use update mode only when the Crucible site tells you to.
 Each radio shows the features that not all Crucible radios have. The [Features](features.md) page shows all
 features.
 
+## Compatibility and tests
+
+[Radio compatibility](../compatibility/index.html) compares the radios in one table. It shows each version of a radio,
+the releases for it, the recovery steps and the tests that people did on it. A test shows the date, the firmware and
+the features that it checked.
+
 
 {{radio-table}}
 
