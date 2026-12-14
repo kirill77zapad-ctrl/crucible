@@ -1026,7 +1026,7 @@ test("an NXDN change alone to firmware not verified for it sends no ID database 
 });
 
 test("a codeplug without NXDN callsigns writes its DMR database to older firmware as before, without asking", async () => {
-	const e = editor(), b = withBoth(OLD_FW[0][1]);
+	const e = editor(), b = B(OLD_FW[0][1]);
 	e.open(withDb(codeplug("ALPHA", 9990001, 1), [DB[0]]), { iddbChanged: true });
 	e.plug(b);
 	await e.ask();
@@ -1034,4 +1034,26 @@ test("a codeplug without NXDN callsigns writes its DMR database to older firmwar
 	assert.equal(await e.write({ ...ALL, iddb: true }), "editor.write_done");
 	assert.equal(e.confirm, null);
 	assert.equal(readHeader(b.spi).count, 1);
+});
+
+test("a DMR-only write to firmware not verified for NXDN never removes the radio's callsigns unasked", async () => {
+	for (const [name, fw] of OLD_FW) {
+		for (const answer of ["cancel", "yes"]) {
+			const e = editor(), b = withBoth(fw);
+			// an opened file with a DMR database and no NXDN callsigns
+			e.open(withDb(codeplug("ALPHA", 9990001, 1), [DB[0]]), { iddbChanged: true });
+			e.plug(b);
+			const before = b.spi.slice();
+			await e.ask();
+			e.form.ticked.iddb = true;
+			assert.deepEqual(JSON.parse(JSON.stringify(e.form.choose().nxLoss)), { ids: [7, 300], count: 2 }, name);
+			e.confirm = null;
+			await e.write({ ...ALL, iddb: true });
+			assert.equal(e.confirm?.text, "editor.callerid.loss_ids", `${name}: asked first, by unit ID`);
+			assert.ok(equal(b.spi, before), `${name}: nothing written before the answer`);
+			if (answer === "cancel") continue;
+			assert.deepEqual(await yesToAll(e), ["editor.callerid.loss_ids"]);
+			assert.equal(readHeader(b.spi).count, 1, name);
+		}
+	}
 });

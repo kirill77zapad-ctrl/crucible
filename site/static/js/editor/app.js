@@ -1568,6 +1568,12 @@ async function planWrite(ticks = null) {
 					out.nxLoss = !installed ? { ids: null, count: liveNx.count } : lost.length ? { ids: lost, count: lost.length } : null;
 				}
 			}
+			// firmware not verified for the directory gets none of it (nxdn-iddb.md 5.4), so a DMR write there removes the
+			// callsigns the radio holds (left by earlier firmware): said first, by unit ID. The codeplug's own callsigns
+			// held back are said by nxdnHeld instead
+			if (out.scope.scope === true && !nxdnOk && liveNx && !out.nxdnHeld && !tooBig) {
+				out.nxLoss = installed ? { ids: installed.map((u) => u.id), count: installed.length } : { ids: null, count: liveNx.count };
+			}
 			if (!tooBig) {
 				const { plan, bytes } = c.transport.cpsPlan(out.want, c.image, { iddb: out.scope.scope });
 				out.bytes = bytes;

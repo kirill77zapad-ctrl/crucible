@@ -193,13 +193,15 @@ Refused means:
 - **Write to Radio.** A codeplug that holds a directory (added earlier, or opened from a file or a draft) is written
   without it, after the editor says so: the ID database box sends the DMR database as before, the directory's header
   page erased where it would be. A change to the directory alone sends no ID database byte. The directory stays in
-  the codeplug, still unwritten, for a radio that is verified.
+  the codeplug, still unwritten, for a radio that is verified. A codeplug without a directory (a file with a DMR
+  database only) sent to a radio that holds one (left by earlier firmware): the DMR write removes the radio's
+  callsigns, so the editor names them by unit ID (6.3) and asks first. Cancel writes nothing.
 - **The transport.** `write()` refuses a write that carries a directory, and any write of the directory alone, to
   firmware that is not verified (`nxdn_unsupported`), before it plans anything. This holds for the fast protocol, the
   CPS and the CPS after the fast protocol refused a block.
 
 Opening, saving and exporting a codeplug that holds a directory, and removing a directory, need no radio. Writes of
-the DMR database alone, to any firmware, are as before.
+the DMR database alone, to any firmware, are as before, unless they would remove callsigns the radio holds.
 
 ## 6. Caller ID planning
 
