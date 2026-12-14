@@ -5,7 +5,7 @@ date: 2026-12-13
 title: Help when your radio does not start
 seq: 2
 ---
-The site has a new [Recovery and support](help/index.html) page. Open it from **My radio does not start** on the
+The site has a new [Recovery and support](https://tinker.wc8mi.net/crucible/help/index.html) page. Open it from **My radio does not start** on the
 front page, or from **Help** in the menu. It works on a phone and in any browser, with no terms to accept.
 
 - Pick the problem: an install that stopped, a failed update, a radio the site cannot find, a return to the
