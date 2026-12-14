@@ -16,7 +16,8 @@ included with this download, name them.
 TXT
 for f in $(sed -n 's/^\t"\(.*\.js\)",$/\1/p' "$mod/cmd/vendorjs/main.go"); do
 	file=$root/site/static/js/$f
-	spdx=$(sed -n '1,5s|^// SPDX-License-Identifier: ||p' "$file")
+	# the tag is split so this script's own header stays the only one REUSE reads here
+	spdx=$(sed -n "1,5s|^// SPDX""-License-Identifier: ||p" "$file")
 	[ -n "$spdx" ] || { echo "embedded-notice.sh: site/static/js/$f has no SPDX line" >&2; exit 1; }
 	echo "site/static/js/$f: $spdx"
 	sed -n '1,6s|^// \(Copyright .*\)|    \1|p' "$file"
