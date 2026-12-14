@@ -233,6 +233,22 @@ version, the switch changes since the release before, each radio's features), an
 **Releases and versions** page of the result before you copy it. A page the audit rejects stops the build: correct the
 page, not the audit.
 
+## Desktop tools
+
+A desktop tool (now the [Debug Recorder](tools/debug-recorder/README.md)) is released apart from the firmware: its own
+version, its own tag `<id>-v<version>` (`debug-recorder-v0.1.0`), never a `v<version>` firmware tag, and its own GitHub
+release made with `--latest=false`, so the newest firmware release stays the latest. Its asset names start with the
+tag, so the site's firmware reader (`crucible-*.zip` with a `.sha256` sidecar) never takes one for firmware, and
+`kf8s_build.py` and `crucible_release.py` ignore the tag (`crucible.parse_tag`). The tag goes on the commit the
+downloads were built from, which must be on `main`.
+
+1. Build and check the downloads ([packaging](tools/debug-recorder/packaging/README.md): `release.sh`, `verify.sh`).
+2. Pin each file's size and SHA-256 in `site/crucible/tools/tools.toml`, in a commit after the one the downloads
+   were built from (the downloads name their commit). Merge both to `main`.
+3. `gh -R wc8mi/crucible release create <tag> --target <built commit> --latest=false ...` with the five files.
+4. Rebuild and deploy the site: its build checks the release's assets against `tools.toml` before the Tools page
+   links them.
+
 ## Flasher page
 
 The [Crucible flasher](https://tinker.wc8mi.net/crucible/) is one static folder: RadioFoundry's flasher page with
@@ -275,7 +291,12 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   CRCs) to `releases/<tag>/voice/` and lists them in `releases/voice.json` (`voice-packs/1`): one entry per language
   and pack name, the newest version, a full release's copy before a test release's. With no release pack, the
   page's `data-packs` stays unset and it offers the file picker alone
-- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites, Voice, Try it and Docs; the mark leads home
+- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites, Voice, Tools, Try it and Docs; the mark leads home
+- builds the Tools page at `tools/index.html` (`site/crucible/tools/`): the browser tools, then each desktop tool of
+  `tools.toml` with its downloads ([Desktop tools](#desktop-tools)). The front page links it. The page shows a tool's
+  download links, release page and tag only when this build checked its release on GitHub against the files, sizes
+  and SHA-256 sums `tools.toml` pins (the API's asset digests; it never downloads a tool). A pin that differs fails
+  the build. With no release yet, or with `--no-github`, the page fails closed: no link to the release or its files
 - builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Codeplug. The front page links
   it. The editor's root carries three switches: `data-targets="all"` checks each channel on every Crucible radio
   (the editor's **Made for** picker, read from `radios.json` `codeplug.profiles`), and offers only the channel modes

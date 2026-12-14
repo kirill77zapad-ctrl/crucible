@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# Starts the recorder inside the AppImage. GTK 4 and WebKitGTK 6.0 come from the system (packaging/README.md): when
+# the loader cannot find them, say which packages to install instead of only the loader's line.
+here=$(dirname "$(readlink -f "$0")")
+"$here/usr/bin/crucible-debug-recorder" "$@"
+status=$?
+if [ $status -eq 127 ]; then
+	echo "Crucible Debug Recorder needs GTK 4.10 or later and WebKitGTK 6.0 from your Linux system." >&2
+	echo "On Debian 13 or Ubuntu 24.04, install them with: sudo apt install libgtk-4-1 libwebkitgtk-6.0-4" >&2
+fi
+exit $status

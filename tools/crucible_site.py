@@ -693,7 +693,7 @@ def catalog_words(page, project, extra=None):
 
 # The site menu in the band: the tools beside the update flow (the mark leads home to Install and Update)
 NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('tools/voice/index.html', 'Voice'),
-       ('try/index.html', 'Try it'), ('docs/index.html', 'Docs'))
+       ('tools/index.html', 'Tools'), ('try/index.html', 'Try it'), ('docs/index.html', 'Docs'))
 
 
 def nav(root, here=None, skip=()):
@@ -816,6 +816,133 @@ def voice_page(voice, project, assets, built):
             + m.group(6) + page[m.end():])
     one(r'<section class="wrap section voice-pack" id="voice-pack"', page, 'voice form')
     return page
+
+
+# The Tools page (site/crucible/tools/page.html): the browser tools, then each desktop tool of tools.toml with its
+# downloads. A desktop tool is a GitHub release of its own, tagged <id>-v<version>, never a firmware release: its file
+# names start with that tag, so github_releases (crucible-*.zip with a sidecar) never reads one as firmware. The page
+# names the pinned files, sizes and SHA-256 sums and links the release's download URLs; the build never downloads or
+# runs a tool. With GitHub it checks the pins against the release's assets (tool_release).
+TOOLS_PAGE = 'tools/index.html'
+TOOLS_DIR = ROOT / 'site' / 'crucible' / 'tools'
+TOOLS_SYSTEMS = ('Windows', 'macOS', 'Linux')
+TOOLS_FRAME = ('<!doctype html>\n<html lang="en">\n<head></head>\n<body >\n'
+               '<a class="skip" href="#main">Skip to content</a>\n<header class="site-header"></header>\n{main}\n'
+               '<footer class="site-footer"></footer>\n'
+               '<script type="module" src="../static/js/site.js?v={assets}"></script>\n</body>\n</html>\n')
+SHA256_HEX = re.compile(r'^[0-9a-f]{64}$')
+
+
+def read_tools(path=TOOLS_DIR / 'tools.toml'):
+    """tools.toml's desktop tools, checked: each pins its tag, files, sizes and sums, one download per system."""
+    tools = tomllib.loads(Path(path).read_text()).get('tool', [])
+    if not tools:
+        raise SiteError(f'{path}: no tool')
+    for t in tools:
+        where = f'{Path(path).name}: {t.get("id", "?")}'
+        for k in ('id', 'name', 'version', 'tag', 'readme', 'status', 'source', 'sums', 'download'):
+            if not t.get(k):
+                raise SiteError(f'{where}: no {k}')
+        if t['tag'] != f'{t["id"]}-v{t["version"]}' or crucible.parse_tag(t['tag']) is not None:
+            raise SiteError(f'{where}: the tag must be {t["id"]}-v{t["version"]}, apart from the firmware tags')
+        if not (ROOT / t['readme']).is_file():
+            raise SiteError(f'{where}: {t["readme"]} is not in the tree')
+        if [d.get('system') for d in t['download']] != list(TOOLS_SYSTEMS):
+            raise SiteError(f'{where}: one download each for {", ".join(TOOLS_SYSTEMS)}, in that order')
+        for f in [t['source'], t['sums'], *t['download']]:
+            name = f.get('file', '')
+            if not name.startswith(t['tag'] + '-') or name.startswith('crucible-') or '/' in name:
+                raise SiteError(f'{where}: {name!r} must start with {t["tag"]}-')
+            if not isinstance(f.get('size'), int) or f['size'] <= 0 or not SHA256_HEX.match(f.get('sha256', '')):
+                raise SiteError(f'{where}: {name} needs its size and SHA-256')
+        for d in t['download']:
+            for k in ('arch', 'needs', 'tested'):
+                if not d.get(k):
+                    raise SiteError(f'{where}: the {d["system"]} download has no {k}')
+    return tools
+
+
+def tool_files(tool):
+    return [tool['source'], tool['sums'], *tool['download']]
+
+
+def tool_release(repo, tag, api=None):
+    """The release's assets {name: (size, sha256)}, or None while there is no such release (not published yet)."""
+    if api is None:
+        def api(path):
+            out = subprocess.run(['gh', 'api', path], capture_output=True, text=True)
+            if out.returncode:
+                if 'Not Found' in out.stdout + out.stderr:
+                    return None
+                raise SiteError('gh api: ' + (out.stderr.strip() or 'failed'))
+            return json.loads(out.stdout)
+    r = api(f'repos/{repo}/releases/tags/{urllib.parse.quote(tag)}')
+    if r is None:
+        return None
+    if r.get('draft'):
+        return None
+    return {a['name']: (a.get('size'), (a.get('digest') or '').removeprefix('sha256:')) for a in r.get('assets', [])}
+
+
+def check_tool_release(tool, assets):
+    """True when the release holds every pinned file with its size and SHA-256; a difference fails the build."""
+    if assets is None:
+        return False
+    for f in tool_files(tool):
+        got = assets.get(f['file'])
+        if got != (f['size'], f['sha256']):
+            raise SiteError(f'{tool["tag"]}: {f["file"]} on the release is {got}, tools.toml pins {(f["size"], f["sha256"])}')
+    return True
+
+
+def tools_page(tools, project, assets, built, published=None):
+    """The Tools page in Crucible's shell. published: {tool id: True} for a tool whose release the build checked against
+    tools.toml (check_tool_release). Fails closed: a tool not named True (no GitHub, or no release yet) gets no link to
+    its release, its files or its tag, so the page never points at a file that may not be there."""
+    published = published or {}
+    t = tools[0]
+    repo = project['repo'].rstrip('/')
+    url = f'{repo}/releases/download/{urllib.parse.quote(t["tag"])}/'
+    e = html.escape
+    out = published.get(t['id']) is True
+    if out:
+        plates = []
+        for d in t['download']:
+            plates.append(
+                f'<article class="download" aria-labelledby="dl-{d["system"].lower()}">\n'
+                f'\t\t<h4 id="dl-{d["system"].lower()}">{e(d["system"])}</h4>\n'
+                f'\t\t<a class="btn btn-primary" href="{url}{e(d["file"])}">Download for {e(d["system"])}</a>\n'
+                f'\t\t<dl>\n'
+                f'\t\t\t<div><dt>File</dt><dd class="tool-file">{e(d["file"])} · {d["size"] / 1e6:.1f} MB</dd></div>\n'
+                f'\t\t\t<div><dt>For</dt><dd>{e(d["arch"])}</dd></div>\n'
+                f'\t\t\t<div><dt>Needs</dt><dd>{e(d["needs"])}</dd></div>\n'
+                f'\t\t\t<div><dt>Tested</dt><dd>{e(d["tested"])}</dd></div>\n'
+                f'\t\t\t<div><dt>SHA-256</dt><dd><code class="tool-sum">{d["sha256"]}</code></dd></div>\n'
+                f'\t\t</dl>\n\t</article>')
+        downloads = '<div class="downloads">\n\t' + '\n\t'.join(plates) + '\n\t</div>'
+        files = ('<ul class="tool-files">\n'
+                 + ''.join(f'\t\t<li><a href="{url}{e(f["file"])}">{label}</a> <span class="tool-file">{e(f["file"])}</span></li>\n'
+                           for label, f in (('Source code of this version', t['source']), ('Checksum file', t['sums'])))
+                 + f'\t\t<li><a href="{repo}/tree/{urllib.parse.quote(t["tag"])}/{e(t["readme"].rsplit("/", 1)[0])}">The source on GitHub</a></li>\n'
+                 '\t</ul>')
+    else:
+        downloads = '<div class="notice"><p>The downloads of this version are not on the release page yet.</p></div>'
+        files = f'<ul class="tool-files">\n\t\t<li><a href="{repo}">The source on GitHub</a></li>\n\t</ul>'
+    by = {d['system']: d['file'] for d in t['download']}
+    # the release page and the README at the tag only once the release is checked; before, the README on main (the site
+    # is built from main, which holds it)
+    readme = f'{repo}/blob/{urllib.parse.quote(t["tag"]) if out else "main"}/{e(t["readme"])}'
+    links = (f'<a href="{repo}/releases/tag/{urllib.parse.quote(t["tag"])}">Release page</a> · ' if out else '') + \
+        f'<a href="{readme}">What it records</a>'
+    fill = {'name': e(project['name']), 'version': e(t['version']), 'tested': e(t['status']), 'links': links,
+            'downloads': downloads, 'files': files,
+            'file_windows': e(by['Windows']), 'file_macos': e(by['macOS']), 'file_linux': e(by['Linux'])}
+    main = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m.group(1)], (TOOLS_DIR / 'page.html').read_text())
+    main = one(r'<main id="main">.*</main>', main, 'tools main').group(0)
+    name = e(project['name'])
+    return shell(TOOLS_FRAME.replace('{main}', main).replace('{assets}', e(assets)), project, assets, built, '../',
+                 f'{name} · Tools', '<body class="page-tools" data-root="../" data-home="../">',
+                 'Each download is a file from a GitHub release. ', own=('tools.css',), terms=False, here=TOOLS_PAGE)
 
 
 # The channel editor: the shared Codeplug Editor (site/templates/codeplug.html) in Crucible's shell. One file serves
@@ -1200,7 +1327,7 @@ def build(out, packages, github, site_out=None):
         info.pop('tool', None)
         (out / 'data' / 'site.json').write_text(json.dumps(info, indent=1))
         shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible',
-                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs', 'emulator'))
+                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs', 'emulator', 'tools'))
         brand = ROOT / 'docs' / 'crucible' / 'brand'
         for size in (32, 180, 512):
             shutil.copy2(brand / f'hot-core-icon-{size}.png', out / 'crucible' / f'icon-{size}.png')
@@ -1229,8 +1356,17 @@ def build(out, packages, github, site_out=None):
         (out / 'index.html').write_text(front_page(template, project, radios['radios'], assets, built,
                                                    '\n'.join(items[:NEWS_FIRST]), more))
     releases = [local_release(p) for p in packages]
+    tools = read_tools()
+    published = {}		# fails closed: without GitHub no tool counts as released (tools_page)
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
+        for t in tools:
+            published[t['id']] = check_tool_release(t, tool_release(repo_slug, t['tag']))
+            if not published[t['id']]:
+                print(f'crucible site: {t["tag"]} is not released yet; the Tools page shows no downloads', file=sys.stderr)
+    else:
+        print('crucible site: no GitHub check; the Tools page shows no downloads', file=sys.stderr)
+    (out / TOOLS_PAGE).write_text(tools_page(tools, project, assets, built, published))
     index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT),
                                      crucible.variants(ROOT))
     docs(out, project, boards, radios['radios'], assets, built, index, features)
@@ -1303,6 +1439,64 @@ def test_voice_packs(d, man):
             pass
         else:
             raise AssertionError(f'{tag}: a bad voice pack accepted')
+
+
+def test_tools(proj, banned, sentences):
+    """The Tools page: the pins, the release check, the words, and no download link before the release is out."""
+    tools = read_tools()
+    t = tools[0]
+    assert t['tag'] == f'{t["id"]}-v{t["version"]}' and not t['tag'].startswith('crucible-')
+    names = [f['file'] for f in tool_files(t)]
+    # the firmware reader takes only crucible-*.zip with a .sha256 sidecar: a tool release is never firmware
+    assert not [n for n in names if n.startswith('crucible-') and n.endswith('.zip')], names
+    page = tools_page(tools, proj, '1', 'v', {t['id']: True})		# the release checked against tools.toml
+    url = f'{proj["repo"].rstrip("/")}/releases/download/{t["tag"]}/'
+    assert f'{proj["repo"]}/releases/tag/{t["tag"]}' in page and f'{proj["repo"]}/blob/{t["tag"]}/{t["readme"]}' in page
+    for f in tool_files(t):
+        assert f'href="{url}{f["file"]}"' in page, f'the Tools page links {f["file"]}'
+    for d in t['download']:
+        assert d['sha256'] in page and f'Download for {d["system"]}' in page
+    assert page.count('aria-current="page"') == 1 and f'href="../{TOOLS_PAGE}" aria-current="page"' in page
+    assert CSP in page and 'crucible/tools.css' in page and '<script src=' not in page and TERMS_FIRST[:20] not in page
+    assert re.search(r'Version <b>' + re.escape(t['version']) + '</b>', page)
+    main = one(r'<main id="main">.*</main>', page, 'tools main').group(0)
+    for para in re.findall(r'<(?:p|li|h[1-4]|dd|span)[^>]*>(.*?)</(?:p|li|h[1-4]|dd|span)>', main, re.S):
+        for x in sentences(re.sub(r'<code[^>]*>.*?</code>', 'X', para, flags=re.S)):
+            assert not re.search(banned, x, re.I) and len(x.split()) <= 25, f'Tools page: {x}'
+    # fails closed: no GitHub check (None, as --no-github builds), no release yet (False), or anything but True
+    for state in (None, {}, {t['id']: False}, {t['id']: 'yes'}):
+        quiet = tools_page(tools, proj, '1', 'v', state)
+        main = one(r'<main id="main">.*</main>', quiet, 'tools main').group(0)
+        assert '/releases/' not in main and t['tag'] not in re.sub(r'<code>.*?</code>', '', main), f'{state}: a link to the release'
+        assert 'not on the release page yet' in main and f'{proj["repo"]}/blob/main/{t["readme"]}' in main, state
+        assert not [f for f in tool_files(t) if f'href="{url}{f["file"]}"' in quiet], state
+    assets = {f['file']: (f['size'], f['sha256']) for f in tool_files(t)}
+    assert check_tool_release(t, assets) and check_tool_release(t, None) is False
+    for bad in ({**assets, names[0]: (1, assets[names[0]][1])}, {k: v for k, v in assets.items() if k != names[-1]}):
+        try:
+            check_tool_release(t, bad)
+        except SiteError:
+            pass
+        else:
+            raise AssertionError('a release that differs from tools.toml passed')
+    assert tool_release('o/r', t['tag'], lambda path: None) is None
+    assert tool_release('o/r', t['tag'], lambda path: {'draft': True, 'assets': []}) is None
+    got = tool_release('o/r', t['tag'], lambda path: {'assets': [{'name': 'a', 'size': 2, 'digest': 'sha256:' + 'f' * 64}]})
+    assert got == {'a': (2, 'f' * 64)}
+    with tempfile.TemporaryDirectory() as d:
+        src = (TOOLS_DIR / 'tools.toml').read_text()
+        for old, new, why in ((f'tag = "{t["tag"]}"', 'tag = "v9.9.9"', 'a firmware tag'),
+                              (f'file = "{names[0]}"', 'file = "crucible-x.zip"', 'a firmware file name'),
+                              ('system = "Windows"', 'system = "Solaris"', 'an unknown system'),
+                              (f'sha256 = "{t["download"][0]["sha256"]}"', 'sha256 = ""', 'no SHA-256')):
+            assert old in src, old
+            (Path(d) / 'tools.toml').write_text(src.replace(old, new, 1))
+            try:
+                read_tools(Path(d) / 'tools.toml')
+            except SiteError:
+                pass
+            else:
+                raise AssertionError(f'tools.toml with {why} passed')
 
 
 def self_test():
@@ -1441,7 +1635,7 @@ def self_test():
            '</main><footer class="site-footer">f</footer><script type="application/json" id="i18n">{"b": "RadioFoundry"}</script>'
            '<script type="module" src="../../static/js/tletool.js?v=1"></script></body></html>')
     sat = satellite_page(tle, proj, '1', 'v')
-    assert '<h1>Satellites</h1>' in sat and 'eyebrow' not in sat and 'tools/index.html' not in sat and 'site-header' not in sat
+    assert '<h1>Satellites</h1>' in sat and 'eyebrow' not in sat and 'tools/index.html' not in sat.replace(nav('../../', SAT_PAGE), '') and 'site-header' not in sat
     assert f'id="satellite-tle" data-amsat-api="{SAT_API}" data-pe0sat-api="{SAT_PE0SAT_API}"' in sat
     assert not any(a.startswith(('/', 'http')) for a in (SAT_API, SAT_PE0SAT_API))
     # the voice page: the shared template in Crucible's shell, with Crucible's head
@@ -1609,6 +1803,8 @@ def self_test():
     assert f'href="{EDITOR_PAGE}"' in home, 'the front page links the channel editor'
     assert f'href="{VOICE_PAGE}"' in home, 'the front page links the voice page'
     assert f'href="{TRY_PAGE}"' in home, 'the front page links the emulator'
+    assert f'href="{TOOLS_PAGE}#debug-recorder"' in home, 'the front page links the Debug Recorder'
+    test_tools(proj, banned, sentences)
     trial = try_page((ROOT / 'site' / 'crucible' / 'emulator' / 'index.html').read_text(), proj, '1', 'v')
     assert trial.count("'wasm-unsafe-eval'") == 1 and "'wasm-unsafe-eval'" not in CSP, 'WebAssembly on the emulator page only'
     assert 'id="picker"' in trial and 'crucible/emulator.css' in trial and TERMS_FIRST[:20] not in trial

@@ -1,0 +1,69 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<!-- The Tools page: tools/crucible_site.py tools_page fills {{...}} from tools.toml and puts it in Crucible's shell -->
+<main id="main">
+<section class="wrap section page-head">
+	<h1>Tools</h1>
+	<p class="lead">Pages and programs that help you use a {{name}} radio. The pages work in this browser. The Debug Recorder is an app for your computer.</p>
+</section>
+
+<section class="wrap section" aria-labelledby="in-browser">
+	<h2 id="in-browser">In this browser</h2>
+	<ul class="tool-links">
+		<li><a href="../channels/index.html"><b>Codeplug</b><span>Edit channels, zones and contacts. One file works on every {{name}} radio.</span></a></li>
+		<li><a href="satellite/index.html"><b>Satellites</b><span>Load new satellite data on a radio with the satellite feature.</span></a></li>
+		<li><a href="voice/index.html"><b>Voice prompts</b><span>Load a voice pack on a radio with voice prompts.</span></a></li>
+	</ul>
+</section>
+
+<section class="wrap section tool" id="debug-recorder" aria-labelledby="debug-recorder-title">
+	<h2 id="debug-recorder-title">Debug Recorder</h2>
+	<p class="tool-lead">Record the diagnostics of a radio over its USB cable for a support report. The app only reads from the radio and sends nothing over the internet. You choose where to save the recording, and you decide whether to attach it to an issue.</p>
+	<p class="tool-version">Version <b>{{version}}</b> · {{links}}</p>
+	<div class="notice info"><p>{{tested}}</p></div>
+	{{downloads}}
+
+	<h3 id="debug-recorder-check">Check the download</h3>
+	<p>Open a download only if it comes from the official {{name}} release and its SHA-256 checksum is the same as the checksum on this page. These commands show the checksum of a file:</p>
+	<dl class="tool-commands">
+		<div><dt>Windows (PowerShell)</dt><dd><code>Get-FileHash .\{{file_windows}} -Algorithm SHA256</code></dd></div>
+		<div><dt>macOS</dt><dd><code>shasum -a 256 {{file_macos}}</code></dd></div>
+		<div><dt>Linux</dt><dd><code>sha256sum {{file_linux}}</code></dd></div>
+	</dl>
+
+	<h3 id="debug-recorder-open">Open it the first time</h3>
+	<div class="tool-open">
+		<section aria-labelledby="open-windows">
+			<h4 id="open-windows">Windows</h4>
+			<ol class="do">
+				<li>Extract the ZIP file, then open <code>crucible-debug-recorder.exe</code>.</li>
+				<li>The app is not signed. If Microsoft Defender SmartScreen shows “Windows protected your PC”, select More info, then Run anyway.</li>
+				<li>If the window does not open, install the <a href="https://developer.microsoft.com/microsoft-edge/webview2/">Microsoft Edge WebView2 Runtime</a> and try again.</li>
+			</ol>
+			<p class="small muted">If your organization’s policy or Smart App Control blocks the app with no Run anyway option, the app cannot run on that computer. Do not turn off those protections.</p>
+		</section>
+		<section aria-labelledby="open-macos">
+			<h4 id="open-macos">macOS</h4>
+			<ol class="do">
+				<li>Open the disk image and drag Crucible Debug Recorder to Applications.</li>
+				<li>Open the app. The developer signed it, but Apple did not notarize it, so macOS shows a warning. Close the warning.</li>
+				<li>Open System Settings &gt; Privacy &amp; Security. Under Security, select Open Anyway, then confirm.</li>
+			</ol>
+			<p class="small muted">Apple explains these steps in <a href="https://support.apple.com/en-us/102445">Safely open apps on your Mac</a>.</p>
+		</section>
+		<section aria-labelledby="open-linux">
+			<h4 id="open-linux">Linux</h4>
+			<ol class="do">
+				<li>Install GTK 4 and WebKitGTK 6.0. On Debian 13 or Ubuntu 24.04: <code>sudo apt install libgtk-4-1 libwebkitgtk-6.0-4</code></li>
+				<li>Make the file executable, then open it: <code>chmod +x {{file_linux}}</code></li>
+				<li>To use the radio’s serial port, add your user to the <code>dialout</code> group, then log out and log in again.</li>
+			</ol>
+			<p class="small muted">If the AppImage says that FUSE is missing, start it with <code>--appimage-extract-and-run</code>. Other distributions with these library versions can work, but we have not tested them.</p>
+		</section>
+	</div>
+
+	<h3 id="debug-recorder-source">Source and licenses</h3>
+	<p>The Debug Recorder is free software under the GNU General Public License, version 3 or later. Each download includes this license and the notices of the software it contains.</p>
+	{{files}}
+</section>
+</main>

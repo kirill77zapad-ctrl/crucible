@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 David Behnke */
+/* The Tools page (site/crucible/tools/page.html): the browser tools as plain rows, then each desktop tool with its
+   downloads as plates. Square shoulders and full borders (DESIGN.md); no flame here, since nothing is live or chosen. */
+.page-tools .section + .section { padding-top: 0; }
+.tool-links { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.tool-links a { display: grid; gap: .15rem; padding: .8rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
+	background: var(--surface); color: var(--text); text-decoration: none; }
+.tool-links a:hover { background: var(--surface-2); }
+.tool-links b { font-weight: 650; }
+.tool-links span { color: var(--muted); font-size: .95rem; }
+.tool .tool-lead { max-width: 72ch; }
+.tool-version { color: var(--muted); }
+.tool-version b, .tool-file, .tool-sum { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.tool h3 { margin-top: var(--space-6); }
+.tool h4 { margin: 0 0 var(--space-2); font-size: 1.05rem; }
+.tool .notice { margin: var(--space-4) 0; max-width: 72ch; }
+.downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: var(--space-4); margin-top: var(--space-4); }
+.download { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border);
+	border-radius: var(--radius); background: var(--surface); }
+.download h4 { margin: 0; font-size: 1.15rem; }
+.download .btn { justify-self: start; }
+.download dl { display: grid; gap: var(--space-2); margin: 0; }
+.download dt { color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
+.download dd { margin: 0; }
+.tool-file { font-size: .88em; overflow-wrap: anywhere; }
+.tool-sum { display: block; font-size: .8rem; line-height: 1.4; overflow-wrap: anywhere; color: var(--text); }
+.tool-commands { display: grid; gap: var(--space-2); margin: var(--space-3) 0 0; }
+.tool-commands dt { font-weight: 600; font-size: var(--text-sm); }
+.tool-commands dd { margin: .15rem 0 0; }
+.tool-commands code, .tool-open code { overflow-wrap: anywhere; }
+.tool-open { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: var(--space-4); margin-top: var(--space-3); }
+.tool-open > section { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.tool-open .do { margin-top: 0; }
+.tool-open .do li { padding: .4rem 0 .4rem 2.2rem; counter-increment: d; position: relative; }
+.tool-open .do li::before { content: counter(d); position: absolute; left: 0; top: .38rem; width: 1.55rem; height: 1.55rem;
+	display: grid; place-items: center; border: 1px solid var(--border); border-radius: 50%; font-weight: 700; font-size: .85rem; }
+.tool-open .do { list-style: none; padding: 0; counter-reset: d; }
+.tool-files { list-style: none; padding: 0; margin: var(--space-3) 0 0; display: grid; gap: var(--space-2); }
+.tool-files li { display: flex; flex-wrap: wrap; gap: .25rem .6rem; align-items: baseline; }
+.tool-files .tool-file { color: var(--muted); }

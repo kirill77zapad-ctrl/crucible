@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The desktop tools on the Tools page (tools/crucible_site.py tools_page): one table each, pinned to a GitHub release of
+# its own (never a firmware release). The site build names these files, sizes and SHA-256 sums only; with GitHub it
+# checks them against the release's assets and fails on a difference. It never downloads or runs a tool.
+
+[[tool]]
+id = "debug-recorder"
+name = "Debug Recorder"
+version = "0.1.0"
+tag = "debug-recorder-v0.1.0"
+readme = "tools/debug-recorder/README.md"
+status = "This is the first version. We tested it with a simulated radio only, not with a real radio yet."
+source = { file = "debug-recorder-v0.1.0-source.tar.gz", size = 7699101, sha256 = "8e199d9550b88472005ef42735a0250195725f4b6dd5b86c95d075bd4d45e43f" }
+sums = { file = "debug-recorder-v0.1.0-SHA256SUMS", size = 426, sha256 = "9df197ac86afb2e90405dda77eda47c61d7d40247b58de40353225a73596283e" }
+
+[[tool.download]]
+system = "Windows"
+file = "debug-recorder-v0.1.0-windows-amd64.zip"
+size = 5136227
+sha256 = "143af8678cc13256e6b4424c04055d9bef9a5d166fcb53212d1cd1c8afa03813"
+arch = "64-bit PC (x64)"
+needs = "Windows 10 or 11 and the Microsoft Edge WebView2 Runtime"
+tested = "Not yet tested on a Windows computer."
+
+[[tool.download]]
+system = "macOS"
+file = "debug-recorder-v0.1.0-macos-universal.dmg"
+size = 10233438
+sha256 = "5c4a285811b9d38d2d39574b6ad62795eed03ca25b67b7c6c2803e7cf9332b78"
+arch = "Apple silicon and Intel (universal)"
+needs = "macOS 13 Ventura or later"
+tested = "Started with a simulated radio on a Mac with Apple silicon, also as Intel code under Rosetta. Not yet tried on an Intel Mac."
+
+[[tool.download]]
+system = "Linux"
+file = "debug-recorder-v0.1.0-linux-x86_64.AppImage"
+size = 5626360
+sha256 = "4b703f610f6821d7ba9bf62aa84b697add077e1c02af34dbaf9d3cddeccc8274"
+arch = "64-bit PC (x86_64)"
+needs = "GTK 4.10 or later and WebKitGTK 6.0, as in Debian 13 or Ubuntu 24.04"
+tested = "Started with a simulated radio on Debian 13 and Ubuntu 24.04."
