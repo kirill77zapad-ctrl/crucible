@@ -63,11 +63,11 @@ caller ID**.
 1. Connect the radio to the page.
 2. Download `nxdn.csv` from RadioID.
 3. In **NXDN caller ID**, click **Choose nxdn.csv** and select the file.
-4. Read the result. It shows the rows that the page did not use, the space that the callsigns use, and the unit IDs
-   that do not fit.
+4. Read the result. It shows the rows that the page did not use and the space for the callsigns. It also shows the
+   unit IDs that do not fit.
 5. Click **Add NXDN Callsigns**, then write to the radio.
 
-You do not need a DMR ID database. On a radio without one, the callsigns start in the first free page of the area.
+A DMR ID database is not necessary. On a radio without one, the callsigns start in the first free page of the area.
 
 The page reads the file on your computer. It does not send the file to a different site.
 
@@ -101,9 +101,10 @@ full list as a file. A saved channel file has only the callsigns that the radio 
 ### Writes
 
 When you change only the NXDN callsigns, the write does not change the DMR ID database on the radio. This is also
-true when the channel file has no DMR ID database, or when you did not read the DMR ID database of the radio. Before
-the write, the page reads the start of the DMR ID database on the radio. It puts the callsigns after that DMR ID
-database. If the radio has a different DMR ID database from the one that the page read before, the page does not
+true when the channel file has no DMR ID database. It is also true when you did not read the DMR ID database.
+
+Before the write, the page reads the start of the DMR ID database on the radio. It puts the callsigns after that DMR
+ID database. If the radio has a different DMR ID database from the one that the page read before, the page does not
 write. Read the radio again, then add the callsigns.
 
 If a write removes NXDN callsigns from the radio, the page tells you before the write. If the write stops before it
