@@ -8,6 +8,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -149,7 +150,7 @@ class TriageTest(unittest.TestCase):
 		try:
 			p = os.path.join(d, 'triage.json')
 			old = {'schema': 'crucci-triage/1', 'cases': {'c-0123456789ab': {'case_id': 'c-0123456789ab', 'user_ref': R1,
-				'sig': 's1', 'reasons': ['DEFER'], 'count': 2}}}
+				'sig': 's1', 'reasons': ['DEFER'], 'count': 2, 'last_seen': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}}}
 			with open(p, 'w') as f:
 				json.dump(old, f)
 			t = c.Triage(p)

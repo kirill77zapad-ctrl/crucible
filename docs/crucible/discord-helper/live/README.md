@@ -2,14 +2,20 @@
 <!-- Copyright (c) 2026 David Behnke -->
 # Crucci live test adapter
 
-A time-limited Discord adapter for a supervised test of the helper in one channel. It runs the simulator's engine
+A Discord adapter for a test of the helper in one private test channel. It runs the simulator's engine
 (`../src/engine.js`) and FAQ (`../src/data.js`) at a pinned revision on real, already gated messages, and adds a
-source-linked knowledge layer. It is a development tool, not a service: it runs on a maintainer's computer, by hand,
-and stops on its own.
+source-linked knowledge layer. It runs on a maintainer's computer in one of two modes:
+
+| Mode | Start | Ends |
+|---|---|---|
+| Smoke (the default) | By hand | On its own after `max_runtime_s` or at `cutoff_epoch`, or on STOP or a signal |
+| Persistent (opt-in) | A per-user LaunchAgent at login ([persistent.md](persistent.md)) | Only on STOP, on a fail-closed HALT, or on a signal (logout, shutdown) until the next login |
+
+Both modes answer the same test channel the same way: the gate, the engine and the send checks do not change.
 
 | It does | It does not |
 |---|---|
-| Answer direct mentions of the bot in one configured channel: FAQ answers, radio compatibility from `crucible.toml` and `board.toml`, a request for missing facts, a deferral to a private case | Read threads, DMs, other channels, bots or webhooks; post unprompted; call a model; fetch anything a message names; keep raw text; change permissions; run as a service |
+| Answer direct mentions of the bot in one configured channel: FAQ answers, radio compatibility from `crucible.toml` and `board.toml`, a request for missing facts, a deferral to a private case | Read threads, DMs, other channels, bots or webhooks; post unprompted; call a model; fetch anything a message names; keep raw text; change permissions; run as a system service |
 
 ## Files
 
@@ -22,6 +28,9 @@ and stops on its own.
 | `bridge.js` | `live.js` as a child process: one JSON line in, one out |
 | `crucci_live.py` | The Discord adapter: preflight, the gate, the gateway, the last check before a send, triage |
 | `config.example.json` | The shape of the local config. The real one stays outside the repository |
+| `launchd/crucci-test.plist.in` | The persistent mode's LaunchAgent template |
+| `launchagent.py` | Fills in the template with local paths. Writes a file only: it never runs `launchctl` |
+| `persistent.md` | The persistent mode's runbook: install, check, stop, resume, remove |
 | `tests/` | `node --test` and `python3 -m unittest`, offline |
 
 ## Pipeline
@@ -51,23 +60,31 @@ python3 -m unittest discover -s docs/crucible/discord-helper/live/tests
 CRUCCI_HOME=<dir> uv run --no-project --with websockets python3 docs/crucible/discord-helper/live/crucci_live.py
 ```
 
-Stop: `touch $CRUCCI_HOME/STOP` or SIGTERM. It stops on its own after `max_runtime_s` or at `cutoff_epoch`.
+Stop: `touch $CRUCCI_HOME/STOP` (it stays stopped until a person removes the file) or SIGTERM (this run only; a
+signal never writes STOP). A smoke run also stops on its own after `max_runtime_s` or at `cutoff_epoch`. A run never
+starts while `STOP` or `HALT` is present. For the persistent mode, see [persistent.md](persistent.md).
 
 ## Local data
 
-All of it stays in `$CRUCCI_HOME`, mode 0600:
+All of it stays in `$CRUCCI_HOME`, mode 0600. The bounds are config.json `retention` (defaults shown):
 
 | File | Holds |
 |---|---|
-| `crucci.log` | Events, reason codes, actions, case ids and message ids. Never message text or the token |
-| `triage.json` | Marked `synthetic: true`, `source: live-test`, file and records: test prompts, never real briefing or digest data. One record per case: reason codes, radio, release, hardware version, symptom, the engine's redacted excerpt (a defanged 80-character ASCII form for suspicious input), a keyed user reference (an HMAC of the Discord user id under `user.key`, the same for one person in every run; the engine's per-run slot reference never reaches a case), a count of repeats. Records from before `crucci-triage/2` keep their old reference as `legacy_user_ref` and never merge with a new case |
+| `crucci.log` | Events, reason codes, actions, case ids and message ids. Never message text or the token. Rotated at 1 MiB to `crucci.log.1` to `.3`; a rotated file older than 30 days is deleted |
+| `triage.json` | Marked `synthetic: true`, `source: live-test`, file and records: test prompts, never real briefing or digest data. Kept 30 days after a case was last seen, at most 500 cases; a suspicious case's excerpt is cleared after 14 days. One record per case: reason codes, radio, release, hardware version, symptom, the engine's redacted excerpt (a defanged 80-character ASCII form for suspicious input), a keyed user reference (an HMAC of the Discord user id under `user.key`, the same for one person in every run; the engine's per-run slot reference never reaches a case), a count of repeats. Records from before `crucci-triage/2` keep their old reference as `legacy_user_ref` and never merge with a new case |
 | `user.key` | The key of the user references |
+| `STOP` | Made by a person: an intentional stop |
+| `HALT` | Made by the adapter when a check fails closed: a reason code and the time only |
+| `state.json` | Persistent mode: the start times of the last day, for the restart backoff |
+| `crucci.lock`, `crucci.pid` | One instance at a time; the running process id |
 
 ## Limits
 
 - The engine's per-person limits work on member slots: the bridge gives each keyed user reference its own slot, up to
   256 a run; past that, people share slots.
-- No gateway resume: a reconnect identifies again.
+- No gateway resume: a reconnect identifies again, and messages sent while the adapter was away get no answer.
+- A restart (a crash, a login, the persistent mode's daily fresh engine) clears the engine's cooldowns and the gate's
+  duplicate list. The gateway does not replay old messages, so nothing is answered twice.
 - Replies promise no reader: the footer and the deferral say how to reach a person (the Crucible community or an
   issue). The simulator's own footer ("a person will read it") is replaced on every FAQ answer.
 - Rates are the test's, not the design's. Simulator defaults: 1 answer a person in 10 min, 5 a day, 6 a channel and
