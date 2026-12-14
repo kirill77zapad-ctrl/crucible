@@ -179,9 +179,14 @@ what the screen showed.
 
 | | Built | Tested |
 |---|---|---|
-| macOS (universal: arm64 and x86_64) | yes; release disk image signed with an Apple Development identity, not notarized | unit tests, the simulated radio in the GUI (connect, record, markers, disconnect and reconnect, stop, summary). The release app from the mounted disk image starts with `-simulate` on Apple silicon, natively and as x86_64 under Rosetta; not run on an Intel Mac. The status line and capture log: unit tests and the window in headless Chrome against a stand-in runtime (760x600 and 980x760). The layout: `frontend/test/layout.test.mjs`, and a hit test of the live values, the review and Save while scrolling a full log, in headless Chrome against a `-tags server` build with `-simulate` (760x600, 980x760, both at 125 % zoom, 640x700) |
+| macOS (universal: arm64 and x86_64) | yes; release disk image signed with an Apple Development identity, not notarized | unit tests, the simulated radio in the GUI (connect, record, markers, disconnect and reconnect, stop, summary). The release app from the mounted disk image starts with `-simulate` on Apple silicon, natively and as x86_64 under Rosetta; not run on an Intel Mac. The status line and capture log: unit tests and the window in headless Chrome against a stand-in runtime (760x600 and 980x760). The layout: `frontend/test/layout.test.mjs`, and a hit test of the live values, the review and Save while scrolling a full log, in headless Chrome and in a WebKit view against a `-tags server` build with `-simulate` (760x600, 980x760, both at 125 % zoom, 640x700) |
 | Windows amd64 | cross-built; release ZIP | the PE header and the ZIP are checked; not yet run on Windows |
 | Linux x86_64 | yes, in Docker (Ubuntu 24.04); release AppImage | Go tests pass there; the release AppImage starts with `-simulate` and draws its window under Xvfb in clean Debian 13 and Ubuntu 24.04 containers, without FUSE |
 | A real radio | | no: the validation above is still to do |
+
+| Version | Changes |
+|---|---|
+| 0.1.1 | The capture log no longer covers the live values and the review when the window scrolls down to them |
+| 0.1.0 | The first version |
 
 The save dialog is native, and the GUI smoke test did not drive it; the export it calls is covered by the Go tests.

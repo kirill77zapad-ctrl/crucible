@@ -22,7 +22,7 @@ import (
 )
 
 // Version is the recorder's own version, written into every recording.
-const Version = "0.1.0"
+const Version = "0.1.1"
 
 // frontend/shared is the site's link.js and its imports, copied by `go run ./cmd/vendorjs` (make does it): the
 // build fails here without it
