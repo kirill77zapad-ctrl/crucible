@@ -100,6 +100,7 @@ typedef enum {
 	TXDENY_ENCRYPTED,	// a P25 channel marked encrypted, which this firmware can't send (p25-codeplug.md 2.4)
 	TXDENY_MODEM_FAULT,	// the DMR modem chip stopped answering and is being restarted
 	TXDENY_MODEM_VERSION,	// air modes: the modem's software version is unsupported (board_t.modem_version_unsupported)
+	TXDENY_NO_PA_CAL,	// the board refused and has no drive for this power level here (hal_radio_t.tx_drive_level 0)
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a

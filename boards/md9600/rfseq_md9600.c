@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 RF sequencing (rfseq_md9600.h; docs/spec/hardware-md9600.md 5.5, 19.8)
 #include <stddef.h>
 #include "rfseq_md9600.h"
@@ -373,9 +374,9 @@ md9600_rf_err_t md9600_rf_tx_tune(md9600_rf_t *rf, uint32_t hz, uint8_t power, b
 	rf->tx_hz = hz;
 	rf->tx_band = b;
 	rf->apc = apc;
-	rf->apc_floor = o->apc_floor != NULL ? o->apc_floor(o->ctx, b) : 0u;
+	rf->apc_floor = o->apc_floor != NULL ? o->apc_floor(o->ctx, hz, apc) : 0u;
 	if (rf->apc_floor >= apc) {
-		rf->apc_floor = 0;	// a level under the floor (none in the table): ramp from 0 as before
+		rf->apc_floor = 0;	// a drive under the floor (a tx_drive override, never a level): ramp from 0
 	}
 	rf->lo_hz = p.lo_hz;
 	rf->band = b;

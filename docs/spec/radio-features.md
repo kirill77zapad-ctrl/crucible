@@ -1424,9 +1424,11 @@ and refuses a TX frequency outside the board's bands (`tx_deny=band`). Without a
 a low fixed value or refuses to transmit; the board's hardware page says which. While a hardware option is pending
 (`board_hwopt_pending`, `hal/hal_hwopt.h`: unset, or stored and waiting for a restart) the core refuses PTT itself with
 `tx_deny=hwopt` (the screen names the option), before the board is asked: a board may still key while a restart is
-due. When the board's `tx` refuses a frequency inside its bands, the reason is `tx_deny=hwopt` while an option is
-pending, else `tx_deny=refused` ("Radio refused to send"); never `band`. A P25 or NXDN transmission whose provider path fails
-mid-call ends with `tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.3).
+due. When the board refuses to transmit within its bands, the reason is `tx_deny=hwopt` if an option is pending.
+If the selected power has no drive at the transmit frequency and another level has one, the reason is
+`tx_deny=no_pa_cal` ("Power level not calibrated", with the hint "Pick another power level"). Other board refusals
+use `tx_deny=refused` ("Radio refused to send"). A P25 or NXDN transmission whose provider path fails mid-call also
+ends with `tx_deny=refused` while PTT is held ([air-interface.md](air-interface.md) 6.3).
 
 The board defines the available steps (`power_count`, `power_names`, optional band-specific labels) and its factory
 default (`power_default`). No UI choice adds an uncalibrated step. Channel power is either an explicit board index
