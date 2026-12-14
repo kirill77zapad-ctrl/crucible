@@ -589,20 +589,12 @@ async def gateway(dc, home, crucci, should_stop, tick=lambda: None, monitor=None
 					ready = True
 					home.log('ready', guilds=len(gids), faq=crucci.bridge.info.get('faq_version'),
 						knowledge=crucci.bridge.info.get('knowledge_version'), engine=crucci.bridge.info.get('engine_rev', '')[:9])
-				elif monitor and ready and t == 'GUILD_CREATE' and (d or {}).get('id') == c['guild_id']:
-					monitor.verify_owner((d or {}).get('owner_id'))
+				elif monitor and t in ('GUILD_CREATE', 'GUILD_UPDATE'):
+					monitor.dispatch(t, d)	# an owner_id that is not the configured owner turns the monitor off
 				elif monitor and ready and isinstance(d, dict) and d.get('channel_id') == gch and t in GENERAL_EVENTS:
-					# the #general monitor: silent intake, and a reply only on the owner's fresh pushpin
-					if t == 'MESSAGE_CREATE':
-						await asyncio.to_thread(monitor.intake, d)
-					elif t == 'MESSAGE_UPDATE':
-						await asyncio.to_thread(monitor.on_update, d)
-					elif t == 'MESSAGE_DELETE':
-						await asyncio.to_thread(monitor.on_delete, d)
-					elif t == 'MESSAGE_REACTION_ADD':
-						await asyncio.to_thread(monitor.handle_pin, d, monitor.api)
-					elif t == 'MESSAGE_REACTION_REMOVE':
-						await asyncio.to_thread(monitor.on_reaction_remove, d)
+					# the #general monitor: silent intake, and a reply only on the owner's fresh pushpin. dispatch never
+					# raises: an error turns the monitor off and the session goes on
+					await asyncio.to_thread(monitor.dispatch, t, d)
 				elif t == 'MESSAGE_CREATE' and ready:
 					text, info = await asyncio.to_thread(crucci.decide, d)
 					if text is None:
@@ -751,23 +743,6 @@ def run(home, persistent, term, token_fn=token_from_keychain, discord_cls=Discor
 			if wait(backoff.next()):	# the network may not be up yet
 				return _stopped(home, term, mode)
 
-		# the #general monitor (general_monitor.py): None unless config.json enables it; a refusal starts nothing
-		import general_monitor	# here: it imports this module
-		try:
-			monitor = general_monitor.setup(home, dc, bridge_factory=lambda: bridge_cls(node=home.cfg.get('node', 'node'),
-				args=('--monitor',)))
-		except general_monitor.Refused as e:
-			print('crucci: the #general monitor refused to start (%s); nothing started' % e)
-			home.log('general_refused', why=str(e))
-			if persistent:
-				home.halt('general_' + str(e))
-			return EXIT['fatal'] if persistent else EXIT['preflight']
-		except (OSError, RuntimeError, ValueError) as e:
-			home.log('bridge_fail', kind=type(e).__name__, part='general')
-			if persistent:
-				home.halt('bridge')
-			return EXIT['fatal']
-
 		if gateway_fn is None:
 			import importlib.util
 			if importlib.util.find_spec('websockets') is None:
@@ -776,6 +751,33 @@ def run(home, persistent, term, token_fn=token_from_keychain, discord_cls=Discor
 					home.halt('dependency')
 				return EXIT['config']
 			gateway_fn = lambda *a: asyncio.run(gateway(*a))	# noqa: E731
+		# the #general monitor (general_monitor.py): None unless config.json enables it. A refusal starts nothing (a
+		# persistent run writes HALT); Discord out of reach (no network, 429, 5xx) is retried with the same backoff
+		import general_monitor	# here: it imports this module
+		backoff.reset()
+		while True:
+			try:
+				monitor = general_monitor.setup(home, dc, bridge_factory=lambda: bridge_cls(node=home.cfg.get('node', 'node'),
+					args=('--monitor',)))
+				break
+			except general_monitor.Transient as e:
+				home.log('general_unreachable', step=str(e), mode=mode)
+				if not persistent:
+					print('crucci: Discord did not answer the #general monitor checks; nothing started')
+					return EXIT['preflight']
+				if wait(backoff.next()):
+					return _stopped(home, term, mode)
+			except general_monitor.Refused as e:
+				print('crucci: the #general monitor refused to start (%s); nothing started' % e)
+				home.log('general_refused', why=str(e))
+				if persistent:
+					home.halt('general_' + str(e))
+				return EXIT['fatal'] if persistent else EXIT['preflight']
+			except (OSError, RuntimeError, ValueError) as e:
+				home.log('bridge_fail', kind=type(e).__name__, part='general')
+				if persistent:
+					home.halt('bridge')
+				return EXIT['fatal']
 		try:
 			bridge = bridge_cls(node=home.cfg.get('node', 'node'))
 		except (OSError, RuntimeError, ValueError) as e:

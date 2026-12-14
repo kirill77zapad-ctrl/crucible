@@ -71,6 +71,14 @@ class Refused(Exception):
 	"""A start check failed. The message is a reason code, never data from Discord."""
 
 
+class Transient(Exception):
+	"""A start check could not ask Discord (no network, 429, 5xx). Not a refusal: the caller retries with backoff."""
+
+
+def transient_status(st):
+	return st == 0 or st == 429 or st >= 500
+
+
 def snowflake_ms(sid):
 	try:
 		return (int(sid) >> 22) + DISCORD_EPOCH_MS
@@ -154,14 +162,56 @@ class TriageState:
 		return None
 
 
-def bot_permissions(guild, member):
-	"""Guild-level permissions of the bot from its roles (no channel overwrites: those can only narrow a deny check
-	for admin rights, which overwrites cannot grant back)."""
-	roles = {r.get('id'): int(r.get('permissions') or 0) for r in guild.get('roles') or []}
-	p = roles.get(guild.get('id'), 0)
-	for rid in member.get('roles') or []:
+# what the monitor needs in its channel: View Channel, Send Messages, Read Message History
+NEEDED_PERMS = (1 << 10) | (1 << 11) | (1 << 16)
+ALL_PERMS = (1 << 53) - 1
+
+
+def bot_permissions(guild, member, channel=None, bot_id=None):
+	"""The bot's permissions as Discord computes them: the guild base from @everyone and its roles, then, for a channel,
+	the overwrites in order (@everyone deny and allow, the roles' denies and allows, the member's own). An overwrite can
+	grant MANAGE_MESSAGES or MENTION_EVERYONE in one channel, so the channel's value is the one that counts."""
+	def num(x):
+		try:
+			return int(x or 0)
+		except (TypeError, ValueError):
+			return 0
+	roles = {r.get('id'): num(r.get('permissions')) for r in guild.get('roles') or [] if isinstance(r, dict)}
+	gid = guild.get('id')
+	mine = [rid for rid in member.get('roles') or [] if rid != gid]
+	p = roles.get(gid, 0)
+	for rid in mine:
 		p |= roles.get(rid, 0)
-	return p
+	if p & FORBIDDEN_PERMS['ADMINISTRATOR']:
+		return ALL_PERMS
+	if channel is None:
+		return p
+	ow = {}
+	for o in channel.get('permission_overwrites') or []:
+		if isinstance(o, dict):
+			ow[(str(o.get('type')), o.get('id'))] = (num(o.get('allow')), num(o.get('deny')))
+	# type 0 is a role (also @everyone, whose id is the guild's), type 1 a member
+	a, d = ow.get(('0', gid), (0, 0))
+	p = (p & ~d) | a
+	ra = rd = 0
+	for rid in mine:
+		a, d = ow.get(('0', rid), (0, 0))
+		ra |= a
+		rd |= d
+	p = (p & ~rd) | ra
+	a, d = ow.get(('1', bot_id), (0, 0))
+	return (p & ~d) | a
+
+
+def permission_problem(guild, member, channel, bot_id):
+	"""None, or a reason code: a forbidden right in the guild or in the channel, or a right the monitor needs missing."""
+	g = bot_permissions(guild, member)
+	c = bot_permissions(guild, member, channel, bot_id)
+	if any((g | c) & b for b in FORBIDDEN_PERMS.values()):
+		return 'bot_permissions'
+	if c & NEEDED_PERMS != NEEDED_PERMS:
+		return 'bot_missing_permissions'
+	return None
 
 
 class Queue:
@@ -177,6 +227,7 @@ class Queue:
 		d = os.path.join(home.path, 'general')
 		os.makedirs(d, mode=0o700, exist_ok=True)
 		self.path = os.path.join(d, '%s.json' % source)
+		self.broken = None	# a reason code once a save found the file unreadable: the queue writes nothing more
 		self.data = self._read() or {}
 		if self.data:
 			if self.data.get('schema') != SCHEMA or self.data.get('source') != source or \
@@ -191,6 +242,7 @@ class Queue:
 		self.data.setdefault('records', {})
 		self.data.setdefault('replied', {})
 		self.data.setdefault('sends', [])
+		self.data.setdefault('answered', {})	# one person's same question: answered once (keyed MAC of person and text)
 		# a send written ahead but never confirmed: it may have gone out. Never retried.
 		for r in self.data['records'].values():
 			if r.get('status') == 'sending':
@@ -228,6 +280,7 @@ class Queue:
 			del recs[rid]
 		# a record past the pin window can never be sent again, so its ledger line is no longer needed
 		self.data['replied'] = {k: v for k, v in self.data['replied'].items() if t - v < self.pin_window_s + 86400}
+		self.data['answered'] = {k: v for k, v in self.data['answered'].items() if t - v < self.retention_s}
 		self.data['sends'] = [s for s in self.data['sends'] if t - s < 86400]
 		over = len(recs) - (self.max_records - room)
 		if over > 0:
@@ -241,19 +294,34 @@ class Queue:
 		return len(self.records) >= self.max_records
 
 	def save(self):
+		"""True when the queue is on disk. False, for good, when the file on disk became unreadable or names another
+		source (someone edited it badly, or mixed files): the file and its human fields stay as they are."""
+		if self.broken:
+			return False
 		# a maintainer may edit "human" while the monitor runs: the copy on disk wins for those fields
-		disk = self._read() or {}
+		try:
+			disk = self._read() or {}
+			if disk and (disk.get('source') != self.source or not isinstance(disk.get('records', {}), dict)):
+				raise Refused('queue_flags')
+		except Refused as e:
+			self.broken = str(e)
+			return False
 		for rid, r in (disk.get('records') or {}).items():
-			if rid in self.records and 'human' in r:
+			if rid in self.records and isinstance(r, dict) and 'human' in r:
 				self.records[rid]['human'] = r['human']
 		self.prune()
 		tmp = self.path + '.tmp'
-		fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-		with os.fdopen(fd, 'w', encoding='utf-8') as f:
-			json.dump(self.data, f, indent=1, ensure_ascii=True, sort_keys=True)
-			f.flush()
-			os.fsync(f.fileno())
-		os.replace(tmp, self.path)
+		try:
+			fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+			with os.fdopen(fd, 'w', encoding='utf-8') as f:
+				json.dump(self.data, f, indent=1, ensure_ascii=True, sort_keys=True)
+				f.flush()
+				os.fsync(f.fileno())
+			os.replace(tmp, self.path)
+		except OSError:
+			self.broken = 'queue_write'
+			return False
+		return True
 
 
 class Permit:
@@ -298,9 +366,11 @@ class Api:
 			after = j[-1].get('id')
 		return ids
 
+	LOCAL_REFUSAL = -1	# post() refused before any request: certainly not sent
+
 	def post(self, permit):
 		if not isinstance(permit, Permit) or not getattr(permit, '_ok', False) or cl.safe_reply(permit.text):
-			return 0, None
+			return self.LOCAL_REFUSAL, None
 		ch = self.g['channel_id']
 		body = {'content': permit.text, 'flags': 4, 'nonce': permit.nonce, 'enforce_nonce': True,
 			'allowed_mentions': {'parse': [], 'replied_user': False},
@@ -310,23 +380,30 @@ class Api:
 		return self.dc.req('POST', '/channels/%s/messages' % ch, body)
 
 
+def _read(call, what):
+	st, j = call()
+	if transient_status(st):
+		raise Transient(what)
+	if st != 200 or not isinstance(j, dict):
+		raise Refused(what)
+	return j
+
+
 def start_checks(api, gcfg):
-	"""Before the gateway connects: owner, channel, permissions. Raises Refused with a reason code."""
-	st, guild = api.guild()
-	if st != 200 or not isinstance(guild, dict) or guild.get('id') != gcfg['guild_id']:
+	"""Before the gateway connects: owner, channel, permissions (with the channel's overwrites). Raises Refused with a
+	reason code, or Transient when Discord could not be asked."""
+	guild = _read(api.guild, 'guild_read')
+	if guild.get('id') != gcfg['guild_id']:
 		raise Refused('guild_read')
 	if str(guild.get('owner_id')) != gcfg['owner_id']:
 		raise Refused('owner_mismatch')
-	st, ch = api.channel()
-	if st != 200 or not isinstance(ch, dict) or ch.get('guild_id') != gcfg['guild_id'] or ch.get('type') != 0:
+	ch = _read(api.channel, 'channel')
+	if ch.get('guild_id') != gcfg['guild_id'] or ch.get('type') != 0 or ch.get('id', gcfg['channel_id']) != gcfg['channel_id']:
 		raise Refused('channel')
-	st, me = api.member(gcfg['bot_id'])
-	if st != 200 or not isinstance(me, dict):
-		raise Refused('bot_member')
-	p = bot_permissions(guild, me)
-	bad = [n for n, b in FORBIDDEN_PERMS.items() if p & b]
+	me = _read(lambda: api.member(gcfg['bot_id']), 'bot_member')
+	bad = permission_problem(guild, me, ch, gcfg['bot_id'])
 	if bad:
-		raise Refused('bot_permissions')
+		raise Refused(bad)
 	return True
 
 
@@ -364,6 +441,18 @@ class Monitor:
 			self.off('owner_mismatch')
 		self.owner_ok = ok and self.active
 		return ok
+
+	def save(self):
+		"""Every monitor write goes through here: a queue that cannot be saved turns the monitor off (fail closed, no
+		exception into the gateway loop, so no reconnect loop). The mention replies of the test channel go on."""
+		if self.q.save():
+			return True
+		self.off('queue_' + str(self.q.broken))
+		return False
+
+	def group(self, r):
+		"""One person's same question: the key under which it is answered at most once."""
+		return self.q.mac('group|%s|%s' % (r.get('user_ref'), r.get('sig'))) if r.get('sig') else None
 
 	def _count(self, why):
 		self.counts[why] = self.counts.get(why, 0) + 1
@@ -424,7 +513,10 @@ class Monitor:
 			return 'engine_ignore'
 		case = r.get('case') or {}
 		fields = (r.get('engine') or {}).get('fields') or {}
-		sig = self.q.mac('sig|' + ' '.join(text.lower().split()))
+		# the signature of the words only: a message with no words (an attachment, a sticker, a bare mention) has none,
+		# so two of them are never taken for the same question
+		words = ' '.join(re.findall(r'\w+', text.lower()))
+		sig = self.q.mac('sig|' + words) if words else None
 		now = self.now()
 		rec = {
 			'message_id': mid, 'created_ms': snowflake_ms(mid), 'user_ref': user, 'content_mac': self.q.mac('text|' + raw),
@@ -438,20 +530,16 @@ class Monitor:
 			'would_be': None, 'first_seen': now, 'last_seen': now, 'pin': None, 'source': self.q.source,
 			'synthetic': self.q.source == 'synthetic',
 		}
-		# duplicates: the same person again merges into the first record; someone else gets a record that points to it
-		first = next((k for k, x in self.q.records.items() if x.get('sig') == sig and not x.get('dup_of') and
-			now - x['created_ms'] / 1000 < self.q.retention_s), None)
-		if first and self.q.records[first]['user_ref'] == user:
-			x = self.q.records[first]
-			x['count'] += 1
-			x['last_seen'] = now
-			self.q.save()
-			self.log('dup', rec=first, count=x['count'])
-			return 'dup_same_user'
+		# duplicates: every message gets its own record, so the owner can pin the newest one; dup_of points to the
+		# first. One person's repeat shares that person's group, which is answered at most once (approve and send).
+		first = next((k for k, x in self.q.records.items() if sig and x.get('sig') == sig and not x.get('dup_of') and
+			now - x['created_ms'] / 1000 < self.q.retention_s), None) if sig else None
 		if first:
 			rec['dup_of'] = first
 			self.q.records[first]['count'] += 1
 			self.q.records[first]['last_seen'] = now
+			if self.q.records[first]['user_ref'] == user:
+				self.q.flag(rec, 'repeat')
 		problem = bool(rec['symptom'] and rec['symptom'] != 'unknown') or reason in ('CLARIFY_REPORT', 'COMPAT_MISMATCH')
 		if action == 'isolate':
 			rec['category'], rec['status'] = 'suspicious', 'abstained'
@@ -469,7 +557,7 @@ class Monitor:
 			self.q.flag(rec, 'duplicate')
 		rid = self.q.rec_id(mid)
 		self.q.records[rid] = rec
-		self.q.save()
+		self.save()
 		self.log('queued', rec=rid, category=rec['category'], status=rec['status'], reason=reason, mention=rec['mention'],
 			flags=rec['flags'])
 		return 'queued'
@@ -509,7 +597,7 @@ class Monitor:
 			if r['status'] == 'queued':
 				r['status'] = 'skipped'
 			self.q.flag(r, 'edited')
-			self.q.save()
+			self.save()
 			self.log('edited', rec=rid)
 			return 'edited'
 		return None
@@ -522,7 +610,7 @@ class Monitor:
 			r['status'] = 'skipped'
 		self.q.flag(r, 'removed')
 		r['excerpt'] = None
-		self.q.save()
+		self.save()
 		self.log('removed', rec=rid)
 		return 'removed'
 
@@ -557,14 +645,14 @@ class Monitor:
 			self.log('pin_skip', reason=self._count('pin_unknown'))	# an old message, or one never queued
 			return None
 		r['pin'] = {'at': self.now()}
-		self.q.save()
+		self.save()
 		return rid
 
 	def on_reaction_remove(self, d):
 		rid, r = self._rec_for(d)
 		if r is not None and str(d.get('user_id')) == self.g['owner_id'] and (d.get('emoji') or {}).get('name') == PUSHPIN:
 			r['pin'] = None
-			self.q.save()
+			self.save()
 
 	# ---- the send ----
 
@@ -577,7 +665,7 @@ class Monitor:
 				self.q.flag(r, 'skip_' + why)
 				if final and r['status'] == 'queued':
 					r['status'] = 'skipped'
-				self.q.save()
+				self.save()
 			self.log('send_skip', rec=rid, reason=self._count('send_' + why))
 			return None, why
 
@@ -589,6 +677,9 @@ class Monitor:
 			return skip('not_queued')
 		if rid in self.q.data['replied']:
 			return skip('replied')
+		g = self.group(r)
+		if g and g in self.q.data['answered']:
+			return skip('repeat_answered', final=True)	# this person's same question already got its reply
 		h = r.get('human')
 		if h is not None:
 			dec = h.get('decision') if isinstance(h, dict) else None
@@ -616,6 +707,15 @@ class Monitor:
 			return skip('recheck_guild')
 		if not self.verify_owner(guild.get('owner_id')):
 			return skip('owner_mismatch')
+		# the rights can change while the monitor runs (a role, a channel overwrite): checked again, fail closed
+		st, ch = api.channel()
+		st2, me = api.member(self.g['bot_id'])
+		if st != 200 or st2 != 200 or not isinstance(ch, dict) or not isinstance(me, dict):
+			return skip('recheck_permissions')
+		bad = permission_problem(guild, me, ch, self.g['bot_id'])
+		if bad:
+			self.off(bad)
+			return skip(bad)
 		st, m = api.message(r['message_id'])
 		if st == 404:
 			r['excerpt'] = None
@@ -647,22 +747,32 @@ class Monitor:
 		if r is None or r['status'] != 'queued' or permit.rec_id in self.q.data['replied']:
 			self.log('send_skip', rec=getattr(permit, 'rec_id', None), reason=self._count('send_not_queued'))
 			return False
+		g = self.group(r)
+		if g and g in self.q.data['answered']:
+			self.log('send_skip', rec=permit.rec_id, reason=self._count('send_repeat_answered'))
+			return False
 		t = self.now()
 		r['status'] = 'sending'
 		self.q.data['replied'][permit.rec_id] = t
+		if g:
+			self.q.data['answered'][g] = t
 		self.q.data['sends'].append(t)
-		self.q.save()
+		if not self.save():
+			return False	# no write-ahead on disk, no post
 		st, j = api.post(permit)
 		ok = st == 200 and isinstance(j, dict) and j.get('channel_id') == self.g['channel_id']
 		if ok:
 			r['status'], r['reply_id'] = 'sent', str(j.get('id'))
-		elif 400 <= st < 500 and st != 429:
-			r['status'] = 'failed'	# refused by Discord, so not sent; still never retried
-			self.q.flag(r, 'send_refused')
+		elif st == Api.LOCAL_REFUSAL:
+			r['status'] = 'failed'	# refused here, before any request: certainly not sent
+			self.q.flag(r, 'send_refused_local')
+		elif 400 <= st < 500:
+			r['status'] = 'failed'	# refused by Discord (429 included), so not sent; still never retried
+			self.q.flag(r, 'send_rate_limited' if st == 429 else 'send_refused')
 		else:
 			r['status'] = 'uncertain'	# a timeout or a 5xx may have posted it
 			self.q.flag(r, 'send_unconfirmed')
-		self.q.save()
+		self.save()
 		self.log('sent' if ok else 'send_fail', rec=permit.rec_id, status=st)
 		return ok
 
@@ -672,6 +782,31 @@ class Monitor:
 			return False
 		permit, _ = self.approve(rid, api)
 		return self.send(permit, api) if permit else False
+
+	def dispatch(self, t, d, api=None):
+		"""One gateway event for the monitor. Never raises: an unexpected error turns the monitor off (fail closed)
+		instead of breaking the session, so the test channel's replies go on and nothing loops."""
+		try:
+			if t in ('GUILD_CREATE', 'GUILD_UPDATE'):
+				if isinstance(d, dict) and d.get('id') == self.g['guild_id'] and 'owner_id' in d:
+					self.verify_owner(d.get('owner_id'))	# an ownership transfer turns the monitor off
+				return None
+			if not self.active:
+				return 'off'
+			if t == 'MESSAGE_CREATE':
+				return self.intake(d)
+			if t == 'MESSAGE_UPDATE':
+				return self.on_update(d)
+			if t == 'MESSAGE_DELETE':
+				return self.on_delete(d)
+			if t == 'MESSAGE_REACTION_ADD':
+				return self.handle_pin(d, api or self.api)
+			if t == 'MESSAGE_REACTION_REMOVE':
+				return self.on_reaction_remove(d)
+		except Exception as e:
+			self.off('error_' + type(e).__name__)
+			return 'error'
+		return None
 
 
 def briefing(q, out=None):
@@ -696,7 +831,8 @@ def briefing(q, out=None):
 
 
 def setup(home, dc, bridge_factory=None):
-	"""Called by crucci_live.main: None when the monitor is off, else a ready Monitor. Raises Refused."""
+	"""Called by crucci_live.run: None when the monitor is off, else a ready Monitor. Raises Refused, or Transient when
+	Discord could not be asked (the caller retries)."""
 	gcfg = general_config(home.cfg)
 	if gcfg is None:
 		return None
@@ -705,9 +841,14 @@ def setup(home, dc, bridge_factory=None):
 	start_checks(api, gcfg)
 	src = 'synthetic' if gcfg['mode'] == 'rehearsal' else 'live'
 	q = Queue(home, src, home.user_key(), gcfg['max_records'], gcfg['retention_s'], gcfg['pin_window_s'])
-	q.save()
+	if not q.save():
+		raise Refused('queue_' + str(q.broken))
 	bridge = (bridge_factory or (lambda: cl.Bridge(node=home.cfg.get('node', 'node'), args=('--monitor',))))()
-	m = Monitor(home, gcfg, bridge, q)
+	try:
+		m = Monitor(home, gcfg, bridge, q)
+	except Exception:
+		bridge.close()
+		raise
 	m.verify_owner(gcfg['owner_id'])	# start_checks read the guild's owner_id
 	m.api = api
 	m.log('on', mode=gcfg['mode'], records=len(q.records))

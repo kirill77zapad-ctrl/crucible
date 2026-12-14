@@ -89,16 +89,19 @@ class FakeApi:
 		self.perms = 1 << 10 | 1 << 11 | 1 << 16	# view, send, read history
 		self.channel_type = 0
 		self.ch = GEN
+		self.overwrites = []
+		self.status = 200	# the status of the start-check reads
 
 	def guild(self):
 		self.calls.append('guild')
-		return 200, {'id': GUILD, 'owner_id': self.owner, 'roles': [{'id': GUILD, 'permissions': str(self.perms)}]}
+		return self.status, {'id': GUILD, 'owner_id': self.owner, 'roles': [{'id': GUILD, 'permissions': str(self.perms)},
+			{'id': '900000000000000060', 'permissions': '0'}]}
 
 	def member(self, uid):
-		return 200, {'roles': []}
+		return 200, {'roles': ['900000000000000060']}
 
 	def channel(self):
-		return 200, {'id': GEN, 'guild_id': GUILD, 'type': self.channel_type}
+		return 200, {'id': GEN, 'guild_id': GUILD, 'type': self.channel_type, 'permission_overwrites': self.overwrites}
 
 	def message(self, mid):
 		self.calls.append('message')
@@ -174,7 +177,17 @@ class ConfigTest(Base):
 				('admin', {'perms': 1 << 3}, 'bot_permissions'),
 				('manage messages', {'perms': 1 << 13 | 1 << 10}, 'bot_permissions'),
 				('mention everyone', {'perms': 1 << 17}, 'bot_permissions'),
-				('not a text channel', {'channel_type': 2}, 'channel')]:
+				('not a text channel', {'channel_type': 2}, 'channel'),
+				('manage messages by a member overwrite', {'overwrites': [{'type': 1, 'id': BOT, 'allow': str(1 << 13), 'deny': '0'}]},
+					'bot_permissions'),
+				('mention everyone by a role overwrite', {'overwrites': [{'type': 0, 'id': '900000000000000060',
+					'allow': str(1 << 17), 'deny': '0'}]}, 'bot_permissions'),
+				('mention everyone by the everyone overwrite', {'overwrites': [{'type': 0, 'id': GUILD,
+					'allow': str(1 << 17), 'deny': '0'}]}, 'bot_permissions'),
+				('send denied in the channel', {'overwrites': [{'type': 0, 'id': GUILD, 'allow': '0', 'deny': str(1 << 11)}]},
+					'bot_missing_permissions'),
+				('history denied for the bot', {'overwrites': [{'type': 1, 'id': BOT, 'allow': '0', 'deny': str(1 << 16)}]},
+					'bot_missing_permissions')]:
 			with self.subTest(name):
 				a = FakeApi()
 				for k, v in change.items():
@@ -182,6 +195,34 @@ class ConfigTest(Base):
 				with self.assertRaises(g.Refused) as e:
 					g.start_checks(a, gcfg)
 				self.assertEqual(str(e.exception), why)
+
+	def test_permission_order(self):
+		"""Discord's order: a member allow beats a role deny, a role allow beats the everyone deny."""
+		guild = {'id': GUILD, 'roles': [{'id': GUILD, 'permissions': str(g.NEEDED_PERMS)}, {'id': 'r1', 'permissions': '0'}]}
+		member = {'roles': ['r1']}
+		ch = lambda ow: {'permission_overwrites': ow}
+		self.assertEqual(g.bot_permissions(guild, member, ch([{'type': 0, 'id': GUILD, 'deny': str(1 << 11), 'allow': '0'},
+			{'type': 0, 'id': 'r1', 'allow': str(1 << 11), 'deny': '0'}]), BOT) & (1 << 11), 1 << 11)
+		self.assertEqual(g.bot_permissions(guild, member, ch([{'type': 0, 'id': 'r1', 'deny': str(1 << 11), 'allow': '0'},
+			{'type': 1, 'id': BOT, 'allow': str(1 << 11), 'deny': '0'}]), BOT) & (1 << 11), 1 << 11)
+		self.assertEqual(g.bot_permissions(guild, member, ch([{'type': 1, 'id': BOT, 'deny': str(1 << 11), 'allow': '0'}]),
+			BOT) & (1 << 11), 0)
+		admin = {'id': GUILD, 'roles': [{'id': GUILD, 'permissions': str(1 << 3)}]}
+		self.assertEqual(g.permission_problem(admin, {'roles': []}, ch([{'type': 0, 'id': GUILD, 'deny': str(1 << 3)}]), BOT),
+			'bot_permissions')
+
+	def test_transient_is_not_a_refusal(self):
+		gcfg = g.general_config(config())
+		for st in (0, 429, 500, 502):
+			with self.subTest(st):
+				a = FakeApi()
+				a.status = st
+				with self.assertRaises(g.Transient):
+					g.start_checks(a, gcfg)
+		a = FakeApi()
+		a.status = 403
+		with self.assertRaises(g.Refused):
+			g.start_checks(a, gcfg)
 
 	def test_setup_refuses_before_any_gateway(self):
 		class Dc:
@@ -193,7 +234,7 @@ class ConfigTest(Base):
 				if method != 'GET':
 					raise AssertionError('setup must not write')
 				if path == '/guilds/%s' % GUILD:
-					return 200, {'id': GUILD, 'owner_id': self.owner, 'roles': [{'id': GUILD, 'permissions': '3072'}]}
+					return 200, {'id': GUILD, 'owner_id': self.owner, 'roles': [{'id': GUILD, 'permissions': '68608'}]}
 				if path.startswith('/guilds/%s/members/' % GUILD):
 					return 200, {'roles': []}
 				if path == '/channels/%s' % GEN:
@@ -339,13 +380,50 @@ class MonitorTest(Base):
 	def test_duplicates(self):
 		a = self.msg('does an update delete my channels?')
 		self.m.intake(a)
-		self.assertEqual(self.m.intake(self.msg('Does an update   delete my channels?')), 'dup_same_user')
+		again = self.msg('Does an update   delete my channels?!')
+		self.assertEqual(self.m.intake(again), 'queued')
+		self.assertIn('repeat', self.rec(again)['flags'])
 		b = self.msg('does an update delete my channels?', author='900000000000000007')
 		self.m.intake(b)
 		self.assertEqual(self.rec(a)['count'], 3)
 		self.assertEqual(self.rec(b)['dup_of'], self.q.rec_id(a['id']))
 		self.assertIn('duplicate', self.rec(b)['flags'])
-		self.assertEqual(len(self.q.records), 2)
+		self.assertNotIn('repeat', self.rec(b)['flags'])
+		self.assertEqual(len(self.q.records), 3)
+
+	def test_newer_repeat_can_be_pinned_once(self):
+		"""The owner pins a person's newer repeat: one reply. The older copy, a third repeat and a replay: none."""
+		old = self.msg('does an update delete my channels?')
+		self.m.intake(old)
+		new = self.msg('does an update delete my channels??')
+		self.m.intake(new)
+		self.assertTrue(self.pin(new))
+		self.assertFalse(self.pin(old))
+		self.assertIn('skip_repeat_answered', self.rec(old)['flags'])
+		third = self.msg('Does an update delete my channels')
+		self.m.intake(third)
+		self.restart()
+		self.assertFalse(self.pin(third))
+		self.assertFalse(self.pin(new))
+		self.assertEqual([p.message_id for p in self.api.posts], [new['id']])
+		# someone else asking the same thing still gets an answer of their own
+		other = self.msg('does an update delete my channels?', author='900000000000000041')
+		self.m.intake(other)
+		self.assertTrue(self.pin(other))
+
+	def test_messages_without_words_never_collide(self):
+		"""An attachment, a sticker or a bare mention has no words: no signature, so never a duplicate of another."""
+		a = self.msg('', attachments=[{'filename': 'a.png', 'size': 10}])
+		b = self.msg('', attachments=[{'filename': 'b.png', 'size': 10}], author='900000000000000042')
+		c2 = self.msg('?!', author='900000000000000043')
+		for d in (a, b, c2):
+			self.m.intake(d)
+		for d in (a, b, c2):
+			r = self.rec(d)
+			if r:
+				self.assertIsNone(r['sig'])
+				self.assertIsNone(r['dup_of'])
+				self.assertEqual(r['count'], 1)
 
 	def test_privacy(self):
 		texts = ['my %s radio freezes on v0.13.1, mail jane@example.com, call K1ABC <@%s>' % (CANARY, OTHER),
@@ -405,12 +483,12 @@ class MonitorTest(Base):
 				posted.append((method, path, body))
 				return 200, {'id': '1', 'channel_id': GEN}
 		api = g.Api(Dc(), self.gcfg)
-		self.assertEqual(api.post(g.Permit('g-x', '123', 'hello @everyone', 'n')), (0, None))
-		self.assertEqual(api.post(types.SimpleNamespace(rec_id='g-x', message_id='1', text='hi', nonce='n', _ok=True)), (0, None))
+		self.assertEqual(api.post(g.Permit('g-x', '123', 'hello @everyone', 'n')), (g.Api.LOCAL_REFUSAL, None))
+		self.assertEqual(api.post(types.SimpleNamespace(rec_id='g-x', message_id='1', text='hi', nonce='n', _ok=True)), (g.Api.LOCAL_REFUSAL, None))
 		self.assertEqual(posted, [])
 		permit = g.Permit('g-x', '123', 'hello', 'cgabc')
 		api.post(permit)
-		self.assertEqual(api.post(permit), (0, None), 'one permit, one try')
+		self.assertEqual(api.post(permit), (g.Api.LOCAL_REFUSAL, None), 'one permit, one try')
 		method, path, body = posted[0]
 		self.assertEqual((method, path), ('POST', '/channels/%s/messages' % GEN))
 		self.assertEqual(body['allowed_mentions'], {'parse': [], 'replied_user': False})
@@ -643,6 +721,85 @@ class MonitorTest(Base):
 		self.assertFalse(self.pin(d))
 		self.assertEqual(len(self.api.posts), 1)
 
+	def test_broken_queue_turns_off_without_raising(self):
+		"""A queue file someone broke while the monitor runs: no exception into the gateway (no reconnect loop), the
+		monitor goes off, the file stays as it was, and nothing is sent."""
+		d = self.msg('does an update delete my channels?')
+		self.m.intake(d)
+		with open(self.q.path, 'w') as f:
+			f.write('{not json')
+		e = self.msg('does an update delete my channels?', author='900000000000000044')
+		self.assertIn(self.m.dispatch('MESSAGE_CREATE', e), ('queued', 'off'))
+		self.assertFalse(self.m.active)
+		self.assertEqual(read(self.q.path), '{not json')
+		self.assertEqual(self.m.dispatch('MESSAGE_REACTION_ADD', {'guild_id': GUILD, 'channel_id': GEN,
+			'message_id': d['id'], 'user_id': OWNER, 'emoji': {'id': None, 'name': PIN}, 'type': 0}, self.api), 'off')
+		self.assertEqual(self.api.posts, [])
+		self.assertIn('queue_queue_unreadable', read(self.home.log_path))
+		# the next start refuses the file instead of overwriting it
+		with self.assertRaises(g.Refused):
+			self.restart()
+
+	def test_no_post_without_the_write_ahead(self):
+		d = self.msg('does an update delete my channels?')
+		self.m.intake(d)
+		self.api.reactors[d['id']] = [OWNER]
+		rid = self.m.on_reaction({'guild_id': GUILD, 'channel_id': GEN, 'message_id': d['id'], 'user_id': OWNER,
+			'emoji': {'id': None, 'name': PIN}, 'type': 0})
+		permit, why = self.m.approve(rid, self.api)
+		self.assertIsNotNone(permit, why)
+		self.q.broken = 'queue_write'	# the disk refuses the write-ahead
+		self.assertFalse(self.m.send(permit, self.api))
+		self.assertEqual(self.api.posts, [])
+		self.assertFalse(self.m.active)
+
+	def test_dispatch_never_raises(self):
+		def boom(*a):
+			raise KeyError('x')
+		self.m.intake = boom
+		self.assertEqual(self.m.dispatch('MESSAGE_CREATE', self.msg('x')), 'error')
+		self.assertFalse(self.m.active)
+
+	def test_guild_update_owner_transfer(self):
+		d = self.msg('does an update delete my channels?')
+		self.m.intake(d)
+		self.m.dispatch('GUILD_UPDATE', {'id': '900000000000000099', 'owner_id': OTHER})	# another guild: ignored
+		self.assertTrue(self.m.active)
+		self.m.dispatch('GUILD_UPDATE', {'id': GUILD, 'name': 'renamed'})	# no owner_id in it: nothing to check
+		self.assertTrue(self.m.active)
+		self.m.dispatch('GUILD_UPDATE', {'id': GUILD, 'owner_id': OTHER})
+		self.assertFalse(self.m.active)
+		self.assertFalse(self.pin(d))
+		self.assertEqual(self.api.posts, [])
+
+	def test_local_refusal_and_rate_limit_are_not_uncertain(self):
+		d = self.msg('does an update delete my channels?')
+		self.m.intake(d)
+		self.api.post_status = g.Api.LOCAL_REFUSAL
+		self.assertFalse(self.pin(d))
+		self.assertEqual(self.rec(d)['status'], 'failed')
+		self.assertIn('send_refused_local', self.rec(d)['flags'])
+		e = self.msg('does an update delete my channels?', author='900000000000000045')
+		self.m.intake(e)
+		self.api.post_status = 429
+		self.assertFalse(self.pin(e))
+		self.assertEqual(self.rec(e)['status'], 'failed')
+		self.assertIn('send_rate_limited', self.rec(e)['flags'])
+		for i, st in enumerate((0, 500, 503)):
+			f = self.msg('does an update delete my channels?', author='90000000000000005%d' % i)
+			self.m.intake(f)
+			self.api.post_status = st
+			self.pin(f)
+			self.assertEqual(self.rec(f)['status'], 'uncertain', st)
+
+	def test_permission_change_while_running(self):
+		d = self.msg('does an update delete my channels?')
+		self.m.intake(d)
+		self.api.overwrites = [{'type': 1, 'id': BOT, 'allow': str(1 << 13), 'deny': '0'}]
+		self.assertFalse(self.pin(d))
+		self.assertFalse(self.m.active)
+		self.assertEqual(self.api.posts, [])
+
 	def test_send_rate(self):
 		self.gcfg['sends_per_hour'] = 2
 		sent = 0
@@ -717,7 +874,7 @@ class RehearsalTest(Base):
 				if method != 'GET':
 					raise AssertionError('setup must not write')
 				if path == '/guilds/%s' % GUILD:
-					return 200, {'id': GUILD, 'owner_id': OWNER, 'roles': [{'id': GUILD, 'permissions': '3072'}]}
+					return 200, {'id': GUILD, 'owner_id': OWNER, 'roles': [{'id': GUILD, 'permissions': '68608'}]}
 				if path.startswith('/guilds/%s/members/' % GUILD):
 					return 200, {'roles': []}
 				if path == '/channels/%s' % CHAN:
@@ -756,9 +913,12 @@ class PersistentGeneralTest(Base):
 		self.write_config(cfg)
 		self.home = c.Home(self.dir)
 		FakeBridge.made = []
+		self.persistent = True
 
-	def run_once(self, owner=OWNER, perms=3072):
+	def run_once(self, owner=OWNER, perms=68608, guild_status=(200,), gateway_fn='fake'):
 		seen = []
+		statuses = list(guild_status)
+		self.waits = []
 
 		class D:
 			def __init__(self, token, cfg):
@@ -774,18 +934,25 @@ class PersistentGeneralTest(Base):
 				if path == '/channels/%s' % GEN:
 					return 200, {'id': GEN, 'guild_id': GUILD, 'type': 0}
 				if path == '/guilds/%s' % GUILD:
-					return 200, {'id': GUILD, 'owner_id': owner, 'roles': [{'id': GUILD, 'permissions': str(perms)}]}
+					st = statuses.pop(0) if len(statuses) > 1 else statuses[0]
+					return st, ({'id': GUILD, 'owner_id': owner, 'roles': [{'id': GUILD, 'permissions': str(perms)}]}
+						if st == 200 else None)
 				if path.startswith('/guilds/%s/members/' % GUILD):
 					return 200, {'roles': []}
 				return 404, None
+
+		def wait(sec):
+			self.waits.append(sec)
+			return len(self.waits) > 20
 
 		def gw(dc, home, crucci, should_stop, tick, monitor=None):
 			seen.append(monitor)
 			return 'stop'
 		term = __import__('threading').Event()
 		with contextlib.redirect_stdout(io.StringIO()):
-			code = c.run(self.home, True, term, token_fn=lambda cfg: ('TOKEN', 0), discord_cls=D, bridge_cls=FakeBridge,
-				gateway_fn=gw, wait=lambda s: True, now=lambda: 1797300000.0)
+			code = c.run(self.home, self.persistent, term, token_fn=lambda cfg: ('TOKEN', 0), discord_cls=D,
+				bridge_cls=FakeBridge, gateway_fn=gw if gateway_fn == 'fake' else gateway_fn, wait=wait,
+				now=lambda: 1797300000.0)
 		return code, seen
 
 	def test_persistent_with_monitor(self):
@@ -808,6 +975,38 @@ class PersistentGeneralTest(Base):
 		code, seen = self.run_once(perms=1 << 3)
 		self.assertEqual((code, seen), (c.EXIT['fatal'], []))
 		self.assertEqual(self.home.halt_reason(), 'general_bot_permissions')
+
+	def test_transient_retries_without_halt(self):
+		code, seen = self.run_once(guild_status=(0, 429, 503, 200))
+		self.assertEqual(code, 0)
+		self.assertEqual(len(seen), 1)
+		self.assertFalse(self.home.halted())
+		self.assertGreaterEqual(len(self.waits), 3)
+		self.assertTrue(all(w <= 400 for w in self.waits), 'bounded backoff')
+		self.assertIn('general_unreachable', read(self.home.log_path))
+
+	def test_transient_forever_stops_on_stop_not_halt(self):
+		code, seen = self.run_once(guild_status=(503,))
+		self.assertEqual((code, seen), (0, []))
+		self.assertFalse(self.home.halted())
+		self.assertEqual(FakeBridge.made, [], 'no bridge while the checks wait')
+
+	def test_transient_in_smoke_mode_exits_without_halt(self):
+		self.persistent = False
+		code, seen = self.run_once(guild_status=(0,))
+		self.assertEqual((code, seen), (c.EXIT['preflight'], []))
+		self.assertFalse(self.home.halted())
+
+	def test_missing_websockets_leaves_no_bridge(self):
+		import importlib.util
+		real = importlib.util.find_spec
+		importlib.util.find_spec = lambda name, *a: None if name == 'websockets' else real(name, *a)
+		try:
+			code, seen = self.run_once(gateway_fn=None)
+		finally:
+			importlib.util.find_spec = real
+		self.assertEqual(code, c.EXIT['config'])
+		self.assertEqual(FakeBridge.made, [], 'no monitor bridge was started, so none is left behind')
 
 	def test_monitor_off_keeps_505_gateway_call(self):
 		cfg = config(enabled=False)
