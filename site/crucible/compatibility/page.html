@@ -36,12 +36,15 @@
 <section class="mx-wide section" id="matrix" aria-labelledby="matrix-title">
 	<div class="wrap">
 		<h2 id="matrix-title">Compare features</h2>
-		<p>Each column is one build of a radio. <b>Yes</b> means that the build has the feature. The line under it gives the newest radio test of the feature on that build, with its date. Click a radio name to see the record. The table shows the build settings of the source that made this page. If the newest release is different, a line under the cell tells you.</p>
+		<p>Each column is one build of a radio. <b>Yes</b> means that the build has the feature. The line under it gives the newest radio test of the feature on that build, with its date. Click a radio name to see the record.</p>
+		<p>The table shows the standard image of each radio, with the build settings of the source that made this page. A hotspot image has different features, and this table does not include them. If the newest release is different, a line under the cell tells you.</p>
 		<dl class="mx-legend">
 			<div><dt><span class="mx-a">Yes</span></dt><dd>In the build</dd></div>
 			<div><dt><span class="mx-a">Off</span></dt><dd>The build does not include it</dd></div>
 			<div><dt><span class="mx-a">Not written</span></dt><dd>The code for this radio does not exist yet</dd></div>
 			<div><dt><span class="mx-a">No: hardware</span></dt><dd>The radio cannot do it</dd></div>
+			<div><dt><span class="mx-a mx-warn-text">Does not operate yet</span></dt><dd>The build has it, but it does not operate correctly yet</dd></div>
+			<div><dt><span class="mx-why-key">Why</span></dt><dd>Open it to read the reason</dd></div>
 			<div><dt><span class="mx-t mx-t-pass">Passed</span></dt><dd>A radio test passed</dd></div>
 			<div><dt><span class="mx-t mx-t-fail">Failed</span></dt><dd>A radio test failed</dd></div>
 			<div><dt><span class="mx-t mx-t-stale">Code changed since</span></dt><dd>It passed, then the code changed</dd></div>

@@ -7,12 +7,15 @@ One column a build of a radio (crucible.toml [radios]: a radio made with two MCU
 feature a Crucible radio has. Every fact comes from a file of the project, never typed here:
 
   identification   boards/<id>/board.toml (names, also, hardware, [[hardware.variants]]) through tools/boards.py
-  features         tools/bringup.py resolve: the build settings after config/crucible.mk, BOARD_UNSUPPORTED,
-                   BOARD_NOT_WRITTEN and board.toml [features]; titles and groups from config/features.mk
+  features         the standard image only (not a crucible.toml [[variants]] image such as the hotspot image):
+                   make print-config after config/crucible.mk, what the release build checks its images against;
+                   tools/bringup.py resolve for why a switch is out (BOARD_UNSUPPORTED, BOARD_NOT_WRITTEN, board.toml
+                   [features]); titles and groups from config/features.mk
   status, limits   crucible.toml [[experimental]], board.toml [status] and the hardware versions' level and notice,
                    site/crucible/radios/<id>/recovery.toml limits, board.toml [features] "unsupported" reasons
   cable, driver    site/crucible/radios/<id>/install.toml need; the update mode's USB link (flash family)
-  releases         releases/index.json, which the site build writes from the verified release packages
+  releases         releases/index.json, which the site build writes from the verified release packages; newest
+                   first by version (crucible.parse_tag), never by publish date: a local package has none
   recovery         recovery.toml (the restore state as written: "unconfirmed" stays unconfirmed) and board.toml
                    flash.backup; links to help/index.html
   evidence         three kinds, never mixed: build (a release package holds the image: it was built, stack-checked
@@ -21,8 +24,10 @@ feature a Crucible radio has. Every fact comes from a file of the project, never
 
 A result counts only for the build, the feature and the firmware it names: a record of one build of a radio is never
 shown for the other build, a record never for a release whose image it did not run, and a feature without a record
-reads "No record". The page lists no serial port, host name, address, frequency or person: the records keep options
-and reasons, which are left out.
+reads "No record". Of a record the page takes the date, the commits, the dirty flag and the file: never its options
+(the run's settings, such as the public bench frequencies it used) or its skip reasons, which are run details, not
+evidence. private() fails the build on what must never be published (a serial port, a host, an address, an e-mail)
+and on an option key, the sign that a record's options got through.
 
   python3 tools/crucible_matrix.py --self-test
 """
@@ -150,14 +155,24 @@ def hardware_of(u):
     return [v for v in hw.get('variants', []) if (v.get('runs') or {}).get('board', u['board']) == u['board']]
 
 
+def release_order(rel, pos):
+    """The sort key of a release, newest first: its version (crucible.parse_tag, as the release tools order tags),
+    then its place in the index, which lists the newest first. Never the publish date: a local package (--package)
+    has none, and it is often the newest release."""
+    import crucible
+    ver = crucible.parse_tag(rel.get('version') or '') or crucible.parse_tag(rel.get('tag') or '')
+    return (ver is not None, ver or (), -pos)
+
+
 def release_images(index, board):
-    """[(release, [image])] of the releases that hold an image of this build, newest first."""
+    """[(release, [image])] of the releases that hold an image of this build, newest first. A release that holds
+    images of some radios only (a fix release) counts for those radios only."""
     out = []
-    for rel in index.get('releases', []):
+    for pos, rel in enumerate(index.get('releases', [])):
         imgs = [i for i in rel.get('images', []) if i.get('board') == board]
         if imgs:
-            out.append((rel, imgs))
-    return sorted(out, key=lambda x: (x[0].get('published') or '', x[0].get('version') or ''), reverse=True)
+            out.append((release_order(rel, pos), rel, imgs))
+    return [(rel, imgs) for _, rel, imgs in sorted(out, key=lambda x: x[0], reverse=True)]
 
 
 def same_build(a, b):
@@ -266,7 +281,7 @@ def short(u):
     return u['model'] + (f' ({chip.group(0)})' if two and chip else '')
 
 
-def test_line(t, repo, commit, rels):
+def test_line(t):
     """A radio test's status, short, for the table cell."""
     cls, label = TESTS.get(t['status'], ('none', t['status']))
     if t.get('basis') == 'seed':
@@ -279,14 +294,15 @@ def cell_html(u, row, cell):
     cls, label = STATES[cell['state']]
     out = f'<span class="mx-a">{label}</span>'
     if cell.get('test'):
-        out += test_line(cell['test'], None, None, None)
+        out += test_line(cell['test'])
     if cell['state'] == 'required' and cell.get('in_newest') is False:
         out += f'<span class="mx-r">Not in {e(u["newest"])}</span>'
     elif cell['state'] != 'required' and cell.get('in_newest') is True:
         out += f'<span class="mx-r">In {e(u["newest"])}</span>'
+    if cell.get('reason'):		# a disclosure, not a tooltip: it opens by keyboard and touch, and is read aloud
+        out += f'<details class="mx-why"><summary>Why</summary>{quote(cell["reason"])}</details>'
     key = cell['state'] + ':' + (cell.get('test') or {}).get('status', '')
-    why = f' title="{e(cell["reason"])}"' if cell.get('reason') else ''
-    return f'<td class="mx-c mx-{cls}" data-col="{e(u["board"])}" data-v="{e(key)}"{why}>{out}</td>'
+    return f'<td class="mx-c mx-{cls}" data-col="{e(u["board"])}" data-v="{e(key)}">{out}</td>'
 
 
 def finder_html(m):
@@ -348,7 +364,7 @@ def releases_html(u, repo):
 
     def one(r):
         label = f'<a href="{e(r["url"])}">{e(r["version"])}</a>' if r['url'] else f'<span class="mx-m">{e(r["version"])}</span>'
-        date = f' <span class="mx-date">{e(r["published"])}</span>' if r['published'] else ''
+        date = f' <span class="mx-date">{e(r["published"] or "no date")}</span>'
         imgs = [i for i in r['images']]
         extra = [i['variant'] for i in imgs if i.get('variant')]
         more = f' <span class="small muted">with the {e(", ".join(sorted(set(extra))))} image</span>' if extra else ''
@@ -380,7 +396,7 @@ def evidence_html(m, u, repo):
             f'<td><code>{e(i["git"] or "unknown")}</code></td></tr>'
             for r, i in builds[:6])
         more = (f'<p class="small muted">{len(builds) - 6} older images are in the releases above.</p>' if len(builds) > 6 else '')
-        build = ('<p>The release build made each image, checked its stack and refused each build warning. This shows that the image exists. It does not show that the radio operates.</p>'
+        build = ('<p>The release build made each standard image, checked its stack and refused each build warning. This shows that the image exists. It does not show that the radio operates.</p>'
                  '<div class="table-wrap"><table class="mx-ev"><thead><tr><th scope="col">Release</th><th scope="col">Date</th>'
                  f'<th scope="col">Image</th><th scope="col">Firmware commit</th></tr></thead><tbody>{rows}</tbody></table></div>{more}')
     else:
@@ -477,7 +493,8 @@ def radio_html(m, u, repo):
               else '<li class="mx-unknown">The documentation gives no driver step for this radio.</li>')
     facts.append(('Cable and driver', f'<ul>{need}{driver}</ul>'))
     if u['images']:
-        facts.append(('Other images', '<ul>' + ''.join(f'<li><b>{e(i["title"])}</b>: {e(i["note"])}</li>' for i in u['images']) + '</ul>'))
+        facts.append(('Other images', '<p>The table and the evidence are for the standard image only. This page does not compare the features of these images.</p><ul>'
+                      + ''.join(f'<li><b>{e(i["title"])}</b>: {quote(i["note"])}</li>' for i in u['images']) + '</ul>'))
     facts.append(('Releases', releases_html(u, repo)))
     r = u['recovery']
     state = (f'<span class="hx-state hx-state-{e(r["state"])}">{e(STATE_WORDS[r["state"]])}</span> {words(r["text"])}'
@@ -524,7 +541,9 @@ def own_words(main):
 
 
 def private(text):
-    """Anything that looks like a serial port, a host, an address or an e-mail: the page holds none."""
+    """What the page and its data must never hold: a serial port, a host name, an address or an e-mail, and a
+    record's option keys (a sign that a record's run settings got through; the bench frequencies themselves are
+    public, but they are not evidence)."""
     pat = r'/dev/|\bCOM\d+\b|\btty[A-Za-z]|\b\d{1,3}(?:\.\d{1,3}){3}\b|[\w.+-]+@[\w-]+\.[\w.]+|\b[A-Za-z0-9-]+\.local\b|dmr-freq|fm-mhz'
     return sorted(set(m.group(0) for m in re.finditer(pat, text)))
 
@@ -577,6 +596,40 @@ def fixture():
     return {'units': units, 'rows': rows, 'titles': titles, 'index': index, 'commit': 'abcdef0123456789', 'built': '2026-12-14'}
 
 
+def test_release_order(project):
+    """Releases newest first by version, as the live index lists them: a local package with no publish date and images
+    of one radio only (a fix release) leads that radio's lists, its newest-release flags and its build evidence, and
+    changes nothing for the other radios; the newest full release stays the full one."""
+    g = fixture()
+    fix = {'tag': 'v0.2.1', 'version': 'v0.2.1', 'prerelease': True, 'published': '', 'url': '',
+           'images': [{'board': 'zc', 'image': 'v0.2.1/rfoundry-zc-v0.2.1.bin', 'git': '22222222', 'features': 'FM,DMR'},
+                      {'board': 'zc', 'variant': 'hotspot', 'image': 'v0.2.1/rfoundry-zc-hotspot-v0.2.1.bin', 'git': '22222222',
+                       'features': 'FM,DMR,VOX,HOTSPOT'}]}
+    before = model(g)
+    for order in ([fix] + g['index']['releases'], g['index']['releases'] + [fix], list(reversed(g['index']['releases'])) + [fix]):
+        m = model(dict(g, index={'releases': order}))
+        za, zb, zc = m['units']
+        assert [r['version'] for r in zc['releases']] == ['v0.2.1', 'v0.2.0'], [r['version'] for r in zc['releases']]
+        assert [r['version'] for r in za['releases']] == ['v0.2.0', 'v0.1.0'] and zb['releases'] == []
+        assert za == before['units'][0] and zb == before['units'][1], 'a fix release of one radio changes no other radio'
+        assert zc['newest'] == 'v0.2.1' and zc['newest_full'] is None and za['newest_full'] == 'v0.1.0'
+        # the standard image decides the flags; the hotspot image's VOX does not count
+        assert zc['cells']['vox']['in_newest'] is False and zc['cells']['fm']['in_newest'] is True
+        main = main_html(m, project)
+        card = main[main.index('id="radio-zc"'):]
+        assert '<span class="mx-r">Not in v0.2.1</span>' in main
+        tests = card[card.index('<h5>Test releases</h5>'):]
+        assert tests.index('v0.2.1') < tests.index('v0.2.0'), 'the test list leads with the newest'
+        build = card[card.index('Build results'):]
+        assert build.index('rfoundry-zc-v0.2.1.bin') < build.index('rfoundry-zc-v0.2.0.bin'), 'the newest build first'
+        assert 'rfoundry-zc-hotspot' not in build, 'build evidence is for the standard image'
+    # a tag that is no version keeps its place in the index, after the versions
+    odd = {'tag': 'crucible-1-2-261101-1', 'version': '', 'prerelease': True, 'published': '',
+           'images': [{'board': 'za', 'image': 'x/a.bin', 'git': '33333333', 'features': 'FM'}]}
+    m = model(dict(g, index={'releases': [odd] + g['index']['releases']}))
+    assert [r['tag'] for r in m['units'][0]['releases']] == ['v0.2.0', 'v0.1.0', 'crucible-1-2-261101-1']
+
+
 def self_test():
     project = {'name': 'Crucible', 'repo': 'https://example.org/r'}
     m = model(fixture())
@@ -611,6 +664,7 @@ def self_test():
     assert not private(main), private(main)
     assert private('port /dev/ttyACM0 at 10.0.0.2 by a@b.org') == ['/dev/', '10.0.0.2', 'a@b.org', 'ttyA']
     assert 'data-quote' not in own_words(main) and 'Works on the bench.' not in own_words(main)
+    test_release_order(project)
     print('crucible_matrix self-test: ok')
 
 
