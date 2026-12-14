@@ -309,6 +309,11 @@ p { text-wrap: pretty; }
 	.benches { grid-template-columns: 1fr 1fr; }
 	.bench.quiet { grid-column: 1 / -1; }
 }
+/* When one row no longer holds the menu, four equal cells to a row, so no link is left alone on the second row */
+@media (max-width: 50rem) {
+	.cx-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+	.cx-nav .band-out { margin-left: 0; }
+}
 
 /* Phones: the artwork on top at full width, the words under it, one room a row */
 @media (max-width: 44rem) {
@@ -321,9 +326,6 @@ p { text-wrap: pretty; }
 	.cx-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0 0 .35rem -.55rem; }
 	.cx-nav a, .band-out { font-size: 1rem; padding: 0 .55rem; }
 	.cx-nav .band-out { margin-left: 0; }
-	/* a count that does not fill the last row: its last link takes the rest of the row */
-	.cx-nav > :last-child:nth-child(3n+1) { grid-column: 1 / -1; }
-	.cx-nav > :last-child:nth-child(3n+2) { grid-column: span 2; }
 	.hero { display: block; min-height: 0; }
 	.hero-art { margin: 0; }
 	.hero-art img { height: auto; aspect-ratio: 966 / 595; object-position: 50% 50%;
@@ -359,8 +361,6 @@ p { text-wrap: pretty; }
 /* The narrowest phones and zoomed pages: a smaller wordmark keeps the theme switch on the first row */
 @media (max-width: 24rem) {
 	.cx-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.cx-nav > :last-child:nth-child(n) { grid-column: auto; }
-	.cx-nav > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 22rem) {
 	.band .word { font-size: 1.75rem; }

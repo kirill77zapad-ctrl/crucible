@@ -720,6 +720,13 @@ NEW_TAB = ' target="_blank" rel="noopener"'
 NEW_TAB_NOTE = '<span class="visually-hidden"> (opens in a new tab)</span>'
 
 
+# The band's last link, on every page as on the front page: with it, each band holds eight links, so the phone grid
+# (three, two or one to a row) never leaves one link alone on a row (#506)
+GITHUB_LINK = ('<a class="cx-out" href="{repo}">GitHub<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+               '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" '
+               'd="M7 17 17 7M9 7h8v8"/></svg></a>')
+
+
 def nav(root, here=None, skip=(), extra='', keep=False):
     """The band's menu; root leads to the site root, here is the NAV page this page belongs to (aria-current), skip
     the pages left out (the front page's hero has its own Try it link), extra links after them (the front page's
@@ -760,7 +767,7 @@ def shell(page, project, assets, built, root, title, body, help_more='', styles=
     page = page[:m.start()] + body + page[m.end():]
     band = ('<header class="cx-band">\n\t<div class="wrap">\n'
             f'\t\t<a class="cx-brand" href="{root or "./"}">{MARK}<span class="cx-word">{name}</span></a>\n'
-            f'\t\t{nav(root, here, keep=keep)}\n'
+            f'\t\t{nav(root, here, keep=keep, extra=GITHUB_LINK.format(repo=html.escape(project["repo"])))}\n'
             f'\t\t<button class="theme-toggle" type="button" aria-label="Switch light and dark" title="Switch light and dark">{THEME_ICON}</button>\n'
             '\t</div>\n</header>')
     m = one(r'<header class="site-header">.*?</header>', page, 'site header')
@@ -1438,7 +1445,7 @@ def front_page(template, project, radios, assets, built, news='', news_more=''):
         cls = ' class="radio-experimental"' if note else ''
         items.append(f'\t\t\t<li{cls}>{html.escape(model)}{tag} <small>{small}</small>{line}</li>')
     fill = {k: html.escape(project[k]) for k in ('name', 'tagline', 'repo', 'issues', 'upstream', 'maintainer', 'community')}
-    fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav('', skip=(TRY_PAGE,), extra=f'<a class="band-out" href="{html.escape(project["repo"])}">GitHub'
+    fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav('', extra=f'<a class="band-out" href="{html.escape(project["repo"])}">GitHub'
                                  '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#out"/></svg></a>'), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
                 repo_slug=html.escape(project['repo'].removeprefix('https://github.com/')))
     if project.get('support'):
@@ -1730,6 +1737,11 @@ def test_help(proj, real_radios):
         assert f'id="{rid}"' in page, f'the help page has #{rid}'
     # a page that holds work opens help in a new tab; the others do not
     assert f'href="{HELP_PAGE}"{NEW_TAB}' in nav('', keep=True) and NEW_TAB not in nav('')
+    # the band's links on a phone: three, two or one to a row, and never one link alone on a row (#506): eight, on the
+    # shell pages and the front page alike
+    band = one(r'<nav class="cx-nav".*?</nav>', page, 'help band').group(0)
+    n = band.count('<a ')
+    assert n == len(NAV) + 1 and n % 3 != 1 and n % 2 == 0, f'{n} links in the band leave one alone on a phone row'
     assert NEW_TAB in HELP_LINE and f'href="{HELP_PAGE}"' in HELP_LINE
     assert 'help' in CARD_PAGE, 'the #help route has its page title'
     try:
@@ -1876,7 +1888,7 @@ def self_test():
            '</main><footer class="site-footer">f</footer><script type="application/json" id="i18n">{"b": "RadioFoundry"}</script>'
            '<script type="module" src="../../static/js/tletool.js?v=1"></script></body></html>')
     sat = satellite_page(tle, proj, '1', 'v')
-    assert '<h1>Satellites</h1>' in sat and 'eyebrow' not in sat and 'tools/index.html' not in sat.replace(nav('../../', SAT_PAGE), '') and 'site-header' not in sat
+    assert '<h1>Satellites</h1>' in sat and 'eyebrow' not in sat and 'tools/index.html' not in sat.replace(nav('../../', SAT_PAGE, extra=GITHUB_LINK.format(repo=html.escape(proj['repo']))), '') and 'site-header' not in sat
     assert f'id="satellite-tle" data-amsat-api="{SAT_API}" data-pe0sat-api="{SAT_PE0SAT_API}"' in sat
     assert not any(a.startswith(('/', 'http')) for a in (SAT_API, SAT_PE0SAT_API))
     # the voice page: the shared template in Crucible's shell, with Crucible's head
@@ -2039,6 +2051,9 @@ def self_test():
                 pass
             else:
                 raise AssertionError('a radio without words or a backend passed')
+    real_front = front_page(tpl_real, proj, [{'name': 'M X', 'maker': 'M', 'model': 'X'}], '1', 'v')
+    front_band = one(r'<nav class="cx-nav".*?</nav>', real_front, 'front band').group(0).count('<a ')
+    assert front_band == len(NAV) + 1, f'the front page band has {front_band} links: one alone on a phone row (#506)'
     home = re.search(r'<div data-screen="home".*?<!-- /home -->', tpl_real, re.S).group(0)
     for _, para in re.findall(r'<(p|li|h2|h3)\b[^>]*>(.*?)</\1>', home, re.S):	# \b: not <path>
         for x in sentences(para):
