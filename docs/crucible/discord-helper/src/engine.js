@@ -1012,8 +1012,10 @@
 			for (const r of cl) {
 				L.push('  ' + r.id + '  ' + r.level + (r.possible_regression ? ', possible regression' : ''));
 				L.push('    ' + r.wording);
-				for (const m of r.members) L.push('    - ' + m.kind + ' ' + m.ref + '  ' + m.radio + '  ' + m.version + (m.hw_rev !== 'unknown' ? '  hw ' + m.hw_rev : ''));
-				for (const m of r.members.filter((x) => x.kind === 'upstream')) L.push('      title (untrusted): ' + escapeMd(S.issues[m.ref].title));
+				for (const m of r.members) {
+					L.push('    - ' + m.kind + ' ' + m.ref + '  ' + m.radio + '  ' + m.version + (m.hw_rev !== 'unknown' ? '  hw ' + m.hw_rev : ''));
+					if (S.issues[m.ref]) L.push('      title (untrusted): ' + escapeMd(S.issues[m.ref].title));
+				}
 				if (r.changes.length) L.push('    changes: ' + r.changes.join('; '));
 				if (r.gaps.length) L.push('    coverage gaps: ' + r.gaps.join('; '));
 				L.push('    verify: ' + r.verify);

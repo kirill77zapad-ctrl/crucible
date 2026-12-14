@@ -5,7 +5,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LQ298tBHEpRChjuuCiqCPpx/53dczXvEB5vFX0sQo3s='; style-src 'sha256-FplQcUgg3JgvxF5xviImqCbmP/XvvTj9PjbZ/UeoTzw='; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/xuhNTyM5zT/oVP5hQ6xVMNMzkEXRkn60jO0qFIDrKc='; style-src 'sha256-FplQcUgg3JgvxF5xviImqCbmP/XvvTj9PjbZ/UeoTzw='; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1689,8 +1689,10 @@ th { color: var(--muted); font-weight: 650; }
 			for (const r of cl) {
 				L.push('  ' + r.id + '  ' + r.level + (r.possible_regression ? ', possible regression' : ''));
 				L.push('    ' + r.wording);
-				for (const m of r.members) L.push('    - ' + m.kind + ' ' + m.ref + '  ' + m.radio + '  ' + m.version + (m.hw_rev !== 'unknown' ? '  hw ' + m.hw_rev : ''));
-				for (const m of r.members.filter((x) => x.kind === 'upstream')) L.push('      title (untrusted): ' + escapeMd(S.issues[m.ref].title));
+				for (const m of r.members) {
+					L.push('    - ' + m.kind + ' ' + m.ref + '  ' + m.radio + '  ' + m.version + (m.hw_rev !== 'unknown' ? '  hw ' + m.hw_rev : ''));
+					if (S.issues[m.ref]) L.push('      title (untrusted): ' + escapeMd(S.issues[m.ref].title));
+				}
 				if (r.changes.length) L.push('    changes: ' + r.changes.join('; '));
 				if (r.gaps.length) L.push('    coverage gaps: ' + r.gaps.join('; '));
 				L.push('    verify: ' + r.verify);
