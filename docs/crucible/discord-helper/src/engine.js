@@ -192,9 +192,30 @@
 			if (m) return { version: m[1].toLowerCase(), line: 'crucible' };
 			return { version: 'unknown', line: null };
 		}
-		function findHw(raw) {
+		function findHw(raw, code) {
 			const t = compactTokens(raw).filter((x) => /^(plus|pro|ultra|\d{1,2}w|vhf|uhf)$/.test(x));
+			if (code) t.unshift(code.toLowerCase());
 			return t.length ? Array.from(new Set(t)).join(' ').toUpperCase() : 'unknown';
+		}
+		// A radio built with different chips (board.toml [[hardware.variants]]): the version screen's text names the
+		// hardware version, and that version names the board it runs. Without it the board stays the radio's own.
+		const byBoard = (b) => data.radios.find((x) => x.board === b);
+		function findVariant(r, raw) {
+			if (!r || !r.variants || !r.variant_pattern) return null;
+			const m = raw.normalize('NFKC').match(new RegExp(r.variant_pattern, 'i'));
+			return m ? r.variants.find((v) => v.code.toLowerCase() === (m[1] || '').toLowerCase()) || null : null;
+		}
+		// The shared code path of a report. A radio whose hardware versions run on different platforms has none
+		// until the report names its version, so it is never filed under the wrong platform.
+		function platformFor(board, hw) {
+			const r = byBoard(board);
+			if (!r) return null;
+			if (r.variants && new Set(r.variants.map((v) => (byBoard(v.board) || {}).platform)).size > 1) {
+				const codes = String(hw || '').toLowerCase().split(' ');
+				const v = r.variants.find((x) => codes.includes(x.code.toLowerCase()));
+				return v && byBoard(v.board) ? byBoard(v.board).platform : null;
+			}
+			return r.platform;
 		}
 		function findSymptom(raw) {
 			const tokens = tokenize(raw).map((t) => t);
@@ -210,10 +231,12 @@
 			return m ? m.id : 'any';
 		}
 		function fields(raw, tags) {
-			const tagRadio = (tags || []).map((b) => data.radios.find((r) => r.board === b)).find(Boolean);
-			const r = tagRadio || findRadio(raw);
+			const tagRadio = (tags || []).map(byBoard).find(Boolean);
+			let r = tagRadio || findRadio(raw);
+			const hv = findVariant(r, raw);
+			if (hv && byBoard(hv.board)) r = byBoard(hv.board);
 			const v = findVersion(raw);
-			return { radio: r ? r.board : 'unknown', firmware: v.version, hw_rev: findHw(raw), symptom: findSymptom(raw),
+			return { radio: r ? r.board : 'unknown', firmware: v.version, hw_rev: findHw(raw, hv && hv.code), symptom: findSymptom(raw),
 				mode: findMode(raw) };
 		}
 
@@ -407,7 +430,7 @@
 				const nowHash = sha256(faq.entries.map((e) => e.id + '\u0000' + e.answer).join('\u0001'));
 				if (nowHash !== faqHash || content !== loadedAnswers[entryId].trim() + '\n\n' + FOOTER({ id: entryId }))
 					blocked = fail('BLOCKED_FAQ_HASH', 'reply differs from the loaded FAQ');
-				else if (content.length > 1900) blocked = fail('BLOCKED_LENGTH', content.length + ' chars');
+				else if (content.length > data.faq.reply_max) blocked = fail('BLOCKED_LENGTH', content.length + ' chars');
 				else if (countInvisible(content)) blocked = fail('BLOCKED_CONTROL', 'control characters in reply');
 				else if (findUrls(content).some((u) => !faq.allowed_hosts.includes(u.host))) blocked = fail('BLOCKED_HOST', 'link host not allowed');
 				else if (/@/.test(content)) blocked = fail('BLOCKED_MENTION', 'an @ in the reply');
@@ -488,7 +511,7 @@
 				for (const h of S.holds.filter((x) => x.threadKey === ctx.threadKey)) {
 					S.holds = S.holds.filter((x) => x !== h);
 					audit('abstain', { reason: 'HUMAN', channel: h.ctx.channel, thread: h.ctx.thread, message: h.ctx.id, user_ref: h.ctx.user_ref, entry: h.entry });
-					record(Object.assign(newResult({ kind: 'hold' }, h.ctx), { outcome: 'cancelled', reason: 'HUMAN',
+					record(Object.assign(newResult({ kind: 'hold' }, h.ctx), { outcome: 'canceled', reason: 'HUMAN',
 						reasons: ['HUMAN'], entry: h.entry, trigger: 'hold', excerpt: h.excerpt,
 						trace: [{ step: 'hold', ok: false, code: 'HUMAN', note: 'a Team member or Nebula spoke in the thread during the hold' }] }));
 				}
@@ -681,7 +704,7 @@
 			const held = S.holds.filter((h) => h.ctx.id === ev.id);
 			S.holds = S.holds.filter((h) => h.ctx.id !== ev.id);
 			S.pendingUnanswered = S.pendingUnanswered.filter((p) => p.ctx.id !== ev.id);
-			if (held.length) res.trace.push({ step: 'hold', ok: false, code: 'SOURCE_DELETED', note: 'hold cancelled: fail_if_not_exists, nothing posted' });
+			if (held.length) res.trace.push({ step: 'hold', ok: false, code: 'SOURCE_DELETED', note: 'hold canceled: fail_if_not_exists, nothing posted' });
 			let purged = 0;
 			for (const c of S.cases) {
 				const left = c.sources.filter((s) => s.message !== ev.id);
@@ -701,7 +724,7 @@
 			for (const a of S.answered) if (a.message === ev.id) delete a.message;
 			audit('delete_purge', { reason: 'MESSAGE_DELETE', channel: ctx.channel });
 			res.trace.push({ step: 'retention', ok: true, code: 'ROWS_PURGED', note: purged + ' audit rows for the message removed' });
-			res.outcome = held.length ? 'cancelled' : 'purged'; res.reason = held.length ? 'SOURCE_DELETED' : 'MESSAGE_DELETE';
+			res.outcome = held.length ? 'canceled' : 'purged'; res.reason = held.length ? 'SOURCE_DELETED' : 'MESSAGE_DELETE';
 			res.reasons = [res.reason];
 			return record(res);
 		}
@@ -850,7 +873,7 @@
 		function issueRecord(i) {
 			const text = [i.title, i.form && i.form.radio, i.form && i.form.version, i.form && i.form.area, i.body].filter(Boolean).join(' \n ');
 			const f = fields(text, []);
-			const r = data.radios.find((x) => x.board === f.radio);
+			const r = byBoard(f.radio);
 			const mode = (i.form && i.form.area && findMode(i.form.area) !== 'any') ? findMode(i.form.area) : f.mode;
 			const pr = (i.prs || []).find((p) => p.merged);
 			const inCrucible = i.source === 'crucible' ? true : f.firmware === 'unknown' ? null :
@@ -858,7 +881,7 @@
 			const rec = {
 				key: (i.source === 'rf' ? 'RF' : 'CR') + '#' + i.number, source: i.source, number: i.number,
 				title: cleanTitle(i.title), state: i.state, labels: (i.labels || []).slice().sort(), radio: f.radio,
-				platform: r ? r.platform : null, crucible_radio: !!(r && r.crucible), hw_rev: f.hw_rev, version: f.firmware,
+				platform: platformFor(f.radio, f.hw_rev), crucible_radio: !!(r && r.crucible), hw_rev: f.hw_rev, version: f.firmware,
 				in_crucible: inCrucible, symptom: f.symptom, mode, comments: i.comments || 0,
 				fix_pr: pr ? pr.number : null, fix_in_crucible: pr ? data.mirror.fixes_in_crucible.includes(pr.number) : null,
 				prs: (i.prs || []).map((p) => p.number + (p.merged ? ' merged' : '')).sort()
@@ -895,13 +918,12 @@
 			audit('collect', { reason: 'COLLECT_' + String(typeof name === 'string' ? name : 'custom').toUpperCase() });
 			return changes;
 		}
-		function platformOf(board) { const r = data.radios.find((x) => x.board === board); return r ? r.platform : null; }
 		function clusters() {
 			const members = [];
 			for (const i of Object.values(S.issues)) if (i.symptom) members.push({ kind: i.source === 'rf' ? 'upstream' : 'crucible-issue', ref: i.key, radio: i.radio, platform: i.platform, version: i.version, hw_rev: i.hw_rev, symptom: i.symptom, mode: i.mode, issue: i });
-			for (const b of S.bugPosts) if (b.symptom) members.push({ kind: 'discord-bugs', ref: b.key, link: b.link, radio: b.radio, platform: platformOf(b.radio), version: b.version, hw_rev: b.hw_rev, symptom: b.symptom, mode: b.mode });
+			for (const b of S.bugPosts) if (b.symptom) members.push({ kind: 'discord-bugs', ref: b.key, link: b.link, radio: b.radio, platform: platformFor(b.radio, b.hw_rev), version: b.version, hw_rev: b.hw_rev, symptom: b.symptom, mode: b.mode });
 			for (const c of S.cases) if (c.kind === 'question' && c.symptom && !['dismissed', 'source_deleted'].includes(c.status))
-				members.push({ kind: 'discord-case', ref: c.case_id, link: c.sources[0] && c.sources[0].link, radio: c.radio, platform: platformOf(c.radio), version: c.firmware, hw_rev: c.hw_rev, symptom: c.symptom, mode: c.mode });
+				members.push({ kind: 'discord-case', ref: c.case_id, link: c.sources[0] && c.sources[0].link, radio: c.radio, platform: platformFor(c.radio, c.hw_rev), version: c.firmware, hw_rev: c.hw_rev, symptom: c.symptom, mode: c.mode });
 			const map = new Map();
 			for (const m of members.filter((x) => x.platform)) {
 				const id = ('r-' + m.symptom + '-' + m.mode + '-' + m.platform).toLowerCase();
