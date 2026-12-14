@@ -21,7 +21,7 @@ import { areaForWrite, decodeArea, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, S
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, eraseNxdn, iddbEnd } from "../codeplug/sources/output.js";
-import { readHeaderAt as nxdnHeader, ranges as nxdnRanges } from "../codeplug/nxdnid.js";
+import { readHeaderAt as nxdnHeader, ranges as nxdnRanges, erase as nxdnErase, MIN_NAME as NXDN_MIN } from "../codeplug/nxdnid.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { FakePaTune, REFUSED_FIRST, UNUSED_ROWS } from "../codeplug/fakepatune.js";
 import { patuneDialog } from "./patune.js";
@@ -1036,8 +1036,10 @@ async function connect() {
 			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
 			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [],
 				unused: arg("rows") === "unused" ? UNUSED_ROWS : [], guided: arg("guide") === "1" }) : null,
-			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js)
-			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN,YSF,M17" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
+			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js). #sim-nxdn: firmware with NXDN
+			// caller ID (with &release=v0.15.0, a release the editor adds NXDN callsigns for: nxdn-iddb.md 5.4)
+			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :
+				hash.startsWith("#sim-nxdn") ? "FM,DMR,IDDB_COMPACT,NXDN,NXDN_ID_LOOKUP" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN,YSF,M17" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });
 		stream = S.fake.stream();
 	} else {
@@ -1459,15 +1461,18 @@ async function planWrite(ticks = null) {
 		const choose = () => {
 			const iddb = ticked.iddb;
 			const d = iddb ? database() : { own, older: null };
+			// firmware not verified for the NXDN ID directory (nxdn-iddb.md 5.4) gets the ID database without it: the
+			// directory stays in the codeplug, for a radio that can use it, and never counts against this radio's room
+			const nxdnOk = c.transport.nxdn;
 			// a database past this radio's room (a file or draft made for a bigger radio, or built with no radio chosen) is
 			// never sent: it is offered cut to fit, or removed
-			const tooBig = iddb && !d.older && dbEnd(own.bytes) > c.transport.end;
+			const tooBig = iddb && !d.older && (nxdnOk ? dbEnd(own.bytes) : idDbEnd(own.bytes)) > c.transport.end;
 			// an identity for this write only is none of the codeplug's
 			const { person } = ticked;
 			const sent = Object.fromEntries(PARTS.map((p) => [p, ticked[p] || (!parts[p].differs && !(person && p === "identity"))]));
 			// an edit left out keeps the codeplug unsaved; the radio's own settings or keys kept over a file's are no edit
 			const unsent = PARTS.some((p) => !sent[p] && parts[p].changed);
-			const out = { sent, unsent, iddb, own, person, same, older: d.older, tooBig, want: null, bytes: 0, seconds: 0, scope: { scope: false } };
+			const out = { sent, unsent, iddb, own, person, same, older: d.older, tooBig, want: null, bytes: 0, seconds: 0, scope: { scope: false }, nxdnHeld: false, iddbHeld: false };
 			const boxes = iddb || PARTS.some((p) => ticked[p]);
 			if (!boxes && !person) return { ...out, nothing: true };
 			let whole = d.own.clone();
@@ -1481,8 +1486,17 @@ async function planWrite(ticks = null) {
 				return out;
 			}
 			if (!boxes && !partDiffers(out.want.bytes, c.image.bytes, "identity")) return { ...out, nothing: true };
-			out.scope = iddbScope({ iddb, edits: S.dbEdits, live: liveHead, want: out.want.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1]),
-				known: c.dbKnown, dmr: !!dbHeader(out.want.bytes) });
+			let edits = S.dbEdits;
+			if (iddb && !nxdnOk) {
+				out.nxdnHeld = !!nxdnHeader(out.want.bytes);
+				if (out.nxdnHeld) nxdnErase(out.want);
+				// only the directory changed here: the box sends nothing, so the radio's DMR database stays as it is
+				if (edits.nxdn && !edits.dmr) out.iddbHeld = true;
+				edits = { dmr: edits.dmr, nxdn: false };
+			}
+			out.scope = out.iddbHeld ? { scope: false, ask: null, refuse: null }
+				: iddbScope({ iddb, edits, live: liveHead, want: out.want.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1]),
+					known: c.dbKnown, dmr: !!dbHeader(out.want.bytes) });
 			if (!tooBig) {
 				const { plan, bytes } = c.transport.cpsPlan(out.want, c.image, { iddb: out.scope.scope });
 				out.bytes = bytes;
@@ -1514,17 +1528,25 @@ async function planWrite(ticks = null) {
 			if (x.scope.refuse) return say(t("editor.nxdn.dmr_changed", { radio: c.radio.name }), "bad");
 			const names = partNames({ parts, db, ticked });
 			const go = () => {
-				diag.note("write plan", { sent: x.sent, iddb: x.scope.scope, bytes: x.bytes });
+				diag.note("write plan", { sent: x.sent, iddb: x.scope.scope, bytes: x.bytes, nxdnHeld: x.nxdnHeld });
 				writeChosen(c, { ...x, iddb: x.scope.scope }, names, prepared);
 			};
 			// a codeplug from a file with a DMR database of its own: the directory goes after it, so it replaces the radio's
-			if (x.scope.ask === "replace") return confirmDialog(t("editor.nxdn.replace_dmr", { radio: c.radio.name }), t("editor.nxdn.replace_dmr_go"), go);
-			go();
+			const ask = x.scope.ask === "replace" ? () => confirmDialog(t("editor.nxdn.replace_dmr", { radio: c.radio.name }), t("editor.nxdn.replace_dmr_go"), go) : go;
+			// NXDN callsigns this radio's firmware isn't verified for: said first, and left out of the write
+			if (x.nxdnHeld) return confirmDialog(nxdnHeldText(c), t("editor.nxdn.held_go"), ask);
+			ask();
 		});
 		form.bind(d);
 	} catch (e) {
 		await fail(stage, e);
 	}
+}
+
+// Why Write to Radio leaves this codeplug's NXDN callsigns out (nxdn-iddb.md 5.4), by what the radio's firmware is
+function nxdnHeldText(c) {
+	const fw = c.transport.nxdnFw, radio = c.radio.name;
+	return t(`editor.nxdn.held.${fw.why || "unknown"}`, { radio, release: fw.release || "", min: NXDN_MIN });
 }
 
 // The ID database rewritten in format C for a radio that reads it, as one undoable change; Write to Radio sends it
@@ -1569,7 +1591,7 @@ function offerFit(c, ticks) {
 
 // own: the codeplug as the editor holds it; want: what goes to the radio, with the radio's own bytes in the parts not
 // sent; names: the parts as the result names them (writedialog.js partNames)
-function writeChosen(c, { want, own, sent, iddb, unsent, person }, names, prepared) {
+function writeChosen(c, { want, own, sent, iddb, unsent, person, nxdnHeld }, names, prepared) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
@@ -1601,6 +1623,11 @@ function writeChosen(c, { want, own, sent, iddb, unsent, person }, names, prepar
 				S.dbEdits = { dmr: false, nxdn: false };
 				S.iddbSkipped = null;
 			} else copyRegions(c.image, want);	// not its database, which isn't this radio's
+			// NXDN callsigns left out (nxdn-iddb.md 5.4) are still the codeplug's own change, not yet on any radio
+			if (nxdnHeld) {
+				S.iddbChanged = true;
+				S.dbEdits = { dmr: S.dbEdits.dmr, nxdn: true };
+			}
 			keepRadioImage(c);
 			// the codeplug's own bytes stay the editor's, so a part not sent is still there to send or save
 			S.model.base = own;
@@ -1711,10 +1738,11 @@ function api() {
 		get radio() { return S.conn?.radio || null; },
 		// whether the connected radio reads a format C ID database; null without a radio
 		get compact() { return S.conn ? S.conn.transport.compact : null; },
-		// the connected radio: the end of its room as an image address (its own say), whether its firmware shows NXDN
-		// callers from the NXDN ID directory; null without a radio
+		// the connected radio: the end of its room as an image address (its own say); null without a radio
 		get room() { return S.conn ? S.conn.transport.end : null; },
-		get nxdnShown() { return S.conn ? S.conn.transport.nxdn : null; },
+		// the connected firmware for the NXDN ID directory (nxdnid.js firmware(): {ok, why, release}) and the connection it
+		// was checked on, so a preview made on one connection is never applied on another; null without a radio
+		get nxdnFirmware() { return S.conn ? { ...S.conn.transport.nxdnFw, conn: S.conn } : null; },
 		upgradeIddb,
 		get radios() { return S.radios; },
 		root: ROOT,

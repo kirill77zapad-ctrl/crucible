@@ -52,7 +52,8 @@
 #      the firmware (tools/check_protocol_ids.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
-#      documentation build and audit (tools/crucible_site.py --docs-only)
+#      documentation build and audit (tools/crucible_site.py --docs-only); the Discord helper simulator is current and its
+#      tests pass (docs/crucible/discord-helper, Node 20+), and so do its live adapter's knowledge check and tests
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
 #      notice naming what installs it, its platform.toml toolchain.build):
 #        default            the board's defaults
@@ -512,6 +513,36 @@ for f in sys.argv[1:]:
 		fi
 	else
 		skip "web flasher tests: node not installed"
+	fi
+	# Crucible's Discord helper simulator (docs/crucible/discord-helper): the page is current and its tests pass
+	if [ -f docs/crucible/discord-helper/build.py ]; then
+		if command -v node > /dev/null; then
+			if { python3 docs/crucible/discord-helper/build.py --check \
+				&& node --test docs/crucible/discord-helper/tests/; } > "$OUT/discord-helper.log" 2>&1; then
+				ok "Discord helper simulator: $(grep -E '^. pass' "$OUT/discord-helper.log" | sed 's/^. //') tests"
+			else
+				tail -30 "$OUT/discord-helper.log"
+				bad "Discord helper simulator (see $OUT/discord-helper.log)"
+			fi
+		else
+			skip "Discord helper simulator: node not installed"
+		fi
+	fi
+	# its live test adapter (docs/crucible/discord-helper/live): the knowledge is current and the offline tests pass
+	if [ -f docs/crucible/discord-helper/live/build_knowledge.py ]; then
+		if command -v node > /dev/null; then
+			if { python3 docs/crucible/discord-helper/live/build_knowledge.py --check \
+				&& node --test docs/crucible/discord-helper/live/tests/ \
+				&& python3 -m unittest discover -s docs/crucible/discord-helper/live/tests; } \
+				> "$OUT/discord-helper-live.log" 2>&1; then
+				ok "Discord helper live adapter: $(grep -E '^. pass' "$OUT/discord-helper-live.log" | sed 's/^. //') node tests, $(grep -E '^Ran ' "$OUT/discord-helper-live.log" | sed 's/^Ran //; s/ in .*//') python"
+			else
+				tail -30 "$OUT/discord-helper-live.log"
+				bad "Discord helper live adapter (see $OUT/discord-helper-live.log)"
+			fi
+		else
+			skip "Discord helper live adapter: node not installed"
+		fi
 	fi
 	if command -v bash > /dev/null; then
 		if tools/ci-runner/job-gate-test.sh > "$OUT/job-gate.log" 2>&1; then

@@ -56,15 +56,23 @@ The radio sends 200 ms of lead-in before each transmission. The digital monitor 
 ## Callsigns of NXDN callers
 <!-- requires: NXDN_ID_LOOKUP -->
 
-The radio can show the callsign of an NXDN caller in place of the unit ID. On the **Codeplug** page, open **DMR ID
-Database**.
+The radio can show the callsign of an NXDN caller in place of the unit ID. The radio must have Crucible `v0.15.0` or
+a later release. On the **Codeplug** page, open **DMR ID Database**.
 
-1. Download `nxdn.csv` from RadioID.
-2. In **NXDN caller ID**, click **Choose nxdn.csv** and select the file.
-3. Read the result. It shows the rows that the page did not use and the space that is necessary for the callsigns.
-4. Click **Add NXDN Callsigns**, then write to the radio.
+1. Connect the radio to the page.
+2. Download `nxdn.csv` from RadioID.
+3. In **NXDN caller ID**, click **Choose nxdn.csv** and select the file.
+4. Read the result. It shows the rows that the page did not use and the space that is necessary for the callsigns.
+5. Click **Add NXDN Callsigns**, then write to the radio.
 
 The page reads the file on your computer. It does not send the file to a different site.
+
+The page asks the connected radio which release it has. If the radio has an earlier release, or firmware that is not
+a Crucible release, the page does not show **Choose nxdn.csv**. It tells you which release to install. If you
+disconnect the radio after you select the file, select the file again.
+
+A channel file that has NXDN callsigns opens and saves without a radio. When you write it to a radio with an earlier
+release, the page tells you first. Then it writes the channel file and the DMR ID database without the NXDN callsigns.
 
 The callsigns go after the DMR ID database. When they do not fit, the page does not add them. The page does not
 make the DMR ID database smaller for them.

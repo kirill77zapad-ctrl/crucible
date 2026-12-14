@@ -1,0 +1,36 @@
+{
+	"bot_id": "<the bot's user id>",
+	"guild_id": "<the one server>",
+	"channel_id": "<the one text channel>",
+	"keychain_service": "<Keychain item service>",
+	"keychain_account": "<Keychain item account>",
+	"max_runtime_s": 14400,
+	"cutoff_epoch": 0,
+	"node": "node",
+	"retention": {
+		"log_max_bytes": 1048576,
+		"log_keep": 3,
+		"log_days": 30,
+		"triage_days": 30,
+		"triage_max_cases": 500,
+		"suspicious_excerpt_days": 14
+	},
+	"persistent": {
+		"enabled": false,
+		"bridge_recycle_h": 24
+	},
+	"general": {
+		"enabled": false,
+		"mode": "general",
+		"guild_id": "<the same server>",
+		"channel_id": "<the monitored channel; in rehearsal mode the channel_id above>",
+		"bot_id": "<the same bot>",
+		"owner_id": "<the server owner's user id; checked against the guild's owner_id>",
+		"triage_state": ["<absolute path of the review triage's SQLite state>"],
+		"pin_window_s": 21600,
+		"max_records": 500,
+		"retention_s": 604800,
+		"sends_per_hour": 6,
+		"sends_per_day": 30
+	}
+}
