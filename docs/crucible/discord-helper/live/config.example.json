@@ -1,0 +1,10 @@
+{
+	"bot_id": "<the bot's user id>",
+	"guild_id": "<the one server>",
+	"channel_id": "<the one text channel>",
+	"keychain_service": "<Keychain item service>",
+	"keychain_account": "<Keychain item account>",
+	"max_runtime_s": 14400,
+	"cutoff_epoch": 0,
+	"node": "node"
+}
