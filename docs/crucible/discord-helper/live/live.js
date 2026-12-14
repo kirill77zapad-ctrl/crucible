@@ -20,9 +20,12 @@ function sha256File(p) { return crypto.createHash('sha256').update(fs.readFileSy
 function loadPinned(knowledge, opts) {
 	opts = opts || {};
 	const pin = knowledge.engine_pin;
-	const ep = path.join(SRC, 'engine.js'), dp = path.join(SRC, 'data.js');
-	const got = { engine: sha256File(ep), data: sha256File(dp) };
-	if (!opts.allowUnpinned && (got.engine !== pin.engine_sha256 || got.data !== pin.data_sha256))
+	const ep = path.join(SRC, 'engine.js'), dp = path.join(SRC, 'data.js'), cp = path.join(SRC, 'catalog.js');
+	// data.js loads catalog.js (the radios, generated from crucible.toml and board.toml): pinned too, since a board
+	// change alters the radios without changing data.js
+	const got = { engine: sha256File(ep), data: sha256File(dp), catalog: sha256File(cp) };
+	if (!opts.allowUnpinned && (got.engine !== pin.engine_sha256 || got.data !== pin.data_sha256 ||
+		got.catalog !== pin.catalog_sha256))
 		throw new Error('simulator engine or data differs from the pinned revision ' + pin.rev.slice(0, 9) +
 			' (knowledge.toml [engine_pin]); review the simulator change and update the pin');
 	return { Engine: require(ep), Data: require(dp), pin, got };
@@ -51,11 +54,11 @@ function createCompat(knowledge, simRadios) {
 	const add = (a, b) => { if (a && !alias.has(a)) alias.set(a, b); };
 	for (const r of knowledge.radios) for (const a of r.aliases) add(a, r.board);
 	for (const r of knowledge.rf_only) for (const a of r.aliases) add(a, r.board);
-	// the simulator's hand-made short aliases (dm32, db25, d578 ...): only for boards the knowledge knows
+	// the simulator's aliases (board.toml names and its short forms: dm32, db25, d578 ...), only for boards the
+	// knowledge knows; a second build of a radio (variant_of) counts as its radio
 	for (const r of simRadios || []) {
-		const b = shipped.has(r.board) ? r.board : rfOnly.has(r.board) ? r.board :
-			[...rfOnly.values()].find((x) => r.aliases.some((a) => x.aliases.includes(a)))?.board;
-		if (b) for (const a of r.aliases) add(a, b);
+		const b = r.variant_of || r.board;
+		if (shipped.has(b) || rfOnly.has(b)) for (const a of r.aliases) add(a, b);
 	}
 	const makers = knowledge.compat.makers.map((m) => m.replace(/\s+/g, ''));
 	const intent = new Set(knowledge.compat.intent);
@@ -152,30 +155,45 @@ function createLive(knowledge, opts) {
 	const slotOf = new Map();	// pseudonymous user ref (from the adapter) -> member slot, in memory only
 	let msgs = 0;
 
+	// Which keyed user reference opened each engine case. Past SLOTS people a member slot is shared, so the engine can
+	// hand one person's case to another; such a case is never reported under the second person.
+	const caseOwner = new Map();
+	const CASE_OWNERS = 4096;
+
 	function slot(userRef) {
 		if (!slotOf.has(userRef)) slotOf.set(userRef, 'member-' + (slotOf.size % SLOTS));
 		return slotOf.get(userRef);
 	}
-	function caseRecord(c) {
+	// The triage record. user_ref is the adapter's keyed reference (HMAC of the Discord id under the local user.key),
+	// stable across runs and distinct per person. The engine's own user_ref is keyed with the simulator's constant
+	// over a per-run member slot: it would merge different people across runs, so it never leaves this file.
+	function caseRecord(c, userRef) {
 		if (!c) return null;
+		if (!caseOwner.has(c.case_id)) {
+			caseOwner.set(c.case_id, userRef);
+			if (caseOwner.size > CASE_OWNERS) caseOwner.delete(caseOwner.keys().next().value);
+		}
+		if (caseOwner.get(c.case_id) !== userRef) return null;
 		return { case_id: c.case_id, kind: c.kind, reasons: c.reasons.slice(), radio: c.radio, firmware: c.firmware,
-			hw_rev: c.hw_rev, symptom: c.symptom, mode: c.mode, excerpt: c.excerpt, sig: c.sig, user_ref: c.user_ref,
+			hw_rev: c.hw_rev, symptom: c.symptom, mode: c.mode, excerpt: c.excerpt, sig: c.sig, user_ref: userRef,
 			synthetic: true, source: 'live-test' };
 	}
 	// A case for an answer the engine did not queue (a mismatch the FAQ matched, a compatibility deferral)
-	function ownCase(res, raw, reason) {
+	function ownCase(res, raw, reason, userRef) {
 		const f = res.fields || sim._internal.fields(raw);
-		return { case_id: 'c-' + Engine.sha256('live|' + res.id).slice(0, 12), kind: 'question', reasons: [reason],
+		const suspicious = res.outcome === 'suspicious';
+		return { case_id: 'c-' + Engine.sha256('live|' + res.id).slice(0, 12), kind: suspicious ? 'suspicious' : 'question', reasons: [reason],
 			radio: f.radio, firmware: f.firmware, hw_rev: f.hw_rev, symptom: f.symptom, mode: f.mode,
-			excerpt: sim._internal.redact(raw, []), sig: Engine.sha256(raw.toLowerCase().replace(/\s+/g, ' ').trim()).slice(0, 16),
-			user_ref: res.user_ref, synthetic: true, source: 'live-test' };
+			// a suspicious message keeps only the engine's defanged excerpt, never a fresh redaction of the raw text
+			excerpt: suspicious ? res.excerpt : sim._internal.redact(raw, []), sig: Engine.sha256(raw.toLowerCase().replace(/\s+/g, ' ').trim()).slice(0, 16),
+			user_ref: userRef, synthetic: true, source: 'live-test' };
 	}
 	function out(action, reason, extra) {
 		return Object.assign({ action, reason, text: null, entry: null, case: null, reasons: [] }, extra || {});
 	}
 	function say(text) { return text + '\n\n' + footer; }
 
-	function compatReply(c, res, raw) {
+	function compatReply(c, res, raw, userRef) {
 		const shippedR = c.board && compat.shipped.get(c.board);
 		const exp = shippedR && shippedR.experimental ? ' Experimental: ' + shippedR.experimental : '';
 		switch (c.kind) {
@@ -186,7 +204,7 @@ function createLive(knowledge, opts) {
 		}
 		case 'clarify_one': return { action: 'clarify', reason: 'COMPAT_TWO_RADIOS', text: T.clarify_one };
 		case 'mismatch': {
-			const k = ownCase(res, raw, 'COMPAT_MISMATCH');
+			const k = ownCase(res, raw, 'COMPAT_MISMATCH', userRef);
 			return { action: 'defer', reason: 'COMPAT_MISMATCH', text: fill(T.mismatch, { case: k.case_id }), case: k };
 		}
 		case 'listed': {
@@ -212,14 +230,21 @@ function createLive(knowledge, opts) {
 		return null;
 	}
 
-	// msg: { id, user (pseudonymous ref), text (the bot's own mention removed), now_ms, attachments: [{ext,size}], sticker }
+	// msg: { id, user (keyed ref), text (the bot's own mention removed), now_ms, attachments: [{ext,size}], sticker }
+	// user is the adapter's keyed reference, never a raw Discord id: a bare snowflake is refused, as is no reference.
+	const USER_RE = /^[A-Za-z0-9_-]{1,64}$/;
 	function handle(msg) {
 		msgs++;
+		const user = msg && msg.user;
+		if (typeof user !== 'string' || !USER_RE.test(user) || /^\d{15,22}$/.test(user))
+			return out('ignore', 'BAD_USER_REF');
 		if (typeof msg.now_ms === 'number' && msg.now_ms > sim.now) sim.advance(msg.now_ms - sim.now);
 		const raw = typeof msg.text === 'string' ? msg.text : '';
-		const res = sim.process({ kind: 'message', guild: 'live', channel: 'test', id: 'live-' + msg.id, author: slot(msg.user),
+		const res = sim.process({ kind: 'message', guild: 'live', channel: 'test', id: 'live-' + msg.id, author: slot(user),
 			text: raw, mention: true, attachments: msg.attachments || [], sticker: !!msg.sticker });
-		const engineCase = res.case_id ? caseRecord(sim.cases.find((x) => x.case_id === res.case_id)) : null;
+		let engineCase = res.case_id ? caseRecord(sim.cases.find((x) => x.case_id === res.case_id), user) : null;
+		// a shared slot gave this person someone else's case: report this message as a case of its own
+		if (res.case_id && !engineCase) engineCase = ownCase(res, raw, res.outcome === 'suspicious' ? 'SUSPICIOUS' : 'DEFER', user);
 		const base = { reasons: res.reasons.slice(), engine: { outcome: res.outcome, reason: res.reason, entry: res.entry,
 			score: res.score, margin: res.margin, fields: res.fields } };
 		if (res.outcome === 'suspicious') return out('isolate', res.reason, Object.assign(base, { case: engineCase }));
@@ -234,7 +259,7 @@ function createLive(knowledge, opts) {
 			const overrides = always || (res.outcome === 'reply' && COMPAT_ENTRIES.has(res.entry)) ||
 				(res.outcome === 'queued' && (c.intent || c.kind === 'clarify_one') && !problem);
 			if (overrides) {
-				const r = compatReply(c, res, raw);
+				const r = compatReply(c, res, raw, user);
 				if (r) return out(r.action, r.reason, Object.assign(base, { text: say(r.text), case: r.case || null, compat: c.kind }));
 			}
 		}
@@ -253,7 +278,7 @@ function createLive(knowledge, opts) {
 			if (res.reason === 'ABSTAIN_MULTI') return out('clarify', 'CLARIFY_ONE', Object.assign(base, { text: say(T.clarify_one), case: engineCase }));
 			if (problem && (f.radio === 'unknown' || f.firmware === 'unknown'))
 				return out('clarify', 'CLARIFY_REPORT', Object.assign(base, { text: say(T.clarify_report), case: engineCase }));
-			const id = engineCase ? engineCase.case_id : ownCase(res, raw, 'DEFER').case_id;
+			const id = engineCase ? engineCase.case_id : ownCase(res, raw, 'DEFER', user).case_id;
 			return out('defer', 'DEFER', Object.assign(base, { text: say(fill(T.defer, { case: id })), case: engineCase }));
 		}
 		return out('ignore', 'OUTCOME_' + String(res.outcome).toUpperCase(), base);

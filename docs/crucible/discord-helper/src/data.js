@@ -5,9 +5,9 @@
 // and the synthetic monitor data. Everything here is invented for the simulator except the FAQ answers, which are
 // rewritten from site/crucible/docs (the tests check every source anchor). No real user, message or issue is in it.
 (function (root, factory) {
-	if (typeof module === 'object' && module.exports) module.exports = factory();
-	else root.CrucciData = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+	if (typeof module === 'object' && module.exports) module.exports = factory(require('./catalog.js'));
+	else root.CrucciData = factory(root.CrucciCatalog);
+})(typeof self !== 'undefined' ? self : this, function (catalog) {
 	'use strict';
 
 	const DOCS = 'https://tinker.wc8mi.net/crucible/docs/';
@@ -22,6 +22,7 @@
 		min_score: 0.60,
 		min_margin: 0.20,
 		allowed_hosts: ['tinker.wc8mi.net', 'github.com', 'radiofoundry.org'],
+		reply_max: 1900,	// a reply with its footer, under Discord's 2000
 		synonyms: {
 			upgrade: 'update', upgrading: 'update', updating: 'update', updated: 'update', flashing: 'flash',
 			flashed: 'flash', codeplug: 'channel', chirp: 'csv', excel: 'csv', spreadsheet: 'csv', sheet: 'csv',
@@ -204,20 +205,20 @@
 		{ id: 'mod-log', label: 'STAFF / #mod-log (not allowed)', forum: false }
 	];
 
-	// Radios: board id, platform (the shared code path), compact aliases. `crucible` marks the radios Crucible ships;
-	// the others only matter as upstream reports on a shared path. Taken from boards/*/board.toml and board.mk.
-	const radios = [
-		{ board: 'd578uv', platform: 'gd32f30x', crucible: true, aliases: ['atd578uv', 'd578uv', 'd578', '578uv', 'atd578'] },
-		{ board: 'db25d', platform: 'hrc7000', crucible: true, aliases: ['db25d', 'db25dpro', 'db25', 'cdr300uv', 'cdr300'] },
-		{ board: 'dm1701', platform: 'stm32f4', crucible: true, aliases: ['dm1701', 'rt84'] },
-		{ board: 'dm32', platform: 'hrc7000', crucible: true, aliases: ['dm32', 'dm32uv'] },
-		{ board: 'dm36', platform: 'hrc7000', crucible: true, aliases: ['dm36', 'dm36uv', 'dm36pro', 'dm36plus', 'dm36ultra', 'md36uv', 'at36d', 'gt36d'] },
-		{ board: 'md9600', platform: 'stm32f4', crucible: true, aliases: ['md9600', 'rt90'] },
-		{ board: 'mduv380', platform: 'stm32f4', crucible: true, aliases: ['mduv380', 'mduv390', 'uv380', 'uv390', 'rt3s'] },
-		{ board: 'md380', platform: 'stm32f4', crucible: false, aliases: ['md380', 'md390', 'rt3'] },
-		{ board: 'gd88', platform: 'hrc7000', crucible: false, aliases: ['gd88', 'dr880uv'] },
-		{ board: 'dm1801', platform: 'hrc7000', crucible: false, aliases: ['dm1801', 'dm1801pro'] }
-	];
+	// Radios come from catalog.js, which build.py generates from crucible.toml [radios] and boards/*/board.toml and
+	// board.mk: no radio is listed here (AGENTS.md rule 4). `crucible` marks the radios Crucible ships; the others only
+	// matter as upstream reports on a shared path. Aliases are compact names; the catalog's come from each board's
+	// names, and extra_aliases adds the short forms users type that no board.toml spells. A board missing from the
+	// catalog is ignored here, and a test fails on it.
+	const extra_aliases = {
+		d578uv: ['d578', '578uv', 'atd578'],
+		d578uva: ['d578uviii', 'atd578uviii', 'd578uv3', 'atd578uv3'],
+		db25d: ['db25', 'cdr300'],
+		mduv380: ['uv380', 'uv390']
+	};
+	const radios = catalog.radios.map((r) => Object.assign({}, r, {
+		aliases: Array.from(new Set(r.aliases.concat(extra_aliases[r.board] || []))).sort()
+	}));
 
 	const symptoms = [
 		{ id: 'tx-drop', all: [['tx', 'transmit', 'transmitting', 'ptt'], ['drop', 'drops', 'stop', 'stops', 'cut', 'cuts', 'dies']] },
@@ -255,7 +256,8 @@
 		dm32: { scan: 'tested', flasher: 'tested' },
 		dm36: { scan: 'untested', flasher: 'untested' },
 		db25d: { scan: 'not written', flasher: 'tested' },
-		d578uv: { scan: 'untested', flasher: 'tested' }
+		d578uv: { scan: 'untested', flasher: 'tested' },
+		d578uva: { scan: 'untested', flasher: 'untested' }
 	};
 	const feature_of = { 'tx-drop': 'mode', 'rx-deaf': 'mode', 'scan-freeze': 'scan', 'flasher-connect': 'flasher' };
 
@@ -298,6 +300,6 @@
 			Object.assign({}, rf9102, { comments: 2 }), rf9103, rf9104, rf9105, cr41, cr42] }
 	};
 
-	return { faq, safety, redaction, authors, channels, radios, symptoms, modes, mirror, coverage, feature_of, verify,
+	return { faq, safety, redaction, authors, channels, radios, extra_aliases, shipped: catalog.shipped, symptoms, modes, mirror, coverage, feature_of, verify,
 		snapshots, guild: 'sim-guild', start: '2026-12-20T14:00:00Z' };
 });

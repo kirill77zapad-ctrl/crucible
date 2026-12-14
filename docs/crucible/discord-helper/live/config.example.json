@@ -7,6 +7,18 @@
 	"max_runtime_s": 14400,
 	"cutoff_epoch": 0,
 	"node": "node",
+	"retention": {
+		"log_max_bytes": 1048576,
+		"log_keep": 3,
+		"log_days": 30,
+		"triage_days": 30,
+		"triage_max_cases": 500,
+		"suspicious_excerpt_days": 14
+	},
+	"persistent": {
+		"enabled": false,
+		"bridge_recycle_h": 24
+	},
 	"general": {
 		"enabled": false,
 		"mode": "general",

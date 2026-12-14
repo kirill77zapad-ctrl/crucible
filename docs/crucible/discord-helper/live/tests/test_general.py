@@ -4,6 +4,7 @@
 the re-check before a send, restarts and replays, human fields, and the gateway routing beside the #crucci-test path.
 No network, no Keychain, no Discord: a fake REST client and a fake gateway. All ids are synthetic."""
 import asyncio
+import contextlib
 import io
 import json
 import os
@@ -208,7 +209,7 @@ class FlagsTest(Base):
 	def test_triage_flags(self):
 		g.check_triage_flags(self.home)	# no file: fine
 		t = c.Triage(self.home.triage_path)
-		t.add({'case_id': 'c-0123456789ab', 'reasons': [], 'sig': 's', 'user_ref': 'r'}, 'defer', '1')
+		t.add({'case_id': 'c-0123456789ab', 'reasons': [], 'sig': 's', 'user_ref': '0123456789abcdef'}, 'defer', '1')
 		g.check_triage_flags(self.home)
 		data = load(self.home.triage_path)
 		data['cases']['c-0123456789ab']['synthetic'] = False
@@ -425,6 +426,9 @@ class MonitorTest(Base):
 		for name, kw in [
 				('not the owner', {'user': OTHER}),
 				('round pushpin', {'emoji': {'id': None, 'name': '\U0001F4CD'}}),
+				('memo, the review flag', {'emoji': {'id': None, 'name': '\U0001F4DD'}}),
+				('check mark, the review done mark', {'emoji': {'id': None, 'name': '\u2705'}}),
+				('pushpin with a variation selector', {'emoji': {'id': None, 'name': PIN + '\ufe0f'}}),
 				('thumbs up', {'emoji': {'id': None, 'name': '\U0001F44D'}}),
 				('custom emoji named pushpin', {'emoji': {'id': '900000000000000050', 'name': PIN}}),
 				('custom emoji named like it', {'emoji': {'id': '900000000000000050', 'name': 'pushpin'}}),
@@ -436,6 +440,26 @@ class MonitorTest(Base):
 				self.assertFalse(self.pin(d, **kw))
 		self.assertEqual(self.api.posts, [])
 		self.assertEqual(self.rec(d)['status'], 'queued')
+
+	def test_mention_alone_never_answers(self):
+		"""In #general a mention is not a trigger: alone it is chatter, with a question it waits for the pushpin."""
+		alone = self.msg('', mention=True)
+		self.assertIn(self.m.intake(alone), ('engine_ignore', 'queued'))
+		self.assertFalse(self.pin(alone))
+		q = self.msg('does an update delete my channels?', mention=True, author='900000000000000031')
+		self.assertEqual(self.m.intake(q), 'queued')
+		self.assertEqual(self.api.posts, [], 'a mention gets nothing until the owner pins')
+		self.assertTrue(self.pin(q))
+
+	def test_review_flag_then_pushpin(self):
+		"""The review watcher flags with the memo and records the message; the owner's pushpin then does nothing."""
+		d = self.msg('does an update delete my channels?')
+		self.m.intake(d)
+		self.assertFalse(self.pin(d, emoji={'id': None, 'name': '\U0001F4DD'}))
+		make_triage_db(self.triage_db, [d['id']])	# what the watcher writes when it takes the flagged message
+		self.assertFalse(self.pin(d))
+		self.assertIn('skip_triage_conflict', self.rec(d)['flags'])
+		self.assertEqual(self.api.posts, [])
 
 	def test_pin_on_unknown_or_old_message(self):
 		old = self.msg('does an update delete my channels?')
@@ -704,6 +728,97 @@ class RehearsalTest(Base):
 		self.assertEqual(m.g['channel_id'], CHAN)
 
 
+class FakeBridge:
+	info = {'ready': True, 'faq_version': '1.0', 'knowledge_version': 'k', 'engine_rev': 'e' * 40}
+	made = []
+
+	def __init__(self, node='node', args=()):
+		self.args, self.closed, self.recycled = args, 0, 0
+		FakeBridge.made.append(self)
+
+	def ask(self, req):
+		return {'action': 'ignore', 'reason': 'TEST'}
+
+	def recycle(self):
+		self.recycled += 1
+
+	def close(self):
+		self.closed += 1
+
+
+class PersistentGeneralTest(Base):
+	"""#505's run() in persistent mode with the monitor on: one process, both channels, fail closed on a mismatch."""
+
+	def setUp(self):
+		super().setUp()
+		cfg = config()
+		cfg['persistent'] = {'enabled': True}
+		self.write_config(cfg)
+		self.home = c.Home(self.dir)
+		FakeBridge.made = []
+
+	def run_once(self, owner=OWNER, perms=3072):
+		seen = []
+
+		class D:
+			def __init__(self, token, cfg):
+				self._token = token
+
+			def req(self, method, path, body=None):
+				if method != 'GET':
+					raise AssertionError('no write before the gateway')
+				if path == '/users/@me':
+					return 200, {'id': BOT, 'bot': True}
+				if path == '/channels/%s' % CHAN:
+					return 200, {'id': CHAN, 'guild_id': GUILD, 'type': 0}
+				if path == '/channels/%s' % GEN:
+					return 200, {'id': GEN, 'guild_id': GUILD, 'type': 0}
+				if path == '/guilds/%s' % GUILD:
+					return 200, {'id': GUILD, 'owner_id': owner, 'roles': [{'id': GUILD, 'permissions': str(perms)}]}
+				if path.startswith('/guilds/%s/members/' % GUILD):
+					return 200, {'roles': []}
+				return 404, None
+
+		def gw(dc, home, crucci, should_stop, tick, monitor=None):
+			seen.append(monitor)
+			return 'stop'
+		term = __import__('threading').Event()
+		with contextlib.redirect_stdout(io.StringIO()):
+			code = c.run(self.home, True, term, token_fn=lambda cfg: ('TOKEN', 0), discord_cls=D, bridge_cls=FakeBridge,
+				gateway_fn=gw, wait=lambda s: True, now=lambda: 1797300000.0)
+		return code, seen
+
+	def test_persistent_with_monitor(self):
+		code, seen = self.run_once()
+		self.assertEqual(code, 0)
+		self.assertEqual(len(seen), 1)
+		m = seen[0]
+		self.assertEqual((m.g['mode'], m.q.source, m.intents & (1 << 15)), ('general', 'live', 1 << 15))
+		self.assertEqual([b.args for b in FakeBridge.made], [('--monitor',), ()])
+		self.assertTrue(all(b.closed for b in FakeBridge.made), 'both bridges closed at the stop')
+
+	def test_persistent_refuses_owner_mismatch(self):
+		code, seen = self.run_once(owner=OTHER)
+		self.assertEqual(code, c.EXIT['fatal'])
+		self.assertEqual(seen, [])
+		self.assertTrue(self.home.halted())
+		self.assertEqual(self.home.halt_reason(), 'general_owner_mismatch')
+
+	def test_persistent_refuses_admin_bot(self):
+		code, seen = self.run_once(perms=1 << 3)
+		self.assertEqual((code, seen), (c.EXIT['fatal'], []))
+		self.assertEqual(self.home.halt_reason(), 'general_bot_permissions')
+
+	def test_monitor_off_keeps_505_gateway_call(self):
+		cfg = config(enabled=False)
+		cfg['persistent'] = {'enabled': True}
+		self.write_config(cfg)
+		self.home = c.Home(self.dir)
+		code, seen = self.run_once()
+		self.assertEqual((code, seen), (0, [None]))
+		self.assertEqual(len(FakeBridge.made), 1)
+
+
 class FakeWs:
 	def __init__(self, events, sent):
 		self.events, self.sent = list(events), sent
@@ -748,7 +863,7 @@ class GatewayTest(Base):
 				return True, 200, '1'
 		try:
 			try:
-				asyncio.run(c.gateway(Dc(), self.home, crucci, self.clock.t + 1e9, monitor))
+				asyncio.run(c.gateway(Dc(), self.home, crucci, lambda: False, lambda: None, monitor))
 			except asyncio.CancelledError:
 				pass
 		finally:

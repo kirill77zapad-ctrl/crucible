@@ -212,7 +212,7 @@
 			id: 'delete-during-hold', group: 'Phase B', title: 'Source deleted during the hold (row 11)', config: { mode: 'live', phase: 'B' },
 			steps: [
 				{ label: 'Starter post is held', send: ask({ id: 'dh1', thread: 'th-dh', mention: false, text: 'Does an update erase my settings?' }), expect: { outcome: 'held' } },
-				{ label: 'Author deletes it', remove: 'dh1', expect: { outcome: 'cancelled', reason: 'SOURCE_DELETED', auditExcludes: ['"message":"dh1"'] } },
+				{ label: 'Author deletes it', remove: 'dh1', expect: { outcome: 'canceled', reason: 'SOURCE_DELETED', auditExcludes: ['"message":"dh1"'] } },
 				{ label: 'Nothing is posted', advance: '5m', expect: { released: [], state: { sends: 0, holds: 0 } } }
 			]
 		},

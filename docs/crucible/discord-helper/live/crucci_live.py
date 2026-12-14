@@ -13,13 +13,20 @@ reason, action, ids), never message text or the token. Triage keeps the engine's
 a defanged 80-character form), keyed user references and reason codes, deduplicated, in a 0600 file.
 
 Everything server-specific lives in $CRUCCI_HOME/config.json (see config.example.json), outside the repository.
-Stop: touch $CRUCCI_HOME/STOP (or SIGTERM). It also stops at max_runtime_s after start and at cutoff_epoch.
+
+Two modes. Smoke (the default): a supervised run that stops on its own at max_runtime_s after start or at
+cutoff_epoch. Persistent (--persistent, and "persistent": {"enabled": true} in config.json): a per-user LaunchAgent
+(persistent.md) with no time limit, which waits out a locked login Keychain or a missing network, and stops for good
+only on purpose (the STOP file) or when something it checks is wrong (the HALT file, a fail-closed stop). SIGTERM ends
+either mode for now: logout or reboot never writes STOP. Exit codes are in EXIT below.
 """
 import asyncio
+import calendar
 import hashlib
 import hmac
 import json
 import os
+import random
 import re
 import secrets
 import signal
@@ -36,10 +43,35 @@ API = 'https://discord.com/api/v10'
 GATEWAY = 'wss://gateway.discord.gg/?v=10&encoding=json'
 INTENTS = (1 << 0) | (1 << 9)	# GUILDS, GUILD_MESSAGES; no privileged intent (a mention carries its content)
 GENERAL_EVENTS = ('MESSAGE_CREATE', 'MESSAGE_UPDATE', 'MESSAGE_DELETE', 'MESSAGE_REACTION_ADD', 'MESSAGE_REACTION_REMOVE')
-ALLOWED_HOSTS = ('tinker.wc8mi.net', 'github.com', 'radiofoundry.org')
-MAX_REPLY = 1900
+# One list of the hosts a reply may link to and one reply limit: the knowledge's, read from the simulator's data.js
+with open(os.path.join(HERE, 'knowledge.json'), encoding='utf-8') as _f:
+	_k = json.load(_f)
+	ALLOWED_HOSTS, MAX_REPLY = tuple(_k['allowed_hosts']), int(_k['reply_max'])
+	del _k
+# Exit codes. A LaunchAgent restarts on a nonzero code (KeepAlive SuccessfulExit false): 0 is every stop that must
+# stay stopped (STOP, HALT, a signal). A fail-closed stop writes HALT first, so its restart exits 0 at once.
+EXIT = {'ok': 0, 'busy': 1, 'no_token': 2, 'preflight': 3, 'fatal': 4, 'usage': 64, 'crash': 70, 'config': 78}
+# Gateway close codes that never get better by reconnecting: authentication failed, a bad shard or intents
+FATAL_CLOSE = (4004, 4010, 4011, 4012, 4013, 4014)
 INVISIBLE = re.compile('[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F­​-‏‪-‮'
 	'⁠-⁤⁦-⁩﻿￹-￻]')
+
+
+def clamp(v, default, lo, hi):
+	if isinstance(v, bool) or not isinstance(v, (int, float)):
+		return default
+	return max(lo, min(hi, v))
+
+
+# Local data bounds: config.json "retention" may change each within its range. (default, lowest, highest)
+RETENTION = {
+	'log_max_bytes': (1 << 20, 64 << 10, 16 << 20),	# one log file
+	'log_keep': (3, 0, 10),				# rotated files kept
+	'log_days': (30, 1, 365),			# a rotated file older than this is deleted
+	'triage_days': (30, 1, 90),			# a case not seen for this long is deleted
+	'triage_max_cases': (500, 10, 5000),		# past this, the cases seen longest ago go
+	'suspicious_excerpt_days': (14, 1, 30),		# a suspicious case's defanged excerpt is cleared after this
+}
 
 
 class Home:
@@ -55,6 +87,12 @@ class Home:
 		self.log_path = os.path.join(path, 'crucci.log')
 		self.triage_path = os.path.join(path, 'triage.json')
 		self.stop_path = os.path.join(path, 'STOP')
+		self.halt_path = os.path.join(path, 'HALT')
+		r = self.cfg.get('retention') if isinstance(self.cfg.get('retention'), dict) else {}
+		self.retention = {k: clamp(r.get(k), d, lo, hi) for k, (d, lo, hi) in RETENTION.items()}
+		p = self.cfg.get('persistent') if isinstance(self.cfg.get('persistent'), dict) else {}
+		self.persistent_enabled = p.get('enabled') is True
+		self.bridge_recycle_s = 3600.0 * clamp(p.get('bridge_recycle_h'), 24, 1, 168)
 
 	def file(self, name):
 		return os.path.join(self.path, name)
@@ -62,9 +100,32 @@ class Home:
 	def log(self, event, **kw):
 		# metadata only: never message text, never the token
 		line = json.dumps({'t': round(time.time(), 3), 'event': event, **kw}, ensure_ascii=True)
+		try:
+			if os.path.getsize(self.log_path) + len(line) + 1 > self.retention['log_max_bytes']:
+				self.rotate_log()
+		except FileNotFoundError:
+			pass
 		fd = os.open(self.log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
 		with os.fdopen(fd, 'a') as f:
 			f.write(line + '\n')
+
+	def rotate_log(self):
+		"""crucci.log -> crucci.log.1 -> ... -> crucci.log.<log_keep>; older ones and any past log_days are deleted."""
+		keep = self.retention['log_keep']
+		old = [self.log_path + '.%d' % i for i in range(1, 11)]
+		for p in old[keep:]:
+			if os.path.exists(p):
+				os.remove(p)
+		for i in range(keep, 0, -1):
+			src = self.log_path if i == 1 else self.log_path + '.%d' % (i - 1)
+			if os.path.exists(src):
+				os.replace(src, self.log_path + '.%d' % i)
+		if os.path.exists(self.log_path):
+			os.remove(self.log_path)	# log_keep 0
+		cutoff = time.time() - 86400 * self.retention['log_days']
+		for p in old:
+			if os.path.exists(p) and os.path.getmtime(p) < cutoff:
+				os.remove(p)
 
 	def user_key(self):
 		p = self.file('user.key')
@@ -78,12 +139,38 @@ class Home:
 	def stopped(self):
 		return os.path.exists(self.stop_path)
 
+	def halted(self):
+		return os.path.exists(self.halt_path)
+
+	def halt_reason(self):
+		try:
+			with open(self.halt_path, encoding='utf-8') as f:
+				return str(json.load(f).get('reason', 'unknown'))[:40]
+		except (OSError, ValueError, AttributeError):
+			return 'unknown'
+
+	def halt(self, reason):
+		"""A fail-closed stop: HALT holds a reason code and the time, nothing else. A person removes it."""
+		tmp = self.halt_path + '.tmp'
+		fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+		with os.fdopen(fd, 'w') as f:
+			json.dump({'reason': reason, 't': round(time.time())}, f)
+		os.replace(tmp, self.halt_path)
+		self.log('halt', reason=reason)
+
 
 def token_from_keychain(cfg):
-	r = subprocess.run(['security', 'find-generic-password', '-s', cfg['keychain_service'], '-a',
-		cfg['keychain_account'], '-w'], capture_output=True, text=True)
+	"""(token or None, the security tool's exit code). A locked login Keychain or a missing item is None: the caller
+	decides whether to wait. Never prints or logs the token; only the exit code is for the log."""
+	try:
+		r = subprocess.run(['security', 'find-generic-password', '-s', cfg['keychain_service'], '-a',
+			cfg['keychain_account'], '-w'], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+	except FileNotFoundError:
+		return None, 'no_security_tool'
+	except subprocess.TimeoutExpired:
+		return None, 'timeout'
 	tok = r.stdout.strip() if r.returncode == 0 else ''
-	return tok or None
+	return (tok or None), r.returncode
 
 
 # ---- the gate: pure, unit-tested offline. Every check runs before the text is read. ----
@@ -132,6 +219,8 @@ class Gate:
 		if len([s for s in self.sends if t - s < 60]) >= self.global_per_min or len(self.sends) >= self.global_per_hour:
 			return None, 'global_rate'
 		self.user_last[uid] = t
+		if len(self.user_last) > 4096:
+			self.user_last = {k: v for k, v in self.user_last.items() if t - v < self.user_cooldown}
 		self.sends.append(t)
 		return self.mention_re.sub(' ', content).strip(), 'ok'
 
@@ -171,34 +260,94 @@ class Triage:
 	"""Private, local, redacted, deduplicated. One record per case; a repeat of the same question by the same person
 	(same keyed user reference and signature) adds to the count instead of a new record."""
 
+	SCHEMA = 'crucci-triage/2'
+	REF_RE = re.compile(r'[0-9a-f]{16}')
 	CASE_KEYS = ('case_id', 'kind', 'reasons', 'radio', 'firmware', 'hw_rev', 'symptom', 'mode', 'excerpt', 'user_ref')
 
-	def __init__(self, path):
+	def __init__(self, path, retention=None, now=time.time):
 		self.path = path
 		self.lock = threading.Lock()
+		self.now = now
+		self.retention = retention or {k: v[0] for k, v in RETENTION.items()}
 		try:
 			with open(path, encoding='utf-8') as f:
 				self.data = json.load(f)
 		except FileNotFoundError:
 			self.data = {}
-		# every case of a live test is synthetic: the test prompts of a supervised run, never real support traffic
-		self.data.update(schema='crucci-triage/1', synthetic=True, source='live-test',
-			note='Test data from a supervised live test. Never feed it into a real briefing, digest or statistics.')
 		self.data.setdefault('cases', {})
+		if self.data.get('schema') != self.SCHEMA:
+			# Records from before crucci-triage/2 carry the engine's slot reference, which merged different people
+			# across runs. Keep them, but move that reference aside so no new case ever matches one.
+			for c in self.data['cases'].values():
+				if isinstance(c, dict) and 'legacy_user_ref' not in c:
+					c['legacy_user_ref'], c['user_ref'] = c.get('user_ref'), None
+		# every case of a live test is synthetic: the test prompts of a supervised run, never real support traffic
+		self.data.update(schema=self.SCHEMA, synthetic=True, source='live-test',
+			note='Test data from a supervised live test. Never feed it into a real briefing, digest or statistics.')
+		if os.path.exists(path):
+			with self.lock:
+				if self.prune():
+					self.save()
+
+	@staticmethod
+	def _epoch(iso):
+		try:
+			return calendar.timegm(time.strptime(str(iso), '%Y-%m-%dT%H:%M:%SZ'))
+		except ValueError:
+			return 0	# unreadable: as old as can be, so it goes first
+
+	def prune(self):
+		"""Retention, under the lock: drop cases not seen for triage_days, keep the triage_max_cases seen most recently,
+		clear a suspicious case's excerpt after suspicious_excerpt_days. Returns whether anything changed."""
+		r, now, cases = self.retention, self.now(), self.data['cases']
+		changed = False
+		for cid in [k for k, c in cases.items() if not isinstance(c, dict) or
+				now - self._epoch(c.get('last_seen')) > 86400 * r['triage_days']]:
+			del cases[cid]
+			changed = True
+		if len(cases) > r['triage_max_cases']:
+			for cid in sorted(cases, key=lambda k: self._epoch(cases[k].get('last_seen')))[:len(cases) - r['triage_max_cases']]:
+				del cases[cid]
+			changed = True
+		for c in cases.values():
+			if c.get('isolated') and c.get('excerpt') is not None and \
+					now - self._epoch(c.get('first_seen')) > 86400 * r['suspicious_excerpt_days']:
+				c['excerpt'], c['excerpt_purged'] = None, True
+				changed = True
+		return changed
+
+	def housekeeping(self):
+		with self.lock:
+			if self.prune():
+				self.save()
+
+	def save(self):
+		tmp = self.path + '.tmp'
+		fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+		with os.fdopen(fd, 'w', encoding='utf-8') as f:
+			json.dump(self.data, f, indent=1, ensure_ascii=True)
+		os.replace(tmp, self.path)
 
 	def add(self, case, action, faq_version):
 		if not isinstance(case, dict) or not re.fullmatch(r'c-[0-9a-f]{12}', str(case.get('case_id', ''))):
 			return None
+		ref = case.get('user_ref')
+		if not isinstance(ref, str) or not self.REF_RE.fullmatch(ref):
+			return None	# only the adapter's keyed reference: never a raw id, never an engine slot reference
 		with self.lock:
-			now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+			now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(self.now()))
 			cases = self.data['cases']
 			key = None
 			for cid, c in cases.items():
-				if c.get('user_ref') == case.get('user_ref') and c.get('sig') == case.get('sig') and case.get('sig'):
+				if c.get('user_ref') == ref and c.get('sig') == case.get('sig') and case.get('sig'):
 					key = cid
 					break
 			if key is None and case['case_id'] in cases:
-				key = case['case_id']
+				if cases[case['case_id']].get('user_ref') == ref:
+					key = case['case_id']
+				else:
+					# the same id under another person (a legacy record): a case of its own, never a merge
+					case = dict(case, case_id='c-' + hashlib.sha256((case['case_id'] + '|' + ref).encode()).hexdigest()[:12])
 			if key is not None:
 				c = cases[key]
 				c['count'] += 1
@@ -213,11 +362,8 @@ class Triage:
 					last_seen=now, faq_version=faq_version, status='open')
 				cases[case['case_id']] = c
 				key = case['case_id']
-			tmp = self.path + '.tmp'
-			fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-			with os.fdopen(fd, 'w', encoding='utf-8') as f:
-				json.dump(self.data, f, indent=1, ensure_ascii=True)
-			os.replace(tmp, self.path)
+			self.prune()
+			self.save()
 			return key
 
 
@@ -261,6 +407,12 @@ class Bridge:
 						pass
 			return {'action': 'ignore', 'reason': 'BRIDGE_DOWN'}
 
+	def recycle(self):
+		"""A fresh engine: a persistent run does this daily, so the engine's in-memory state stays bounded."""
+		with self.lock:
+			self.close()
+			self.start()
+
 	def close(self):
 		try:
 			self.proc.stdin.close()
@@ -279,7 +431,7 @@ class Crucci:
 		self.home, self.bridge, self.now_ms = home, bridge, now_ms
 		self.gate = gate or Gate(c['bot_id'], c['guild_id'], c['channel_id'])
 		self.key = home.user_key()
-		self.triage = Triage(home.triage_path)
+		self.triage = Triage(home.triage_path, home.retention)
 
 	def decide(self, d):
 		"""Return (reply text or None, log fields)."""
@@ -287,6 +439,7 @@ class Crucci:
 		if text is None:
 			return None, {'reason': why}
 		mid = d.get('id')
+		uref = user_ref(self.key, d['author']['id'])
 		cmd = command(text)
 		if cmd == 'ping':
 			return 'pong', {'reason': 'cmd_ping', 'action': 'reply'}
@@ -295,12 +448,15 @@ class Crucci:
 		else:
 			atts = [{'ext': os.path.splitext(str(a.get('filename', '')))[1][1:9], 'size': a.get('size', 0)}
 				for a in d.get('attachments') or [] if isinstance(a, dict)]
-			r = self.bridge.ask({'op': 'msg', 'id': str(mid), 'user': user_ref(self.key, d['author']['id']), 'text': text,
+			r = self.bridge.ask({'op': 'msg', 'id': str(mid), 'user': uref, 'text': text,
 				'now_ms': self.now_ms(), 'attachments': atts, 'sticker': bool(d.get('sticker_items'))})
 		info = {'reason': r.get('reason'), 'action': r.get('action'), 'entry': r.get('entry'),
 			'faq': self.bridge.info.get('faq_version') if self.bridge.info else None}
 		if r.get('case'):
-			info['case'] = self.triage.add(r['case'], r.get('action'), info['faq'])
+			if r['case'].get('user_ref') != uref:
+				info['case_dropped'] = 'user_ref'	# fail closed: a case is only ever filed under its asker
+			else:
+				info['case'] = self.triage.add(r['case'], r.get('action'), info['faq'])
 		if r.get('action') in ('reply', 'clarify', 'defer') and r.get('text'):
 			bad = safe_reply(r['text'])
 			if bad:
@@ -351,21 +507,37 @@ class Discord:
 		return ok, st, j.get('id') if isinstance(j, dict) else None
 
 
+def _classify(st, matched):
+	"""One preflight step: 'ok', 'transient' (no network, a Discord outage or a rate limit: try again later), 'auth'
+	(the token is refused) or 'mismatch' (the identity, guild or channel is not the configured one)."""
+	if st == 0 or st == 429 or st >= 500:
+		return 'transient'
+	if st == 401:
+		return 'auth'
+	return 'ok' if st == 200 and matched else 'mismatch'
+
+
 def preflight(dc, home):
+	"""Return 'ok', 'transient', 'auth' or 'mismatch'. Logs the step and the HTTP status only."""
 	c = home.cfg
 	st, me = dc.req('GET', '/users/@me')
-	if st != 200 or not isinstance(me, dict) or me.get('id') != c['bot_id'] or not me.get('bot'):
-		home.log('preflight_fail', step='identity', status=st)
-		return False
+	r = _classify(st, isinstance(me, dict) and me.get('id') == c['bot_id'] and me.get('bot') is True)
+	if r != 'ok':
+		home.log('preflight_fail', step='identity', status=st, result=r)
+		return r
 	st, ch = dc.req('GET', '/channels/%s' % c['channel_id'])
-	if st != 200 or not isinstance(ch, dict) or ch.get('guild_id') != c['guild_id'] or ch.get('type') != 0:
-		home.log('preflight_fail', step='channel', status=st)
-		return False
+	r = _classify(st, isinstance(ch, dict) and ch.get('id') == c['channel_id'] and ch.get('guild_id') == c['guild_id']
+		and ch.get('type') == 0)
+	if r != 'ok':
+		home.log('preflight_fail', step='channel', status=st, result=r)
+		return r
 	home.log('preflight_ok')
-	return True
+	return 'ok'
 
 
-async def gateway(dc, home, crucci, deadline, monitor=None):
+async def gateway(dc, home, crucci, should_stop, tick=lambda: None, monitor=None):
+	"""One gateway session. Returns 'stop', 'reconnect', 'ready_reconnect' (after READY) or 'fatal'; raises on a
+	network error or a closed socket (the caller reads the close code)."""
 	import websockets
 	c = home.cfg
 	gch = monitor.g['channel_id'] if monitor else None
@@ -376,13 +548,14 @@ async def gateway(dc, home, crucci, deadline, monitor=None):
 		acked = {'v': True}
 
 		async def beat():
+			await asyncio.sleep(interval * random.random())	# the first beat is jittered, as Discord asks
 			while True:
-				await asyncio.sleep(interval)
 				if not acked['v']:
 					await ws.close(4000)
 					return
 				acked['v'] = False
 				await ws.send(json.dumps({'op': 1, 'd': seq['s']}))
+				await asyncio.sleep(interval)
 
 		hb = asyncio.create_task(beat())
 		intents = INTENTS | (monitor.intents if monitor else 0)
@@ -390,7 +563,8 @@ async def gateway(dc, home, crucci, deadline, monitor=None):
 			'properties': {'os': 'darwin', 'browser': 'crucci-live-test', 'device': 'crucci-live-test'}}}))
 		ready = False
 		try:
-			while time.time() < deadline and not home.stopped():
+			while not should_stop():
+				tick()
 				try:
 					raw = await asyncio.wait_for(ws.recv(), timeout=5)
 				except asyncio.TimeoutError:
@@ -405,7 +579,7 @@ async def gateway(dc, home, crucci, deadline, monitor=None):
 					await ws.send(json.dumps({'op': 1, 'd': seq['s']}))
 				elif op in (7, 9):
 					home.log('gateway_reconnect', op=op)
-					return 'reconnect'
+					return 'ready_reconnect' if ready else 'reconnect'
 				elif t == 'READY':
 					uid = (d.get('user') or {}).get('id')
 					gids = [g.get('id') for g in d.get('guilds') or []]
@@ -442,65 +616,278 @@ async def gateway(dc, home, crucci, deadline, monitor=None):
 			hb.cancel()
 
 
-def main():
-	home = Home(os.environ.get('CRUCCI_HOME') or sys.exit('crucci: set CRUCCI_HOME to the local data directory'))
-	lock = os.open(home.file('crucci.lock'), os.O_WRONLY | os.O_CREAT, 0o600)
+class Backoff:
+	"""5 s doubling to a cap, with jitter, so a restart storm never lines up."""
+
+	def __init__(self, first=5.0, cap=300.0, rand=random.random):
+		self.first, self.cap, self.rand = first, cap, rand
+		self.reset()
+
+	def reset(self):
+		self.cur = self.first
+
+	def next(self):
+		d = self.cur * (0.8 + 0.4 * self.rand())
+		self.cur = min(self.cur * 2, self.cap)
+		return d
+
+
+def make_wait(home, term, now=time.monotonic):
+	"""wait(seconds) -> True when the run must end instead: a signal, STOP or HALT. Checks once a second."""
+	def wait(seconds):
+		end = now() + seconds
+		while True:
+			if term.is_set() or home.stopped() or home.halted():
+				return True
+			left = end - now()
+			if left <= 0:
+				return False
+			term.wait(min(1.0, left))
+	return wait
+
+
+def start_delay(home, now=time.time, rand=random.random):
+	"""Record this start in state.json and return how long to wait before connecting. A LaunchAgent restarts a crashed
+	run every ThrottleInterval; past three starts an hour the wait doubles, to 15 min, so a crash loop never spends
+	Discord's daily IDENTIFY budget."""
+	p = home.file('state.json')
+	try:
+		with open(p, encoding='utf-8') as f:
+			starts = [float(x) for x in json.load(f).get('starts', []) if isinstance(x, (int, float))]
+	except (OSError, ValueError, AttributeError):
+		starts = []
+	t = now()
+	starts = [x for x in starts if 0 <= t - x < 86400][-49:]
+	recent = sum(1 for x in starts if t - x < 3600)
+	starts.append(t)
+	tmp = p + '.tmp'
+	fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+	with os.fdopen(fd, 'w') as f:
+		json.dump({'starts': starts}, f)
+	os.replace(tmp, p)
+	if recent < 3:
+		return 0.0
+	return min(900.0, 30.0 * 2 ** (recent - 3)) * (0.8 + 0.4 * rand())
+
+
+def acquire_lock(home):
 	import fcntl
+	fd = os.open(home.file('crucci.lock'), os.O_WRONLY | os.O_CREAT, 0o600)
 	try:
-		fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+		fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 	except OSError:
+		os.close(fd)
+		return None
+	return fd
+
+
+def close_code(e):
+	rcvd = getattr(e, 'rcvd', None)
+	return getattr(rcvd, 'code', None)
+
+
+def run(home, persistent, term, token_fn=token_from_keychain, discord_cls=Discord, bridge_cls=Bridge, gateway_fn=None,
+		wait=None, now=time.time):
+	"""The whole run after the config is read. Every piece that touches the outside is a parameter, so the tests run
+	restarts, a locked Keychain, a missing network and mismatches offline."""
+	mode = 'persistent' if persistent else 'smoke'
+	wait = wait or make_wait(home, term)
+	lock = acquire_lock(home)
+	if lock is None:
 		print('crucci: already running')
-		return 1
-	if home.stopped():
-		print('crucci: STOP file present; remove it to start')
-		return 1
-	tok = token_from_keychain(home.cfg)
-	if not tok:
-		print('crucci: no token in the Keychain item; nothing started')
-		home.log('no_token')
-		return 2
-	dc = Discord(tok, home.cfg)
-	del tok
-	if not preflight(dc, home):
-		print('crucci: preflight failed (identity, guild or channel mismatch); see the log')
-		return 3
-	import general_monitor	# here: it imports this module
+		return EXIT['busy']
 	try:
-		monitor = general_monitor.setup(home, dc)
-	except general_monitor.Refused as e:
-		print('crucci: the #general monitor refused to start (%s); nothing started' % e)
-		home.log('general_refused', why=str(e))
-		return 3
-	bridge = Bridge(node=home.cfg.get('node', 'node'))
-	crucci = Crucci(home, bridge)
-	with open(home.file('crucci.pid'), 'w') as f:
-		f.write(str(os.getpid()))
-	deadline = time.time() + float(home.cfg.get('max_runtime_s', 14400))
-	if home.cfg.get('cutoff_epoch'):
-		deadline = min(deadline, float(home.cfg['cutoff_epoch']))
-	home.log('start', deadline=round(deadline), faq=bridge.info.get('faq_version'),
-		knowledge=bridge.info.get('knowledge_version'), engine=bridge.info.get('engine_rev', '')[:9])
-	signal.signal(signal.SIGTERM, lambda *a: open(home.stop_path, 'a').close())
-	backoff = 5
-	try:
-		while time.time() < deadline and not home.stopped():
-			try:
-				res = asyncio.run(gateway(dc, home, crucci, deadline, monitor))
-			except Exception as e:
-				res = 'error'
-				home.log('gateway_error', kind=type(e).__name__)
-			if res == 'fatal':
-				return 4
-			if res == 'stop':
+		# an intentional stop stays stopped: at every login the agent starts, sees STOP and exits 0 (not restarted)
+		if home.stopped():
+			print('crucci: STOP file present; remove it to start')
+			home.log('stop_file_present', mode=mode)
+			return EXIT['ok'] if persistent else EXIT['busy']
+		if home.halted():
+			reason = home.halt_reason()
+			print('crucci: HALT file present (%s); fix the cause, then remove it to start' % reason)
+			home.log('halt_present', mode=mode, reason=reason)
+			return EXIT['ok'] if persistent else EXIT['busy']
+		if persistent and not home.persistent_enabled:
+			print('crucci: --persistent needs "persistent": {"enabled": true} in config.json')
+			home.halt('persistent_not_enabled')
+			return EXIT['config']
+		if not persistent and home.persistent_enabled:
+			home.log('persistent_config_in_smoke')	# a smoke run by hand keeps its time limit
+		if persistent:
+			d = start_delay(home, now)
+			if d:
+				home.log('start_backoff', seconds=round(d))
+				if wait(d):
+					return _stopped(home, term, mode)
+
+		backoff = Backoff()
+		while True:
+			tok, rc = token_fn(home.cfg)
+			if tok:
 				break
-			time.sleep(backoff)
-			backoff = min(backoff * 2, 300)
+			home.log('no_token', rc=rc, mode=mode)
+			if not persistent:
+				print('crucci: no token in the Keychain item; nothing started')
+				return EXIT['no_token']
+			if wait(backoff.next()):	# the login Keychain may still be locked
+				return _stopped(home, term, mode)
+		dc = discord_cls(tok, home.cfg)
+		del tok
+
+		backoff.reset()
+		while True:
+			r = preflight(dc, home)
+			if r == 'ok':
+				break
+			if r in ('auth', 'mismatch'):
+				print('crucci: preflight failed (%s); see the log' % r)
+				if persistent:
+					home.halt('preflight_' + r)
+					return EXIT['fatal']
+				return EXIT['preflight']
+			if not persistent:
+				print('crucci: preflight failed (no network or Discord unavailable); see the log')
+				return EXIT['preflight']
+			if wait(backoff.next()):	# the network may not be up yet
+				return _stopped(home, term, mode)
+
+		# the #general monitor (general_monitor.py): None unless config.json enables it; a refusal starts nothing
+		import general_monitor	# here: it imports this module
+		try:
+			monitor = general_monitor.setup(home, dc, bridge_factory=lambda: bridge_cls(node=home.cfg.get('node', 'node'),
+				args=('--monitor',)))
+		except general_monitor.Refused as e:
+			print('crucci: the #general monitor refused to start (%s); nothing started' % e)
+			home.log('general_refused', why=str(e))
+			if persistent:
+				home.halt('general_' + str(e))
+			return EXIT['fatal'] if persistent else EXIT['preflight']
+		except (OSError, RuntimeError, ValueError) as e:
+			home.log('bridge_fail', kind=type(e).__name__, part='general')
+			if persistent:
+				home.halt('bridge')
+			return EXIT['fatal']
+
+		if gateway_fn is None:
+			import importlib.util
+			if importlib.util.find_spec('websockets') is None:
+				print('crucci: the websockets package is missing')
+				if persistent:
+					home.halt('dependency')
+				return EXIT['config']
+			gateway_fn = lambda *a: asyncio.run(gateway(*a))	# noqa: E731
+		try:
+			bridge = bridge_cls(node=home.cfg.get('node', 'node'))
+		except (OSError, RuntimeError, ValueError) as e:
+			if monitor:
+				monitor.bridge.close()
+			home.log('bridge_fail', kind=type(e).__name__)
+			print('crucci: the engine bridge did not start; see the log')
+			if persistent:
+				home.halt('bridge')
+			return EXIT['fatal']
+		crucci = Crucci(home, bridge)
+		fd = os.open(home.file('crucci.pid'), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+		with os.fdopen(fd, 'w') as f:
+			f.write(str(os.getpid()))
+		if persistent:
+			deadline = float('inf')	# no time limit; max_runtime_s and cutoff_epoch are for smoke runs
+			if home.cfg.get('max_runtime_s') or home.cfg.get('cutoff_epoch'):
+				home.log('timers_ignored', mode=mode)
+		else:
+			deadline = now() + float(home.cfg.get('max_runtime_s', 14400))
+			if home.cfg.get('cutoff_epoch'):
+				deadline = min(deadline, float(home.cfg['cutoff_epoch']))
+		home.log('start', mode=mode, deadline=None if persistent else round(deadline), faq=bridge.info.get('faq_version'),
+			knowledge=bridge.info.get('knowledge_version'), engine=bridge.info.get('engine_rev', '')[:9])
+
+		def should_stop():
+			return term.is_set() or home.stopped() or home.halted() or now() >= deadline
+
+		house = {'triage': now(), 'bridge': now()}
+
+		def tick():
+			# between messages: triage retention hourly, a fresh engine daily in a persistent run
+			t = now()
+			if t - house['triage'] >= 3600:
+				house['triage'] = t
+				crucci.triage.housekeeping()
+			if persistent and t - house['bridge'] >= home.bridge_recycle_s:
+				house['bridge'] = t
+				try:
+					bridge.recycle()
+					if monitor:
+						monitor.bridge.recycle()
+					home.log('bridge_recycled')
+				except (OSError, RuntimeError, ValueError) as e:
+					home.log('bridge_recycle_fail', kind=type(e).__name__)	# ask() restarts it, or says BRIDGE_DOWN
+
+		backoff.reset()
+		try:
+			while not should_stop():
+				try:
+					res = gateway_fn(dc, home, crucci, should_stop, tick, *((monitor,) if monitor else ()))
+				except Exception as e:
+					code = close_code(e)
+					res = 'fatal_close' if code in FATAL_CLOSE else 'error'
+					home.log('gateway_error', kind=type(e).__name__, code=code)
+				if res in ('fatal', 'fatal_close'):
+					if persistent:
+						home.halt('gateway_' + ('identity' if res == 'fatal' else 'close'))
+					return EXIT['fatal']
+				if res == 'stop':
+					break
+				if res == 'ready_reconnect':
+					backoff.reset()	# a session that got READY: the network is fine, reconnect soon
+				if wait(backoff.next()):
+					break
+		finally:
+			bridge.close()
+			if monitor:
+				monitor.bridge.close()
+			home.log('stopped', mode=mode, why=_why(home, term, now() >= deadline))
+		return EXIT['ok']
 	finally:
-		bridge.close()
-		if monitor:
-			monitor.bridge.close()
-		home.log('stopped', why='stop_file' if home.stopped() else 'cutoff' if time.time() >= deadline else 'exit')
-	return 0
+		os.close(lock)
+
+
+def _why(home, term, cutoff):
+	return 'signal' if term.is_set() else 'stop_file' if home.stopped() else 'halt' if home.halted() else \
+		'cutoff' if cutoff else 'exit'
+
+
+def _stopped(home, term, mode):
+	home.log('stopped', mode=mode, why=_why(home, term, False))
+	return EXIT['ok']
+
+
+def main(argv=None):
+	argv = sys.argv[1:] if argv is None else argv
+	if any(a != '--persistent' for a in argv):
+		print('usage: crucci_live.py [--persistent]')
+		return EXIT['usage']
+	persistent = '--persistent' in argv
+	path = os.environ.get('CRUCCI_HOME')
+	if not path or not os.path.isabs(path):
+		print('crucci: set CRUCCI_HOME to the local data directory (an absolute path)')
+		return EXIT['config']
+	try:
+		home = Home(path)
+	except (OSError, ValueError) as e:
+		print('crucci: cannot read config.json in CRUCCI_HOME (%s)' % type(e).__name__)
+		return EXIT['config']
+	# a signal ends the run and writes nothing: logout, shutdown and launchctl never turn into an intentional stop
+	term = threading.Event()
+	for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+		signal.signal(sig, lambda *a: term.set())
+	try:
+		return run(home, persistent, term)
+	except Exception as e:
+		if not persistent:
+			raise
+		# no traceback (it could hold data): the kind only; the LaunchAgent restarts on this code
+		home.log('crash', kind=type(e).__name__)
+		return EXIT['crash']
 
 
 if __name__ == '__main__':

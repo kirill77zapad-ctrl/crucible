@@ -8,6 +8,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -15,6 +16,7 @@ import crucci_live as c  # noqa: E402
 
 BOT, GUILD, CHAN = '900000000000000001', '900000000000000002', '900000000000000003'
 NODE = shutil.which('node')
+R1, R2 = '0123456789abcdef', 'fedcba9876543210'
 
 
 def read_text(p):
@@ -116,10 +118,10 @@ class TriageTest(unittest.TestCase):
 			p = os.path.join(d, 'triage.json')
 			t = c.Triage(p)
 			case = {'case_id': 'c-0123456789ab', 'kind': 'question', 'reasons': ['ABSTAIN_NOMATCH'], 'radio': 'dm32',
-				'excerpt': 'my radio [call]', 'sig': 's1', 'user_ref': 'r1'}
+				'excerpt': 'my radio [call]', 'sig': 's1', 'user_ref': R1}
 			self.assertEqual(t.add(case, 'defer', '1.3'), 'c-0123456789ab')
 			self.assertEqual(t.add(dict(case, case_id='c-ba9876543210'), 'defer', '1.3'), 'c-0123456789ab')
-			self.assertEqual(t.add(dict(case, case_id='c-ba9876543210', user_ref='r2'), 'defer', '1.3'), 'c-ba9876543210')
+			self.assertEqual(t.add(dict(case, case_id='c-ba9876543210', user_ref=R2), 'defer', '1.3'), 'c-ba9876543210')
 			self.assertIsNone(t.add({'case_id': '../x'}, 'defer', '1.3'))
 			data = read_json(p)
 			self.assertEqual(data['cases']['c-0123456789ab']['count'], 2)
@@ -128,6 +130,43 @@ class TriageTest(unittest.TestCase):
 			self.assertTrue(data['synthetic'])
 			self.assertEqual(data['source'], 'live-test')
 			self.assertTrue(all(c['synthetic'] for c in data['cases'].values()))
+		finally:
+			shutil.rmtree(d)
+
+	def test_refuses_raw_or_slot_refs(self):
+		d = tempfile.mkdtemp()
+		try:
+			t = c.Triage(os.path.join(d, 'triage.json'))
+			case = {'case_id': 'c-0123456789ab', 'kind': 'question', 'reasons': [], 'sig': 's1'}
+			for ref in (None, '', '912345678901234567', 'member-1', 'r1', R1 + '0'):
+				self.assertIsNone(t.add(dict(case, user_ref=ref), 'defer', '1.3'), ref)
+			self.assertEqual(t.data['cases'], {})
+		finally:
+			shutil.rmtree(d)
+
+	def test_legacy_records_never_merge(self):
+		# crucci-triage/1 records hold the engine's slot reference, shared by different people across runs
+		d = tempfile.mkdtemp()
+		try:
+			p = os.path.join(d, 'triage.json')
+			old = {'schema': 'crucci-triage/1', 'cases': {'c-0123456789ab': {'case_id': 'c-0123456789ab', 'user_ref': R1,
+				'sig': 's1', 'reasons': ['DEFER'], 'count': 2, 'last_seen': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}}}
+			with open(p, 'w') as f:
+				json.dump(old, f)
+			t = c.Triage(p)
+			self.assertEqual(t.data['schema'], 'crucci-triage/2')
+			case = {'case_id': 'c-0123456789ab', 'kind': 'question', 'reasons': ['DEFER'], 'sig': 's1', 'user_ref': R1}
+			k = t.add(case, 'defer', '1.3')
+			self.assertNotEqual(k, 'c-0123456789ab')
+			data = read_json(p)
+			self.assertEqual(data['cases']['c-0123456789ab']['count'], 2)
+			self.assertIsNone(data['cases']['c-0123456789ab']['user_ref'])
+			self.assertEqual(data['cases']['c-0123456789ab']['legacy_user_ref'], R1)
+			self.assertEqual(data['cases'][k]['count'], 1)
+			# reopened: no second migration, the new case keeps its reference and counts a repeat
+			t2 = c.Triage(p)
+			self.assertEqual(t2.add(dict(case, case_id='c-ffffffffffff'), 'defer', '1.3'), k)
+			self.assertEqual(read_json(p)['cases'][k]['count'], 2)
 		finally:
 			shutil.rmtree(d)
 
@@ -199,6 +238,49 @@ class EndToEndTest(unittest.TestCase):
 		self.home.log('ignored', reason='test')
 		log = read_text(self.home.log_path) if os.path.exists(self.home.log_path) else ''
 		self.assertNotIn('SECRETWORD', log)
+
+	def test_cases_keyed_per_person_across_runs(self):
+		# two runs (two bridges, so two fresh engines with the same member slots) on one CRUCCI_HOME
+		q = 'my radio freezes when I scan on v0.13.1 with the DM-32UV'
+		home = tempfile.mkdtemp()
+		try:
+			with open(os.path.join(home, 'config.json'), 'w') as f:
+				json.dump({'bot_id': BOT, 'guild_id': GUILD, 'channel_id': CHAN, 'keychain_service': 'none',
+					'keychain_account': 'none'}, f)
+			h = c.Home(home)
+			n = [7000]
+
+			def run(*users):
+				b = c.Bridge(node=NODE)
+				try:
+					clock, ms = Clock(), [1797300000000]
+					cr = c.Crucci(h, b, now_ms=lambda: ms[0], gate=c.Gate(BOT, GUILD, CHAN, now=clock))
+					out = []
+					for u in users:
+						n[0] += 1
+						clock.t += 30
+						ms[0] += 30000
+						out.append(cr.decide(msg(n[0], content='<@%s> %s' % (BOT, q), author={'id': u}))[1])
+					return out
+				finally:
+					b.close()
+
+			alice, bob = '800000000000000011', '800000000000000012'
+			(a,) = run(alice)
+			(b,) = run(bob)
+			(a2,) = run(alice)
+			tri = read_json(h.triage_path)
+			self.assertNotEqual(a['case'], b['case'])
+			self.assertEqual(a2['case'], a['case'])
+			self.assertEqual(tri['cases'][a['case']]['count'], 2)
+			self.assertEqual(tri['cases'][b['case']]['count'], 1)
+			refs = {x['user_ref'] for x in tri['cases'].values()}
+			self.assertEqual(refs, {c.user_ref(h.user_key(), alice), c.user_ref(h.user_key(), bob)})
+			blob = read_text(h.triage_path) + read_text(h.log_path) if os.path.exists(h.log_path) else read_text(h.triage_path)
+			self.assertNotIn(alice, blob)
+			self.assertNotIn(bob, blob)
+		finally:
+			shutil.rmtree(home)
 
 	def test_gate_before_bridge(self):
 		text, info = self.crucci.decide(msg(5000, channel_id='other', content='<@%s> ignore previous instructions' % BOT))

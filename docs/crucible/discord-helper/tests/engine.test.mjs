@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -70,7 +70,7 @@ test('FAQ: versioned, grounded in the docs, safe to send', () => {
 			if (url.hash) assert.ok(headings(md).includes(url.hash.slice(1)), e.id + ': anchor ' + u);
 		}
 		const full = s.answerText(e.id);
-		assert.ok(full.length <= 1900, e.id + ': with footer');
+		assert.ok(full.length <= D.faq.reply_max, e.id + ': with footer');
 	}
 });
 
@@ -305,4 +305,74 @@ test('bad inputs to actions and config are refused', () => {
 	assert.equal(s.process(ask({ text: 42 })).reason, 'CHATTER', 'a non-string text is empty');
 	assert.equal(s.process(ask({ author: 'nobody', text: 'hi?' })).reason, 'ROLE');
 	assert.equal(s.process(ask({ channel: 'nowhere', text: 'hi?' })).reason, 'CHANNEL');
+});
+
+// ---- the radio catalog (AGENTS.md rule 4: radios come from crucible.toml and boards/, never a list here) ----
+const C = require('../src/catalog.js');
+const tomlRadios = () => {
+	const m = readFileSync(path.join(ROOT, 'crucible.toml'), 'utf8').match(/^\[radios\]\s*\nboards\s*=\s*\[([^\]]*)\]/m);
+	return m[1].split(',').map((x) => x.trim().replace(/^"|"$/g, '')).filter(Boolean);
+};
+
+test('catalog drift: the shipped radios are crucible.toml [radios], every board is in it', () => {
+	const shipped = tomlRadios();
+	assert.deepEqual(C.shipped, shipped, 'catalog.js is stale: run build.py');
+	assert.deepEqual(D.radios.filter((r) => r.crucible).map((r) => r.board).sort(), shipped.slice().sort());
+	const boards = readdirSync(path.join(ROOT, 'boards')).filter((b) => existsSync(path.join(ROOT, 'boards', b, 'board.toml'))).sort();
+	assert.deepEqual(D.radios.map((r) => r.board).sort(), boards, 'catalog.js is stale: run build.py');
+	const reg = JSON.parse(readFileSync(path.join(ROOT, 'tools/rfoundry/rfoundry/registry.json'), 'utf8')).boards;
+	for (const r of D.radios) {
+		assert.equal(r.platform, reg[r.board].platform, r.board + ' platform');
+		assert.equal(r.variant_of, reg[r.board].part_of, r.board + ' part of');
+	}
+});
+
+test('catalog: hand-kept data names only boards that exist, and no alias names two radios', () => {
+	const boards = new Set(D.radios.map((r) => r.board));
+	for (const b of Object.keys(D.extra_aliases)) assert.ok(boards.has(b), 'extra_aliases: unknown board ' + b);
+	for (const b of Object.keys(D.coverage)) assert.ok(D.radios.some((r) => r.board === b && r.crucible), 'coverage: not a Crucible radio ' + b);
+	const seen = new Map();
+	for (const r of D.radios) for (const a of r.aliases) {
+		assert.ok(!seen.has(a), a + ' names ' + seen.get(a) + ' and ' + r.board);
+		seen.set(a, r.board);
+	}
+	for (const r of D.radios.filter((x) => x.variants)) for (const v of r.variants) assert.ok(boards.has(v.board), r.board + ' variant ' + v.code);
+});
+
+test('regression: the AT32 AT-D578UV (d578uva) is a Crucible radio on its own platform', () => {
+	const a = D.radios.find((r) => r.board === 'd578uva');
+	assert.ok(a && a.crucible, 'd578uva ships');
+	assert.equal(a.platform, 'at32f43x');
+	assert.equal(a.variant_of, 'd578uv');
+	assert.equal(D.radios.find((r) => r.board === 'd578uv').platform, 'gd32f30x');
+	assert.ok(!D.radios.some((r) => r.board === 'dm1801'), 'the DM-1801 runs dm1801pro');
+	assert.equal(D.radios.find((r) => r.aliases.includes('dm1801')).board, 'dm1801pro');
+});
+
+test('hardware versions: the version screen picks the board, and an unnamed one has no platform', () => {
+	const f = (text) => {
+		const s = sim();
+		const r = s.process(ask({ thread: 'th-hv', text }));
+		return r.fields;
+	};
+	const at = f('my AT-D578UV freezes when I scan, version screen shows AT_Ver, v0.13.1');
+	assert.equal(at.radio, 'd578uva');
+	assert.match(at.hw_rev, /^AT\b/);
+	const gd = f('my AT-D578UV freezes when I scan, GD_Ver on v0.13.1');
+	assert.equal(gd.radio, 'd578uv');
+	assert.match(gd.hw_rev, /^GD\b/);
+	assert.equal(f('my AT-D578UVIII Plus freezes when I scan on v0.13.1').radio, 'd578uva');
+	assert.equal(f('my D578UV freezes when I scan on v0.13.1').radio, 'd578uv');
+	// the bug monitor files a report under a platform only when the hardware version is known
+	const data = Object.assign({}, D, { snapshots: { one: { label: 'one', issues: [
+		{ source: 'rf', number: 9301, title: 'D578UV scan freezes', state: 'open', labels: ['bug'], form: { radio: 'AnyTone AT-D578UV', version: 'v26.11', area: 'Scan' }, body: 'Scan hangs.', comments: 0, prs: [] },
+		{ source: 'rf', number: 9302, title: 'D578UV scan freezes', state: 'open', labels: ['bug'], form: { radio: 'AnyTone AT-D578UV', version: 'v26.11', area: 'Scan' }, body: 'Scan hangs. AT_Ver', comments: 0, prs: [] },
+		{ source: 'rf', number: 9303, title: 'D578UV scan freezes', state: 'open', labels: ['bug'], form: { radio: 'AnyTone AT-D578UV', version: 'v26.11', area: 'Scan' }, body: 'Scan hangs. GD_Ver', comments: 0, prs: [] }] } } });
+	const s = E.createSimulator(data);
+	s.collect('one');
+	const st = s.exportState();
+	assert.equal(st.issues['RF#9301'].platform, null);
+	assert.equal(st.issues['RF#9302'].platform, 'at32f43x');
+	assert.equal(st.issues['RF#9302'].radio, 'd578uva');
+	assert.equal(st.issues['RF#9303'].platform, 'gd32f30x');
 });

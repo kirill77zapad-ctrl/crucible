@@ -35,7 +35,7 @@
 
 	// ---- the form ----
 	const OUT = { reply: 'Reply (simulated)', shadow: 'Shadow match', held: 'Held 90 s', queued: 'Queued for Dave', updated: 'Case updated',
-		suspicious: 'Isolated', ignored: 'Ignored', silent: 'Silent', blocked: 'Blocked', cancelled: 'Cancelled', purged: 'Purged', observed: 'Observed' };
+		suspicious: 'Isolated', ignored: 'Ignored', silent: 'Silent', blocked: 'Blocked', canceled: 'Canceled', purged: 'Purged', observed: 'Observed' };
 	function fillForm() {
 		for (const a of D.authors) $('f-author').append(h('option', { value: a.id }, a.label));
 		for (const c of D.channels) $('f-channel').append(h('option', { value: c.id }, c.label));
@@ -153,7 +153,7 @@
 		const body = o.request.body.data || o.request.body;
 		p.append(h('h3', null, 'Latest simulated send (' + out.length + ' total)'),
 			h('dl', { class: 'kv' }, h('dt', null, 'Time'), h('dd', { class: 'mono' }, o.ts), h('dt', null, 'Route'), h('dd', { class: 'mono' }, o.request.method + ' ' + o.request.route),
-				h('dt', null, 'Entry'), h('dd', null, o.entry + ' (FAQ v' + D.faq.version + ')'), h('dt', null, 'Length'), h('dd', null, body.content.length + ' of 1900 chars')),
+				h('dt', null, 'Entry'), h('dd', null, o.entry + ' (FAQ v' + D.faq.version + ')'), h('dt', null, 'Length'), h('dd', null, body.content.length + ' of ' + D.faq.reply_max + ' chars')),
 			h('div', { class: 'bubble', 'aria-label': 'Reply preview' }, h('strong', null, 'Crucible Helper'), h('span', { class: 'bot' }, 'APP'), '\n', body.content),
 			h('h3', null, 'Request body'), h('pre', { class: 'block' }, JSON.stringify(o.request, null, 2)));
 	}
