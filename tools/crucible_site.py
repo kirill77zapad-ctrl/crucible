@@ -1756,11 +1756,15 @@ def test_help(proj, real_radios):
             raise AssertionError('an unknown restore state was accepted')
     page = help_page(proj, real_radios, '1', 'v')
     # a way back that no person has confirmed on the radio says so, for each version of it, and points to a person
-    for rid, parts in (('dm36', ('radio-dm36',)), ('d578uv', ('radio-d578uv-gd', 'radio-d578uv-at'))):
-        if any(r['id'] == rid for r in real_radios):
-            for part in parts:
+    for r in real_radios:
+        if r.get('variant_of'):
+            continue
+        rec = read_recovery(r['id'])
+        for v in rec.get('variant') or [rec]:
+            if v['restore_state'] == 'unconfirmed':
+                part = f'radio-{r["id"]}' + (f'-{v["code"].lower()}' if v is not rec else '')
                 block = one(rf'id="{part}".*?</dl>', page, part).group(0)
-                assert 'hx-state-unconfirmed' in block and 'ask' in block.lower(), f'{part}: the way back is not confirmed'
+                assert 'hx-state-unconfirmed' in block and 'ask ' in block.lower(), f'{part}: unconfirmed, and asks for a person'
     assert CSP in page and TERMS_FIRST[:20] not in page, 'the help page asks for no terms'
     assert 'crucible/help.js' in page and 'crucible/help.css' in page
     assert f'href="../{HELP_PAGE}" aria-current="page"' in page
@@ -1791,7 +1795,9 @@ def test_help(proj, real_radios):
         routes = set(re.findall(r'update\.html#help&amp;radio=(\w+)', page))
         assert routes == {r['id'] for r in real_radios if not r.get('variant_of')}, f'Troubleshooting for each radio: {routes}'
         assert 'href="../update.html#help" data-flow' in page, 'Troubleshooting without a radio'
-        for wrong in ('../update.html#helper', '../update.html#help&amp;radio=nosuch', '../update.html#help&amp;radio=dm36&amp;radio=dm32'):
+        one_id, two_id = sorted(ids)[:2]
+        for wrong in ('../update.html#helper', '../update.html#help&amp;radio=nosuch',
+                      f'../update.html#help&amp;radio={one_id}&amp;radio={two_id}'):
             (d / HELP_PAGE).write_text(f'<a href="{wrong}">x</a>')
             try:
                 page_routes(d, HELP_PAGE, ids)
