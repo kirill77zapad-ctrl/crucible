@@ -2813,6 +2813,16 @@ msgctxt "VALUE_START_AND_END"
 msgid "Start and end"
 msgstr "Inizio e fine"
 
+#: core/ui/ui_menus.c
+msgctxt "CHAN_VALUE_TS1_CONTACT_TS2"
+msgid "{1 (contact: 2)|1 (ct: 2)}"
+msgstr "{1 (contatto: 2)|1 (ct: 2)}"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_VALUE_TS2_CONTACT_TS1"
+msgid "{2 (contact: 1)|2 (ct: 1)}"
+msgstr "{2 (contatto: 1)|2 (ct: 1)}"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_RAN_ONLY"
 msgid "RAN only"
@@ -7557,6 +7567,16 @@ msgstr "Firmware forse destinato a un'altra versione della radio"
 msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* altro  Indietro"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_NOTE_CONTACT_TS2"
+msgid "Saved, but the contact sets timeslot 2"
+msgstr "Salvato, ma il contatto usa il timeslot 2"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_NOTE_CONTACT_TS1"
+msgid "Saved, but the contact sets timeslot 1"
+msgstr "Salvato, ma il contatto usa il timeslot 1"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_STORAGE_FOREIGN"

@@ -241,7 +241,9 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   the rule, the same one the VFO's mode change follows. A typed RX in a receive-only band makes the copy RX only, and FM
   only in a listen band. A DMR channel in a receive-only band, or on a radio with no transmit band, saves RX only.
 - Save writes with `codeplug_set_channel` as a storage job (`ui_svc_write_channel`), like Save to channel, so the UI
-  never waits for a flash erase. A failed write raises `UI_EV_SAVE_FAILED`. The radio core re-reads the channel in
+  never waits for a flash erase. A failed write raises `UI_EV_SAVE_FAILED`. A write that sets a slot the channel's
+  contact overrides raises `UI_EV_SAVE_NOTE`, whose toast replaces "Saved": "Saved, but the contact sets timeslot 1"
+  ([dmr-voice.md](dmr-voice.md) 1). The Timeslot row shows such a slot with the contact's, "2 (contact: 1)". The radio core re-reads the channel in
   use when `codeplug_serial()` changes, so any save drops its temporary changes, whichever channel was written.
   Whether the written channel is the one in use is decided when the job is posted, on the UI task.
 - Save as new channel writes the copy to the lowest free number (`codeplug_free_channel`) and opens that channel.
@@ -454,8 +456,9 @@ The name starts as the target's name, else "TG 3100" for a talkgroup or the ID f
 - Long SELECT anywhere saves. BACK opens Unsaved Changes ("Discard this new contact?"), "No, keep editing" first.
   Long BACK uses that confirmation before Home and preserves pending nested name or ID entry when canceled.
 - Save checks first and names the first problem in a toast: an empty name, a private ID past 16776415
-  (`CODEPLUG_DMR_ID_MAX`), a contact with the same ID and type ("Already a contact: Q1AAA Joe"), no free contact
-  ("No room for more contacts", 1024).
+  (`CODEPLUG_DMR_ID_MAX`), a contact with the same ID, type and timeslot ("Already a contact: Q1AAA Joe"), no free
+  contact ("No room for more contacts", 1024). The same ID on another timeslot is another contact: a talkgroup with a
+  TS1 override and the same talkgroup on the channel's slot ([dmr-voice.md](dmr-voice.md) 1).
 - Save writes the lowest free contact with `codeplug_set_contact` as a storage job (`ui_svc_write_contact`). A failed
   write raises `UI_EV_SAVE_FAILED`. The radio core's name cache follows `codeplug_serial()`.
 - After a save the editor closes. From actions they show again, "In contacts" and under the new name; from Contacts

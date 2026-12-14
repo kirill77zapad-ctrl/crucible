@@ -5973,6 +5973,21 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+	if (strcmp(t, "ctts") == 0 && arg != NULL) {	// contact 1 (every channel's TX contact) with a timeslot override
+		unsigned long ts = strtoul(arg, NULL, 10);
+		contact_t c;
+		if (ts < 1 || ts > 2 || n_ct_edits == SIM_CONTACT_EDITS || !codeplug_contact(1, &c)) {
+			snprintf(err, len, "ctts: 1 or 2");
+			return false;
+		}
+		c.timeslot = (uint8_t)ts;
+		sim_ct_edits[n_ct_edits].index = 1;
+		sim_ct_edits[n_ct_edits].c = c;
+		n_ct_edits++;
+		changed();
+		advance(200);
+		return true;
+	}
 	if (strcmp(t, "worst") == 0) {		// worst-case codeplug content from here on (sim_worst)
 		sim_worst(true);
 		advance(200);

@@ -834,6 +834,16 @@ static const flow_t flows[] = {
 	{ "E Mode: NXDN to YSF", "p25 nxdn ysf ok 5 ok down down", "ok ok ok", "focus=Mode shows=YSF shows=DG-ID hides=RAN hides=Contact",
 	  3, false },
 	{ "E Mode: YSF to FM", "p25 nxdn ysf ok 5 ok down down", "ok ok ok ok", "focus=Mode shows=FM hides=DG-ID", 4, false },
+	// A TX contact with a timeslot override: the Timeslot row shows the channel's slot and the contact's, which the
+	// radio uses (dmr-voice.md 1). Channel 3 is TS 1 on contact 1; OK on Timeslot makes it TS 2, which a TS 1 override
+	// masks (a TS2 memory that comes back on TS1)
+#define E_TS "ok 5 ok down down down down down down down down"
+	{ "E Timeslot: the contact's override masks the slot", "ctts:1 " E_TS, "ok",
+	  "screen=channel focus=Timeslot shows=2_(contact:_1)", 1, false },
+	{ "E Timeslot: an override equal to the slot shows the slot alone", "ctts:1", E_TS,
+	  "screen=channel focus=Timeslot shows=DMR hides=(contact", 11, false },
+	{ "E Timeslot: no override, the slot alone", E_TS, "ok", "screen=channel focus=Timeslot shows=DMR hides=(contact",
+	  1, false },
 	{ "E Mode: DMR to YSF where the radio has no P25 or NXDN", "ysf ok 5 ok down down", "ok", "focus=Mode shows=YSF", 1, false },
 	{ "E Mode: DMR channel saved as YSF", "ysf ok 5 ok down down ok", "long:ok",
 	  "screen=channel writes=1 toast=Saved_channel_3 shows=YSF shows=DG-ID", 1, true },
@@ -2988,6 +2998,9 @@ static const flow_t flows[] = {
 	{ "C an ID typed in", "9 9 9 9 8 7 6 down down ok", "down ok 5 5 5 ok", "shows=555 hides=9999876_", 6, false },
 	{ "C a contact twice is refused", "9 9 9 9 8 7 6 down down ok", "down ok 9 9 9 1 2 3 4 ok long:ok",
 	  "toast=Already_a_contact:_Q1ABC_Joe writes=0", 11, false },
+	// The same ID with its own timeslot override is another contact (a TS2 memory beside a contact forcing TS1)
+	{ "C the same ID on another timeslot is saved", "9 9 9 9 8 7 6 down down ok",
+	  "down ok 9 9 9 1 2 3 4 ok down down ok long:ok", "writes=1 toast=Saved_contact_9999876", 14, true },
 	{ "C Back asks before discarding", "9 9 9 9 8 7 6 down down ok", "back", "screen=discard shows=new_contact", 1, false },
 	{ "C discard goes back to Find", "9 9 9 9 8 7 6 down down ok back", "down ok", "screen=find writes=0", 2, false },
 	{ "C the name by text entry", "9 9 9 9 8 7 6 down down ok", "ok", "screen=text", 1, false },

@@ -15,6 +15,25 @@ not.
 A DMR channel has a color code, a timeslot, a TX contact and an RX group list. A DMR channel must have a TX contact,
 except a channel for receive only.
 
+## Timeslot
+
+A DMR channel uses its own timeslot. A contact can also have a timeslot. When the TX contact of a channel has a
+timeslot, the radio uses the timeslot of the contact.
+
+The channel editor shows the two values in the **Timeslot** row, for example **2 (contact: 1)**. When you save a
+channel and its contact sets a different timeslot, the radio shows **Saved, but the contact sets timeslot 1**.
+
+You can use two channels on one repeater, one on timeslot 1 and one on timeslot 2, with the same talkgroup. Do one of
+these steps:
+
+- On the [**Codeplug** page](../channels/index.html), set **Timeslot Override** of the contact to **None**. Each
+  channel then uses its own timeslot. This change applies to all channels with this contact.
+- Make a second contact with the same talkgroup and the timeslot **Channel's**, for example in **Contacts > New
+  contact**. Then select this contact in the **TX contact** row of the channel on the other timeslot. The other channels
+  keep their contact.
+
+When you save a talkgroup as the talkgroup of a channel, the radio selects a contact without a timeslot first.
+
 ## Talkgroups
 
 To talk to a different talkgroup for a short time, set a side key to **Next talkgroup** or **Prev talkgroup** in

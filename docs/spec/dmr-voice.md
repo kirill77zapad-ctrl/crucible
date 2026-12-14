@@ -93,6 +93,20 @@ For now changes (Quick settings, P7): `radio_req_dmr_timeslot` and `radio_req_dm
 BACK on Home (`radio_req_clear_temporary`) or a channel change undoes them. Save to channel writes them into the
 channel. In the VFO the same requests change the VFO's own settings instead (section 2.1).
 
+A contact's timeslot override wins over the channel's slot (talk target 3 above), as the CPS that set it meant, and no
+save changes that order or the contact. A saved slot the override masks is reported instead of passing as saved:
+Save to channel with a temporary timeslot, a channel editor write that changes the slot, the contact or the RX group
+list (any channel, not only the one in use), and a permanent talk target save end with `UI_EV_SAVE_NOTE` ("Saved, but
+the contact sets timeslot 1") when the channel's talk contact (`codeplug_channel_talk_contact`) has an override other
+than its slot. The channel editor's Timeslot row shows both, "2 (contact: 1)". Two memories of one repeater on TS1 and
+TS2 with one talkgroup each keep their own slot with a contact that has no override (the contact's own setting, or a
+second contact for the talkgroup: the contact editor takes the same ID on another timeslot).
+
+A permanent talk target (`ui_svc_save_talk_target`) becomes a stored contact with its ID and kind. The target for now
+used the channel's slot, so the save takes, of the contacts with that ID, the first without an override, else the
+first whose override is the channel's slot, else the first one (whose override then moves the slot, with the note
+above). Before, the first one found was taken, and a TS1 copy of a talkgroup listed first moved a TS2 memory to TS1.
+
 TX time-out: the channel's codeplug TOT (15 s units) when it has one, else the radio's (180 s by default). It counts
 from the PTT press, including channel access and the talk permit hold, and continues after release while voice is
 still going out. No new superframe starts at or after expiry. The stack finishes the current on-air superframe and
