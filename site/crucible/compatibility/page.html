@@ -1,0 +1,81 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<!-- The radio compatibility page: tools/crucible_matrix.py fills {{...}} from the project's files (the board registry,
+     the bring-up records, the release index, site/crucible/radios/<id>/) and tools/crucible_site.py puts it in
+     Crucible's shell. It reads without JavaScript; compat.js only adds the radio search and the column choice. The
+     words follow ASD-STE100 (the build checks the page's own words as the documentation). -->
+<main id="main" class="hx mx">
+<section class="wrap section page-head">
+	<h1>Radio compatibility</h1>
+	<p class="lead">Compare the radios that {{name}} operates on. Find your exact radio, its features, its releases and the tests that people did on it. Each fact on this page comes from the files of the project. If the project does not know a fact, the page says so.</p>
+</section>
+
+<section class="wrap section mx-read" aria-labelledby="read-title">
+	<h2 id="read-title" class="visually-hidden">How to read the tests</h2>
+	<ul class="mx-kinds">
+		<li><b>Build results</b><span>A release holds an image for the radio. The image exists. This does not show that the radio operates.</span></li>
+		<li><b>Host tests and simulations</b><span>The firmware code runs on a computer. This does not show that the radio operates.</span></li>
+		<li><b>Radio tests</b><span>A person ran a test on a radio. The result applies only to that radio version, that feature and that firmware.</span></li>
+	</ul>
+	<p class="small muted">A test of one version of a radio does not apply to a different version. A test of one release does not apply to a different release.</p>
+</section>
+
+<section class="wrap section mx-find" id="find" aria-labelledby="find-title">
+	<h2 id="find-title">Find your radio</h2>
+	<div class="mx-search" hidden>
+		<label for="mx-q">Model name</label>
+		<input id="mx-q" type="search" autocomplete="off" spellcheck="false" aria-describedby="mx-q-count">
+		<span id="mx-q-count" class="small muted" aria-live="polite"></span>
+	</div>
+	<ul class="mx-radios">
+{{finder}}
+	</ul>
+	<p class="mx-nomatch small" hidden>No radio has this name. <a href="../docs/radios.html">The Radios page</a> lists each radio that {{name}} operates on.</p>
+</section>
+
+<section class="mx-wide section" id="matrix" aria-labelledby="matrix-title">
+	<div class="wrap">
+		<h2 id="matrix-title">Compare features</h2>
+		<p>Each column is one build of a radio. <b>Yes</b> means that the build has the feature. The line under it gives the newest radio test of the feature on that build, with its date. Click a radio name to see the record. The table shows the build settings of the source that made this page. If the newest release is different, a line under the cell tells you.</p>
+		<dl class="mx-legend">
+			<div><dt><span class="mx-a">Yes</span></dt><dd>In the build</dd></div>
+			<div><dt><span class="mx-a">Off</span></dt><dd>The build does not include it</dd></div>
+			<div><dt><span class="mx-a">Not written</span></dt><dd>The code for this radio does not exist yet</dd></div>
+			<div><dt><span class="mx-a">No: hardware</span></dt><dd>The radio cannot do it</dd></div>
+			<div><dt><span class="mx-t mx-t-pass">Passed</span></dt><dd>A radio test passed</dd></div>
+			<div><dt><span class="mx-t mx-t-fail">Failed</span></dt><dd>A radio test failed</dd></div>
+			<div><dt><span class="mx-t mx-t-stale">Code changed since</span></dt><dd>It passed, then the code changed</dd></div>
+			<div><dt><span class="mx-t mx-t-partial">Partly checked</span></dt><dd>The test skipped some parts</dd></div>
+			<div><dt><span class="mx-t mx-t-pass">Passed (notes)</span></dt><dd>From notes before the first recorded test</dd></div>
+			<div><dt><span class="mx-t mx-t-none">No record</span></dt><dd>No record of a radio test</dd></div>
+		</dl>
+		<fieldset class="mx-cols" hidden>
+			<legend>Show these radios</legend>
+			<div class="mx-col-list">{{columns}}</div>
+			<label class="mx-diff"><input type="checkbox" id="mx-diff"> Show only the features that are different</label>
+		</fieldset>
+	</div>
+	<div class="mx-scroll" tabindex="0" role="region" aria-labelledby="matrix-title">
+{{matrix}}
+	</div>
+</section>
+
+<section class="wrap section hx-radios" id="radios" aria-labelledby="radios-title">
+	<h2 id="radios-title">Each radio</h2>
+	<ul class="hx-jump">{{jump}}</ul>
+{{radios}}
+</section>
+
+<section class="wrap section mx-about" aria-labelledby="about-title">
+	<h2 id="about-title">Where the facts come from</h2>
+	<ul>
+		<li>Names, hardware and limits: the board files of each radio.</li>
+		<li>Features: the build settings of {{name}}, the same settings that the release build uses.</li>
+		<li>Releases: the release packages on GitHub. The site makes sure that each package is correct before it uses it.</li>
+		<li>Radio tests: the records in <code>docs/testing/results</code>. Each record names its date, its firmware and its features.</li>
+		<li>Recovery: the recovery words of each radio. These are the same words as on <a href="../help/index.html">Recovery and support</a>.</li>
+	</ul>
+	<p>{{stamp}} The same facts are in <a href="{{data}}"><code>compatibility.json</code></a>.</p>
+	<p>Is a fact incorrect? Tell us in the community or open an issue. Give the radio, its version screen and the release.</p>
+</section>
+</main>

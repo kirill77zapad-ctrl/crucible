@@ -10,7 +10,7 @@
 # Placeholders: {{docs}} is the documentation base URL, {{boards/<id>}} a radio's maker and model, {{radios}} the list
 # of Crucible radios. Answers use only hosts in the simulator's faq.allowed_hosts and never an @.
 
-version = 5
+version = 6
 reviewed = "2026-12-14"
 docs = "https://tinker.wc8mi.net/crucible/docs/"
 
@@ -95,6 +95,15 @@ any = { did = 1, each = 2, every = 2, all = 1, feature = 2, my = 1, air = 1 }
 need = 2
 none = []
 answer = "No. Many features have host tests only. The release notes and the pages tell you what has tests on air. Report a problem when a feature does not operate on your radio. Refer to Questions and answers: {{docs}}faq.html#did-each-feature-get-a-test-on-my-radio"
+
+[[faq]]
+id = "compare-radios"
+source = "site/crucible/docs/radios.md#compatibility-and-tests"
+all = [["compare", "comparison", "matrix", "table", "record", "records", "evidence"], ["radio", "radios", "feature", "features", "test", "tests", "version", "versions"]]
+any = { compare = 2, comparison = 2, matrix = 2, record = 2, records = 2, evidence = 2, which = 1, tested = 1, where = 1 }
+need = 2
+none = ["channel", "csv", "backup", "restore"]
+answer = "Radio compatibility compares each Crucible radio and each version of it: features, releases, recovery and the tests that people did, with the date and the firmware of each test: https://tinker.wc8mi.net/crucible/compatibility/index.html Refer to Radios: {{docs}}radios.html#compatibility-and-tests"
 
 # Replies that are not FAQ answers: a request for missing facts, a deferral to a person, the compatibility answers.
 # They never contain message text. {{case}} is the private case id, {{name}} a radio's maker and model, {{check}} the
