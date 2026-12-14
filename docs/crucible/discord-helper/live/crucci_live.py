@@ -35,7 +35,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 API = 'https://discord.com/api/v10'
 GATEWAY = 'wss://gateway.discord.gg/?v=10&encoding=json'
 INTENTS = (1 << 0) | (1 << 9)	# GUILDS, GUILD_MESSAGES; no privileged intent (a mention carries its content)
-ALLOWED_HOSTS = ('tinker.wc8mi.net', 'github.com', 'radiofoundry.org')
+# one list of the hosts a reply may link to: the knowledge's, built from the simulator's data.js
+with open(os.path.join(HERE, 'knowledge.json'), encoding='utf-8') as _f:
+	ALLOWED_HOSTS = tuple(json.load(_f)['allowed_hosts'])
 MAX_REPLY = 1900
 INVISIBLE = re.compile('[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F­​-‏‪-‮'
 	'⁠-⁤⁦-⁩﻿￹-￻]')
