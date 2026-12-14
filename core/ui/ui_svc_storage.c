@@ -2294,7 +2294,11 @@ static void save_target_job(void *ctx)
 	}
 	// A contact record that couldn't be read counts as not stored: nothing is written then
 	target_find_t f = { .id = job.id, .group = !job.private_call, .ts = job_ch.timeslot == 2 ? 2 : 1 };
-	codeplug_contacts_each(target_find_one, &f);
+	if (!codeplug_contacts_each(target_find_one, &f)) {
+		// A block not read may hold the better contact: write nothing, the target stays for now
+		save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
+		return;
+	}
 	uint16_t found = f.index;
 	if (found == 0) {
 		save_failed(TRN(STORE_ERR_TARGET_NOT_STORED, "Not a stored contact: for now only"));

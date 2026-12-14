@@ -7624,14 +7624,14 @@ msgid "Couldn't read the channel: for now only"
 msgstr "Erreur lecture canal"
 
 #: core/ui/ui_svc_storage.c
-msgctxt "STORE_ERR_TARGET_NOT_STORED"
-msgid "Not a stored contact: for now only"
-msgstr "Contact non stocké"
-
-#: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_TARGET_NOT_WRITTEN"
 msgid "Codeplug not written: for now only"
 msgstr "Codeplug non écriture"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_ERR_TARGET_NOT_STORED"
+msgid "Not a stored contact: for now only"
+msgstr "Contact non stocké"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_RESET_SETTINGS"

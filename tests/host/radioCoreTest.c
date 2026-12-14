@@ -974,10 +974,14 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 	*out = contacts[index - 1];
 	return true;
 }
+static uint16_t contacts_fail_at;	// a contact block that can't be read from this index on (0: none)
 bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 {
 	contact_t c;
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
+		if (contacts_fail_at != 0 && i >= contacts_fail_at) {
+			return false;
+		}
 		if (!fn(i, codeplug_contact(i, &c) ? &c : NULL, ctx)) {
 			break;
 		}
@@ -7835,6 +7839,34 @@ static void test_ts_contact_override(void)
 	storage_job_poll();
 	run(100);
 	CHECK(chans[4].contact == 6 && !d->target_manual && d->target_id == 3300 && d->ts == 2 && n_ev == 0);
+	// A contact read that fails after a contact on the other slot and before the one without an override: nothing is
+	// written, the target stays for now and the radio says so (the first one found would have moved the slot)
+	chans[4].contact = 1;
+	reload_channel();
+	CHECK(ui_svc_talk_to(3300, false, UI_TALK_TEMPORARY));
+	run(20);
+	contacts_fail_at = 6;
+	int w0 = cp_writes;
+	n_ev = 0;
+	CHECK(ui_svc_talk_to(3300, false, UI_TALK_PERMANENT));
+	storage_job_poll();
+	run(100);
+	contacts_fail_at = 0;
+	CHECK(cp_writes == w0 && chans[4].contact == 1 && d->target_manual && d->target_id == 3300 && d->ts == 2);
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED &&
+	      strcmp(tr_en(last_ev.why), "Codeplug not written: for now only") == 0);
+	// One without an override before the failure: taken at once, the rest not read
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_TEMPORARY));
+	run(20);
+	contacts_fail_at = 4;
+	n_ev = 0;
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
+	storage_job_poll();
+	run(100);
+	contacts_fail_at = 0;
+	CHECK(chans[4].contact == 3 && !d->target_manual && d->target_id == 9 && n_ev == 0);
+	chans[4].contact = 6;
+	reload_channel();
 	// Only a contact with an override has the ID: it is stored as before, and the radio says the slot changed
 	CHECK(ui_svc_talk_to(3200, false, UI_TALK_PERMANENT));
 	storage_job_poll();

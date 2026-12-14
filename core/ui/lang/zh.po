@@ -7626,14 +7626,14 @@ msgid "Couldn't read the channel: for now only"
 msgstr "信道读取失败：仅临时"
 
 #: core/ui/ui_svc_storage.c
-msgctxt "STORE_ERR_TARGET_NOT_STORED"
-msgid "Not a stored contact: for now only"
-msgstr "非已存联系人：仅临时"
-
-#: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_TARGET_NOT_WRITTEN"
 msgid "Codeplug not written: for now only"
 msgstr "电台频率未写入：仅临时"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_ERR_TARGET_NOT_STORED"
+msgid "Not a stored contact: for now only"
+msgstr "非已存联系人：仅临时"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_RESET_SETTINGS"

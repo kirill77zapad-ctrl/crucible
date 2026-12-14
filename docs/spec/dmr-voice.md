@@ -105,7 +105,9 @@ second contact for the talkgroup: the contact editor takes the same ID on anothe
 A permanent talk target (`ui_svc_save_talk_target`) becomes a stored contact with its ID and kind. The target for now
 used the channel's slot, so the save takes, of the contacts with that ID, the first without an override, else the
 first whose override is the channel's slot, else the first one (whose override then moves the slot, with the note
-above). Before, the first one found was taken, and a TS1 copy of a talkgroup listed first moved a TS2 memory to TS1.
+above). Before, the first one found was taken, and a TS1 copy of a talkgroup listed first moved a TS2 memory to TS1. A
+contact read that fails before the search ends writes nothing: the target stays for now, with "Codeplug not written:
+for now only".
 
 TX time-out: the channel's codeplug TOT (15 s units) when it has one, else the radio's (180 s by default). It counts
 from the PTT press, including channel access and the talk permit hold, and continues after release while voice is
