@@ -204,7 +204,7 @@ export function nxdnSection(api, { radio }) {
 		if (bad > SHOWN) list.push(h("li", {}, t("editor.nxdn.more_problems", { n: bad - SHOWN })));
 		status.replaceChildren(...[h("p", { class: "rid-summary" }, lines.join(" ")),
 			list.length ? h("ul", { class: "small nxdn-problems" }, ...list) : null,
-			...more.map((x) => h("p", { class: proj.reduced ? "rid-summary warn" : "rid-summary" }, x)),
+			...more.map((x) => h("p", { class: "rid-summary" }, x)),
 			why ? h("p", { class: "rid-summary bad" }, why) : null].filter(Boolean));
 		add.hidden = false;
 		add.disabled = !!why;

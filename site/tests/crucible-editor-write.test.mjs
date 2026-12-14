@@ -642,6 +642,92 @@ test("an NXDN change on a file's own DMR database is asked first, then replaces 
 	assert.deepEqual(nxdn.read(b.spi).units, [{ id: 5, call: "N5FILE" }]);
 });
 
+test("NXDN callsigns on a blank codeplug go to a blank radio at page 1, with no DMR header written", async () => {
+	const e = editor();
+	const r = new FakeCpsRadio({ board: "r", image: codeplug("BRAVO", 9990002, 2).bytes, uid: 0x22, ...NXDN_FW });
+	e.open(codeplug("ALPHA", 9990001, 1));
+	e.plug(r);
+	nxdn.place(e.model().base, CALLS);
+	e.ctx.iddbEdited("nxdn");
+	await e.ask();
+	const x = e.form.choose();
+	assert.equal(x.scope.scope, NXDN_ONLY);
+	assert.equal(x.proj.start, 4096);
+	const sent = sectors(e);
+	await e.write({ ...NONE, iddb: true });
+	assert.equal(e.said, "editor.write.done_parts", "the codeplug's other parts left as the radio has them");
+	assert.ok(sent.length && !sent.includes(0x50000), "the DMR header's sector is never written");
+	assert.ok(r.spi.subarray(0x50000, 0x50020).every((v) => v === 0xFF), "no dummy DMR database");
+	assert.equal(readHeader(r.spi), null);
+	assert.deepEqual(nxdn.read(r.spi).units, CALLS);
+	assert.equal(nxdn.read(r.spi).start, 4096);
+});
+
+test("NXDN callsigns from a codeplug without DMR go after an existing radio's DMR database, which stays byte for byte", async () => {
+	const e = editor(), b = withBoth();
+	const was = db(b.spi);
+	e.open(codeplug("ALPHA", 9990001, 1));
+	e.plug(b);
+	nxdn.place(e.model().base, [{ id: 3101, call: "N3101" }]);	// placed at page 1 in the codeplug: re-planned at the write
+	e.ctx.iddbEdited("nxdn");
+	await e.ask();
+	const x = e.form.choose();
+	assert.equal(x.scope.scope, NXDN_ONLY);
+	assert.equal(x.proj.start, nxdn.start(b.spi), "after the radio's DMR database, never page 1");
+	const sent = sectors(e);
+	e.confirm = null;
+	await e.write({ ...NONE, iddb: true });
+	// the radio's two callsigns weren't read here: the write says how many go
+	assert.deepEqual(await yesToAll(e), ["editor.callerid.loss_count"]);
+	assert.equal(e.said, "editor.write.done_parts");
+	assert.ok(!sent.some(dmrSector(b.spi)), "no DMR sector");
+	assert.deepEqual(db(b.spi), was);
+	assert.equal(readHeader(b.spi).count, 2);
+	assert.deepEqual(nxdn.read(b.spi).units, [{ id: 3101, call: "N3101" }]);
+	// DMR ID 3101 isn't in the radio's database: the same number stays two stations
+	assert.ok(!DB.some((d) => d.id === 3101));
+});
+
+test("a smaller radio: DMR goes whole, fewer NXDN callsigns are asked first, and nothing is written before the answer", async () => {
+	const e = editor(), b = B(NXDN_FW);
+	const file = withDb(codeplug("ALPHA", 9990001, 1));
+	nxdn.place(file, Array.from({ length: 600 }, (_, i) => ({ id: i + 1, call: `N${i + 1}` })));
+	e.open(file);
+	e.plug(b);
+	// the radio's room ends 100 records of width 4 after the directory's header page
+	const start = nxdn.start(file.bytes);
+	Object.defineProperty(e.S.conn.transport, "end", { value: 0x50000 + start + 4096 + 100 * 6 });
+	const before = b.spi.slice();
+	await e.ask();
+	e.form.ticked.iddb = true;
+	const x = e.form.choose();
+	assert.equal(x.tooBig, false, "DMR fits: nothing is cut from it");
+	assert.equal(x.proj.reduced, true);
+	assert.equal(x.proj.kept.length, 100);
+	await e.write({ ...NONE, iddb: true });
+	assert.ok(e.reduced, "asked which NXDN callsigns to keep");
+	assert.equal(e.reduced.x.proj.kept.at(-1).id, 100, "the lowest unit IDs");
+	assert.ok(equal(b.spi, before), "nothing written before the answer");
+});
+
+test("after a swap the codeplug's DMR database is not the new radio's: replacing it is asked, and cancel writes nothing", async () => {
+	const e = editor(), a = withBoth();
+	e.plug(a);
+	await e.read();
+	nxdn.place(e.model().base, [{ id: 8, call: "N8SWAP" }]);
+	e.ctx.iddbEdited("nxdn");
+	// another radio on the same cable, with another DMR database
+	const other = withDb(codeplug("CHARLIE", 9990003, 3), [{ id: 9990003, text: "CHARLIE" }]);
+	const b = new FakeCpsRadio({ board: "r", image: other.bytes, uid: 0x33, ...NXDN_FW });
+	e.swap(b);
+	const before = b.spi.slice();
+	await e.ask();
+	e.confirm = null;
+	await e.write({ iddb: true });
+	assert.ok(e.confirm, "asked first");
+	assert.ok(equal(b.spi, before), "cancel: nothing written");
+});
+
 test("undo and drafts keep whether the DMR database or only the directory changed", () => {
 	const e = editor(), m = decode(withDb(codeplug("ALPHA", 9990001, 1)));
 	e.ctx.load(m, "file");

@@ -1244,7 +1244,7 @@ function duration(s) {
 	return s < 90 ? t("editor.about_seconds", { n: Math.ceil(s / 5) * 5 }) : t("editor.about_minutes", { n: Math.round(s / 60) });
 }
 
-// The ID database a read skipped, read now into the codeplug (the DMR ID Database tab's button)
+// The ID database a read skipped, read now into the codeplug (the Caller ID tab's button)
 // The radio on the line holds the codeplug last read from it (img): its regions read again and compared
 async function sameCodeplug(c, img) {
 	const now = await withProgress(t("editor.reading", { radio: c.radio.name }), (bar, signal) =>

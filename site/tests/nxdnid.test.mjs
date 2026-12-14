@@ -480,6 +480,78 @@ test("the fast protocol's fallback to the CPS keeps an NXDN change to the direct
 	await again.s.close();
 });
 
+test("a blank radio: NXDN callsigns alone at page 1, no DMR header written, fast and CPS, read back by the radio's lookup", async () => {
+	for (const features of [null, "FM,DMR,IDDB_COMPACT,NXDN_ID_LOOKUP"]) {
+		const s = simRadio(["--populate", ...(features ? ["--features", features] : [])]);
+		const tr = new CpsSerial(s);
+		await tr.identify(RADIOS);
+		assert.equal(!!tr.fast, !features);
+		const have = await tr.read();
+		assert.equal(iddb.readHeader(have.bytes), null);
+		const want = have.clone();
+		const list = units(700, 2, 4);
+		nxdn.place(want, list, tr.end);
+		assert.equal(nxdn.headAddr(want.bytes), AREA1 + 4096);
+		const sent = recordWrites(tr);
+		const r = await tr.write(want, have, { iddb: NXDN_ONLY });
+		await tr.verify(want, r.plan);
+		await tr.finish();
+		assert.ok(!sent.includes(AREA1), "the DMR header's block never written");
+		const flash = await s.close();
+		assert.ok(flash.subarray(AREA1, AREA1 + 32).every((v) => v === 0xFF), "no dummy DMR database");
+		assert.deepEqual(lookups(flash, [2], [2, 6, 3]), ["iddb count 0", "iddb 2 -", "nxdn count 700", `nxdn 2 "${list[0].call}"`,
+			`nxdn 6 "${list[1].call}"`, "nxdn 3 -"]);
+	}
+});
+
+test("the fast protocol's fallback cut short and tried again: no DMR sector either time, the DMR database byte for byte", async () => {
+	let flash = await radioWithBoth();
+	let { s, tr } = await radioFrom(flash);
+	const before = await tr.read();
+	const dmr = dmrSectors(before), was = dmrBytes(before);
+	const next = before.clone();
+	const list = units(2000, 5, 3);
+	nxdn.place(next, list, tr.end);
+	tr.fastWrite = async () => { throw new FastError("BEGIN", 0, REASON.RANGE); };
+	let sent = recordWrites(tr);
+	const ctrl = new AbortController();
+	let steps = 0;
+	await assert.rejects(tr.write(next, before, { iddb: NXDN_ONLY, signal: ctrl.signal, progress: () => { if (++steps === 3) ctrl.abort(); } }),
+		(e) => e.code === "stopped");
+	assert.ok(sent.length && !sent.some((a) => dmr.has(a)), "no DMR sector on the cut write");
+	flash = await s.close();
+	assert.deepEqual(lookups(flash, [1000], [5]), ["iddb count 3000", 'iddb 1000 "D1000 Name"', "nxdn count 0", "nxdn 5 -"]);
+	({ s, tr } = await radioFrom(flash));
+	const now = await tr.read();
+	assert.deepEqual(dmrBytes(now), was, "after the cut");
+	tr.fastWrite = async () => { throw new FastError("BEGIN", 0, REASON.RANGE); };
+	sent = recordWrites(tr);
+	const r = await tr.write(next, now, { iddb: NXDN_ONLY });
+	await tr.verify(next, r.plan);
+	await tr.finish();
+	assert.ok(!sent.some((a) => dmr.has(a)), "no DMR sector on the retry");
+	flash = await s.close();
+	assert.deepEqual(lookups(flash, [1000], [5, 8]), ["iddb count 3000", 'iddb 1000 "D1000 Name"', "nxdn count 2000", `nxdn 5 "${list[0].call}"`, `nxdn 8 "${list[1].call}"`]);
+	({ s, tr } = await radioFrom(flash));
+	assert.deepEqual(dmrBytes(await tr.read()), was, "after the retry");
+	await s.close();
+});
+
+test("the directory alone is checked again at the write: placement after the live DMR header, and inside the room", async () => {
+	const flash = await radioWithBoth();
+	const { s, tr } = await radioFrom(flash);
+	const before = await tr.read();
+	const want = before.clone();
+	nxdn.place(want, units(50), tr.end);
+	const sent = recordWrites(tr);
+	// a room smaller than the directory: refused before anything is sent
+	const small = Object.create(Object.getPrototypeOf(tr), Object.getOwnPropertyDescriptors(tr));
+	Object.defineProperty(small, "end", { get: () => nxdn.extent(want.bytes) - 1 });
+	await assert.rejects(small.write(want, before, { iddb: NXDN_ONLY }), (e) => e.code === "iddb_too_big" || e.code === "nxdn_no_place");
+	assert.deepEqual(sent, []);
+	await s.close();
+});
+
 test("an NXDN write placed after a missing or stale DMR header is refused before anything is sent, fast or CPS", async () => {
 	for (const features of [null, "FM,DMR,IDDB_COMPACT,NXDN_ID_LOOKUP"]) {
 		const flash = await radioWithBoth(features);
