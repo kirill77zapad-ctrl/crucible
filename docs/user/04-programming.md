@@ -29,10 +29,11 @@ server: files, the codeplug and your RadioID API key stay on your computer.
    programming cable. The radio must be in USB serial mode, not USB network mode.
 2. Choose **Read from Radio**. The browser lists the radio's USB port and any programming cable; choose the radio's.
    The editor tells from the port which of the two it is.
-   When the radio's DMR ID database, or its NXDN callsigns, would take 20 seconds or more to read (megabytes over the
-   programming cable), the editor first says how long and asks whether to read them too. Skip them unless you want
-   to edit them or keep them in a saved file: a write then leaves them on the radio as they are. The
-   **Caller ID** tab can read the database later, or remove it without reading it.
+   When the radio's DMR ID database would take 20 seconds or more to read (megabytes over the programming cable),
+   the editor first says how long and asks whether to read it too. Skip it unless you want to edit it or keep it in
+   a saved file, and a write then leaves it on the radio as it is. The editor reads the radio's NXDN callsigns
+   either way, so a later write keeps them unless you change them. The **Caller ID** tab can read the database
+   later, or remove it without reading it.
 3. Edit the codeplug.
 4. Choose **Write to Radio**. The editor compares the codeplug with the radio's and writes only the bytes that
    changed. It shows how many bytes and about how long it takes, then writes and verifies them. The radio loads the
@@ -122,7 +123,7 @@ TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
 | RX Group Lists | The talkgroups each channel listens to |
 | DTMF Contacts, APRS | DTMF contacts and APRS configurations |
 | Systems | Trunked systems and the identity of other digital modes: sites, control channels, channel plans and keys. Shown when the radio reports such a mode, or the codeplug has one ([below](#digital-modes-and-systems)) |
-| Caller ID | Names for DMR IDs that aren't contacts, built from RadioID.net ([below](#dmr-id-database-and-contacts-from-radioidnet)), and callsigns for NXDN unit IDs ([nxdn-iddb.md](../spec/nxdn-iddb.md)) |
+| Caller ID | Names for DMR IDs that aren't contacts, built from RadioID.net ([below](#dmr-id-database-and-contacts-from-radioidnet)), and callsigns for NXDN unit IDs ([nxdn-iddb.md](../spec/nxdn-iddb.md)). A saved file holds only the NXDN callsigns placed for the radio; export the full list with **Export NXDN List** before opening another file |
 | Problems | Errors and warnings, each with a link to the record |
 
 In a table, double-click a cell or type on it to edit it in place. The RX Tone and TX Tone fields list the CTCSS tones

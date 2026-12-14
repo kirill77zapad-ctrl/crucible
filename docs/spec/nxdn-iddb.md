@@ -17,11 +17,13 @@ browser and never sent anywhere. The directory is stored in the space of the DMR
 - Tests: `tests/host/nxdnIddbTest.c` (the radio's reading), `tests/host/callerNameTest.c` built as
   `callerNameNxdnTest` (the cache), `site/tests/nxdnid.test.mjs` (the editor's encoder against the radio's lookup
   through `cpsSim --nxdn`, and writes of the directory alone, cut short and tried again, over the fast protocol, the
-  CPS and the CPS fallback; the firmware gate of 5.4 on each of them, `cpsSim --release`),
-  `site/tests/crucible-editor-nxdn-gate.test.mjs` (the section's gate and a stale preview),
-  `site/tests/crucible-editor-callerid.test.mjs` (the plan: exact fits, widths, each DMR layout, the radios' rooms, DMR
-  growth to zero and back, the answer to a reduction, undo, drafts, export, the read prompt without a DMR database),
-  `site/tests/crucible-editor-write.test.mjs` (Write to Radio to firmware the gate refuses), `tests/host/nxdnIddbReadTest.py` (`tools/nxdn_iddb_read.py` against the radio's lookup
+  CPS and the CPS fallback; the firmware gate of 5.4 on each of them, `cpsSim --release`; the radio's callsigns read
+  alone and the headers checked again before sending, 6.3), `site/tests/crucible-editor-nxdn-gate.test.mjs` (the
+  section's gate and a stale preview), `site/tests/crucible-editor-callerid.test.mjs` (the plan: exact fits, widths,
+  each DMR layout, the radios' rooms, DMR growth to zero and back, the answer to a reduction and when it is taken,
+  undo, drafts, export, the read prompt and a skipped DMR database), `site/tests/crucible-editor-write.test.mjs`
+  (Write to Radio: firmware the gate refuses, losses by unit ID, the radio's callsigns kept, a radio changed or
+  plugged in again while a question waited), `tests/host/nxdnIddbReadTest.py` (`tools/nxdn_iddb_read.py` against the radio's lookup
   after each DMR layout), `tests/hil/test_nxdn_iddb.py` (a radio's directory against its lookup).
 
 ## 1. Namespace
@@ -162,13 +164,10 @@ TFTP (`tftp.md` 5) carries the DMR database only: `codeplug.bin` ends at the DMR
 in another page leaves the directory where the radio no longer looks; it reads as none.
 
 Reading a radio reads the directory with the DMR database: its header after the DMR header, then its records. When
-the two would take 20 s or more, the read asks first, also for a radio with a directory and no DMR database. A read
-that skips them keeps what it left on the radio (the DMR database's names, the directory's callsigns): the codeplug
-holds neither, Write to Radio leaves both, and the Caller ID tab says so. A change to the directory alone keeps the
-DMR database unread.
-
-Every write reads the radio's DMR header and the directory's header first. A write that would leave out callsigns
-the radio holds asks first: by unit ID when this session read them, else by count.
+the DMR database would take 20 s or more, the read asks first; the directory is read in any case. A read that skips
+the DMR database reads the directory alone (6.3): the codeplug holds the radio's callsigns and no DMR database, and
+Write to Radio leaves the radio's DMR database as it is. A change to the directory alone keeps the DMR database
+unread.
 
 An erased directory header (a removal) is written only where the radio would look for it inside its room.
 
@@ -242,8 +241,44 @@ The answer is one undo step. A plan made on another image than the model's when 
 change while the question waited) is never applied. Removing the DMR database never reduces the directory; the
 section then offers to place more callsigns (`cap` none), planned and asked again like an import.
 
+Every plan and its answer go through one path (`app.js` `runPlan`). The answer is taken only when the same change,
+planned again at that moment, gives the same projection on the same codeplug image, connection and room. Otherwise
+nothing changes, and the editor says so (`editor.callerid.plan_stale`).
+
+After a read that skipped the radio's DMR database, the codeplug has none of its own: the section measures the room
+after the radio's DMR header as read (`planNxdn` `measure`), so an import shows its exact exclusions before it
+changes anything. The callsigns kept are placed in the codeplug after its own (no) DMR database.
+
 A write plans the projection again against the radio: for a full replacement after the codeplug's DMR database, for
 the directory alone after the radio's live DMR header (5.3), in the radio's own room. When fewer fit there than the
 source asks for (a smaller radio, a larger DMR database on the radio), the write stops before anything is sent and
 asks; the answer changes the codeplug's `cap`, and the write is planned again.
+
+### 6.3 The radio's callsigns
+
+The editor never takes the radio's callsigns from an earlier read, a count or a header alone: two directories with
+the same start and count can hold other units. It reads them alone (`transport.js` `readNxdnLive`): the DMR header,
+the directory's header after it, then the directory's records, and none of the DMR database's. It checks them as the
+radio does (3: header CRC, records CRC, width, count) and inside the radio's room:
+
+| State | What it means | What a write does |
+|---|---|---|
+| none | No directory header | Nothing to lose |
+| ok | The radio's units, one by one | Losses are named by unit ID |
+| bad | A header whose records fail their CRC or end past the room | Refused (`editor.callerid.radio_bad_write`), unless an NXDN import or removal made here replaces them, after saying how many |
+
+It reads them at a read that skips the DMR database, and at every write that may carry caller ID data (the ID
+database box offered or a caller ID change made). With the fast protocol, only the blocks whose CRC differs from the
+image last read move.
+
+When nothing here asked to change the radio's callsigns (no NXDN import or removal, and the codeplug has none), the
+write keeps the radio's: they are the source, placed again after the DMR database the write leaves. A DMR import, a
+file with a DMR database and no callsigns, or a Cut to Fit never drops them unasked. When fewer fit, the write asks
+as in 6.2, and the answer makes the radio's list the codeplug's source, whole, with its `cap`.
+
+The write keeps the key of the caller ID data it was planned on (`callerIdKey`: the DMR header and the directory's
+header, records CRC included). Just before anything is sent, after every question, the transport reads both headers
+again and refuses a write planned on other data (`callerid_changed`). Before that, the editor refuses caller ID data
+planned on another connection (a radio plugged in again while a question waited). Firmware support (5.4) and the
+room are checked again at that point, on every path.
 
