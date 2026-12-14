@@ -25,10 +25,12 @@ h2 { margin: 0 0 10px; font-size: 16px; }
 /* The working screen: the controls on the left, the radio status and the capture log on the right, so the stop
    button, the markers and the log share the first view even at the window's minimum size. The details follow. */
 main { flex: 1; min-height: 0; overflow-y: auto; container-type: size; padding: 12px 20px 20px; display: grid; gap: 12px;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: start; align-content: start; }
+	grid-template-columns: minmax(0, 1fr); align-content: start; }
+/* A sticky box stops at its parent's edge, not its grid row's: the capture panel's parent holds only this row, so the
+   panel scrolls away with it instead of covering the review and the live values */
+.work { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: start; min-width: 0; }
 .controls { display: grid; gap: 12px; min-width: 0; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0; }
-#export-card, .live-card { grid-column: 1 / -1; }
 .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 .row.wrap, .card:not(#export-card) > .row { flex-wrap: wrap; }
 .marks-row .mark { flex: 1 1 auto; }
@@ -108,13 +110,14 @@ button:focus-visible, select:focus-visible, input:focus-visible, pre:focus-visib
 /* Narrow windows keep two columns down to the window's minimum; below that, one column with the log after the
    controls */
 @media (max-width: 700px) {
-	main { grid-template-columns: 1fr; container-type: normal; }
+	main { container-type: normal; }
+	.work { grid-template-columns: 1fr; }
 	.capture { position: static; height: 420px; }
 }
 /* The window's narrower sizes: equal columns and tighter controls, so the markers stay in the first view */
 @media (min-width: 701px) and (max-width: 860px) {
-	main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-	.controls { gap: 8px; }
+	.work { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+	.controls, .work { gap: 8px; }
 	.card { padding: 8px 12px; }
 	h2 { margin-bottom: 6px; }
 	.row { gap: 6px; margin: 4px 0; }

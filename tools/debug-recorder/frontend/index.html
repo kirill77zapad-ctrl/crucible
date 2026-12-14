@@ -20,6 +20,9 @@
 </header>
 
 <main>
+	<!-- The first view: the controls and the capture panel. The panel sticks within this row only, so the review and
+	     the live values below scroll into view clear of it -->
+	<div class="work">
 	<div class="controls">
 	<section class="card" id="conn-card" aria-labelledby="h-conn">
 		<h2 id="h-conn">1. Connect the radio</h2>
@@ -94,6 +97,7 @@
 		<ol id="log" class="log" role="log" aria-live="off" aria-labelledby="h-log" tabindex="0"></ol>
 		<p id="log-empty" class="muted log-empty">Samples, markers and connection changes show here while recording.</p>
 	</section>
+	</div>
 
 	<section class="card" id="export-card" aria-labelledby="h-exp" hidden>
 		<h2 id="h-exp">4. Review and save</h2>
