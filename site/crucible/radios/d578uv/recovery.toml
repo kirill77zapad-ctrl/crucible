@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The recovery words for this radio (tools/crucible_site.py help_page: the Recovery by radio part of help/index.html).
+# restore_state: "site" (the Crucible site has the steps), "maker" (the manufacturer's tool, steps in the docs) or
+# "unconfirmed" (no confirmed way: the page says so and sends the visitor to a person). Never copy another radio's
+# steps here: each line comes from this radio's own records, named in the comment above it.
+# One radio, two MCUs (board.toml [[hardware.variants]]; boards/d578uva): each version has its own block. The facts
+# for both: board.toml flash (no backup, the vendor update mode is never written), anytoneui.js (install only, no
+# backup task), docs/spec/hardware-anytone.md 3 (separate GD and AT files; the CPS refuses the other one) and the
+# baseband that runs the DMR vocoder itself (hardware-anytone.md, summary)
+codec = "The DMR chip of this radio has its own voice codec. The installer does not use a firmware file for the codec. If DMR has no voice, ask a person."
+limits = [
+	"Open the version screen of the radio first. **GD_Ver** is the GD32 version. **AT_Ver** is the AT32 version.",
+	"The site makes no backup of this radio. Save your channels with the CPS of AnyTone before the install.",
+	"The radio is a mobile radio. Use a 13.8 V power supply. Update mode starts when you connect the power cable.",
+]
+
+# board.toml [[hardware.variants]] GD: "To go back, write the manufacturer's firmware file through the factory update
+# mode"; flash.help.fix.stock_at (.CDD, .CDI and .spi of one version); crucible.toml [[experimental]] d578uv
+[[variant]]
+code = "GD"
+title = "GD32 version (GD_Ver)"
+restore_state = "site"
+restore = "Put the radio in update mode. In the installer, click **Troubleshooting**, then **Restore Original Firmware**. Select the AnyTone files of one version for the GD32 version: `.CDD`, `.CDI` and `.spi`. The update mode of the radio does not change."
+
+# board.toml [[hardware.variants]] AT: the factory update mode is never written, so a radio that does not start still
+# returns through it; level bring-up; "Other AT32 radios have not been reported yet"
+[[variant]]
+code = "AT"
+title = "AT32 version (AT_Ver)"
+restore_state = "site"
+restore = "Put the radio in update mode. In the installer, click **Troubleshooting**, then **Restore Original Firmware**. Select the AnyTone files of one version for the AT32 version: `.CDD`, `.CDI` and `.spi`. The update mode of the radio does not change."
+limits = [
+	"The AT32 version has early tests only. Reports come from AT-D578UVIII Plus radios only.",
+	"The files of the GD32 version do not operate on this version.",
+]

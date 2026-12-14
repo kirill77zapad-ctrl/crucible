@@ -143,10 +143,15 @@ h3 { font-weight: 650; }
 	.cx-nav { order: 3; flex-basis: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0;
 		margin: 0 -.55rem; padding-bottom: .3rem; }
 	.cx-nav a { min-height: 44px; padding: 0 .55rem; white-space: nowrap; }
+	/* a count that does not fill the last row: its last link takes the rest of the row */
+	.cx-nav > :last-child:nth-child(3n+1) { grid-column: 1 / -1; }
+	.cx-nav > :last-child:nth-child(3n+2) { grid-column: span 2; }
 	.cx-band .theme-toggle { width: 44px; height: 44px; }
 }
 @media (max-width: 24rem) {
 	.cx-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.cx-nav > :last-child:nth-child(n) { grid-column: auto; }
+	.cx-nav > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 13rem) {
 	.cx-nav { grid-template-columns: 1fr; }
@@ -290,3 +295,11 @@ h3 { font-weight: 650; }
 .ed-target-note .ed-flag { display: inline-block; margin-right: 0.25rem; padding: 0.05rem 0.45rem; border-radius: var(--radius-sm);
 	background: var(--warn); color: var(--bg); font-size: 0.75rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
 .ed-target-note { color: var(--text); }
+
+/* The update page's way here (crucible_site.py HELP_LINE), under its lead */
+.cx-help { margin: var(--space-3) 0 0; }
+.cx-help a { display: inline-flex; align-items: center; gap: .5rem; min-height: 40px; font-weight: 600; }
+.cx-help svg { width: 1.2em; height: 1.2em; flex: none; }
+/* Text for screen readers only (a link's "opens in a new tab", a heading the eye does not need) */
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0);
+	white-space: nowrap; border: 0; }

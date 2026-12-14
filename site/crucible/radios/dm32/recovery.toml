@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The recovery words for this radio (tools/crucible_site.py help_page: the Recovery by radio part of help/index.html).
+# restore_state: "site" (the Crucible site has the steps), "maker" (the manufacturer's tool, steps in the docs) or
+# "unconfirmed" (no confirmed way: the page says so and sends the visitor to a person). Never copy another radio's
+# steps here: each line comes from this radio's own records, named in the comment above it.
+# docs update.md "Return to the manufacturer's firmware" and "Restore a backup"; crucible_site.py GO_BACK (c7000-stub)
+restore_state = "site"
+restore = "Keep the backup that the installer makes. In the installer, **Troubleshooting** writes it back. **Restore** on the front page also accepts the firmware file of the manufacturer without a backup."
+# docs update.md "The voice codec"; install.toml need
+codec = "The installer usually reads the voice codec from the radio. If it cannot, it asks for the firmware file of the manufacturer."
+# CRUCIBLE.md rule 4: the DM-32UV and the DM-36 share a cable and a boot ROM stub; the loader check stops before a write
+limits = [
+	"In update mode, the green LED comes on.",
+	"This radio and one other radio use the same cable. If the site says that this is not the radio you selected, select the radio that the site names. The site stops before it writes.",
+]

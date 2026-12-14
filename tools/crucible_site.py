@@ -130,6 +130,13 @@ WORDS = {
     'flash.storage.claim.retry': 'Try again',
     'flash.nav.finish_no_channels': 'Finish without channels',
     'report.something_wrong': 'Is there a problem?',
+    # Report a Problem saves a file only (data-reporting="off"): the shared words say it never holds firmware files or
+    # backups, but the dialog offers them, selected, and the saved file holds each one left selected (report.js bundle)
+    'report.text': 'The report is a .zip file on your computer. It contains the steps of this page, the errors and the '
+                   'details of your browser. It also contains each file that you select below.',
+    'report.attach_note': 'A backup, a firmware file and the firmware of the radio contain the voice codec of the '
+                          'manufacturer. A backup also contains your channels and contacts. Clear each file before you '
+                          'share the report in public.',
     'flash.channels.reading': 'Reading the channels',
     'flash.channels.writing': 'Writing the channels',
     'flash.channels.done': 'Your channels are on the radio: {counts}.',
@@ -322,7 +329,9 @@ CARD_PAGE = {'install': {'title': 'Install Crucible',
              'backup': {'title': 'Make a backup',
                         'lead': 'Save the firmware, channels, settings and calibration of the radio in a file.'},
              'restore': {'title': 'Restore',
-                         'lead': 'Put a backup file back on the radio.'}}
+                         'lead': 'Put a backup file back on the radio.'},
+             'help': {'title': 'Troubleshooting',
+                      'lead': 'Select the problem. The installer shows the recovery for your radio.'}}
 
 
 def backend_steps(js=ROOT / 'site' / 'static' / 'js' / 'flasher'):
@@ -696,24 +705,34 @@ def catalog_words(page, project, extra=None):
 
 # The site menu in the band: the tools beside the update flow (the mark leads home to Install and Update)
 NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('tools/voice/index.html', 'Voice'),
-       ('tools/index.html', 'Tools'), ('try/index.html', 'Try it'), ('docs/index.html', 'Docs'))
+       ('tools/index.html', 'Tools'), ('try/index.html', 'Try it'), ('docs/index.html', 'Docs'), ('help/index.html', 'Help'))
+# The recovery and support page (site/crucible/help/page.html): open to every browser, no terms, no script needed
+HELP_PAGE = 'help/index.html'
+# On a page that holds work (an install, an update, a channel file), a link to the help page opens a new tab, so the
+# work and the browser's port stay where they are: these pages have no guard against leaving
+NEW_TAB = ' target="_blank" rel="noopener"'
+NEW_TAB_NOTE = '<span class="visually-hidden"> (opens in a new tab)</span>'
 
 
-def nav(root, here=None, skip=(), extra=''):
+def nav(root, here=None, skip=(), extra='', keep=False):
     """The band's menu; root leads to the site root, here is the NAV page this page belongs to (aria-current), skip
     the pages left out (the front page's hero has its own Try it link), extra links after them (the front page's
-    GitHub link, so that phones lay the menu out as one grid)."""
-    links = ''.join(f'<a href="{root}{href}"' + (' aria-current="page"' if href == here else '') + f'>{label}</a>'
-                    for href, label in NAV if href not in skip)
+    GitHub link, so that phones lay the menu out as one grid). keep: the page holds work, so Help opens a new tab."""
+    def link(href, label):
+        tab = keep and href == HELP_PAGE
+        return (f'<a href="{root}{href}"' + (' aria-current="page"' if href == here else '') + (NEW_TAB if tab else '')
+                + f'>{label}{NEW_TAB_NOTE if tab else ""}</a>')
+    links = ''.join(link(href, label) for href, label in NAV if href not in skip)
     return f'<nav class="cx-nav" aria-label="Site">{links}{extra}</nav>'
 
 
-def shell(page, project, assets, built, root, title, body, help_more='', styles=(), own=(), terms=True, here=None):
+def shell(page, project, assets, built, root, title, body, help_more='', styles=(), own=(), terms=True, here=None, keep=False):
     """A shared site page in Crucible's head, band and foot. root leads from the page to the site root ('' or
     '../../'); body is the new body tag; help_more follows the help line in the foot; styles are the page's own
     stylesheets under static/, loaded before the shared ones; own are stylesheets under crucible/, loaded after
     crucible.css. terms sends a visitor who has not accepted the terms to them first (not on the documentation). here
-    marks the page's menu item (NAV)."""
+    marks the page's menu item (NAV). keep: the page holds work (an install, a channel file), so its help links open
+    a new tab."""
     name = html.escape(project['name'])
     head = (f'<head>\n<meta charset="utf-8">\n{CSP}\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f'<title>{title}</title>\n<meta name="description" content="{html.escape(project["tagline"])}">\n'
@@ -735,14 +754,15 @@ def shell(page, project, assets, built, root, title, body, help_more='', styles=
     page = page[:m.start()] + body + page[m.end():]
     band = ('<header class="cx-band">\n\t<div class="wrap">\n'
             f'\t\t<a class="cx-brand" href="{root or "./"}">{MARK}<span class="cx-word">{name}</span></a>\n'
-            f'\t\t{nav(root, here)}\n'
+            f'\t\t{nav(root, here, keep=keep)}\n'
             f'\t\t<button class="theme-toggle" type="button" aria-label="Switch light and dark" title="Switch light and dark">{THEME_ICON}</button>\n'
             '\t</div>\n</header>')
     m = one(r'<header class="site-header">.*?</header>', page, 'site header')
     page = page[:m.start()] + band + page[m.end():]
     repo, issues, upstream, community = (html.escape(project[k]) for k in ('repo', 'issues', 'upstream', 'community'))
     foot = ('<footer class="cx-foot">\n\t<div class="wrap">\n'
-            f'\t\t<p><strong>Help:</strong> ask in the <a href="{community}">Crucible Community on Discord</a>, or <a href="{issues}">open an issue on {html.escape(project["repo"].removeprefix("https://github.com/"))}</a>. '
+            f'\t\t<p><strong>Help:</strong> <a href="{root}{HELP_PAGE}"{NEW_TAB if keep else ""}>Recovery and support{NEW_TAB_NOTE if keep else ""}</a>. '
+            f'Ask in the <a href="{community}">Crucible Community on Discord</a>, or <a href="{issues}">open an issue on {html.escape(project["repo"].removeprefix("https://github.com/"))}</a>. '
             f'{help_more}This page sends nothing to a server.</p>\n'
             f'\t\t<p>{name} is maintained by {html.escape(project["maintainer"])}. It is based on '
             f'<a href="{upstream}">RadioFoundry</a> (MIT) and is not affiliated with it. Do not ask RadioFoundry about {name}. '
@@ -754,6 +774,14 @@ def shell(page, project, assets, built, root, title, body, help_more='', styles=
     return page[:m.start()] + foot + page[m.end():]
 
 
+# The update page's way to the help page, under its lead: always there, before any step, and in a new tab so the
+# step the visitor is on stays open (the flasher has no guard against leaving)
+HELP_LINE = (f'\n\t<p class="cx-help"><a href="{HELP_PAGE}"{NEW_TAB}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+             '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/>'
+             '<path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.6"/><path d="M12 17h.01"/></g></svg>'
+             f'<span>My radio does not start: recovery and support</span>{NEW_TAB_NOTE}</a></p>')
+
+
 def crucible_page(flash, project, assets, built):
     """The shared flasher page with Crucible's head, shell, words and switches."""
     page = catalog_words(flash, project, words)
@@ -761,10 +789,10 @@ def crucible_page(flash, project, assets, built):
     page = shell(page, project, assets, built, '', f'{name} · Update',
                  '<body class="page-flash" data-root="" data-home="" data-gl-more="More" '
                  'data-releases="releases/index.json" data-card="data/install-card.json" data-reporting="off">',
-                 'Report a Problem saves a file. Attach the file to the issue. ')
+                 'Report a Problem saves a file. Attach the file to the issue. ', keep=True)
     lead = 'Your voice codec, channels and settings stay on the radio.'
     m = one(r'(<section class="wrap section page-head">\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)', page, 'page head')
-    page = page[:m.start()] + m.group(1) + f'Update {name}' + m.group(3) + lead + m.group(5) + page[m.end():]
+    page = page[:m.start()] + m.group(1) + f'Update {name}' + m.group(3) + lead + m.group(5) + HELP_LINE + page[m.end():]
     m = one(r'<dialog id="beta-notice".*?</dialog>\s*', page, 'beta notice')
     page = page[:m.start()] + page[m.end():]
     page = page.replace('"../static/', '"static/')
@@ -949,6 +977,147 @@ def tools_page(tools, project, assets, built, published=None):
                  'Each download is a file from a GitHub release. ', own=('tools.css',), terms=False, here=TOOLS_PAGE)
 
 
+# The recovery and support page (site/crucible/help/page.html): symptoms first, then each radio's own recovery words
+# (site/crucible/radios/<id>/recovery.toml) with its update-mode steps. Every radio in crucible.toml [radios] needs
+# its file, as for the install card; a board that runs as a variant of another (board.toml variant_of) is covered by
+# its radio's file. The page holds no script it needs: help.js only sends the installer links through the browser gate
+# and the terms, as the front page does. The words are linted as the documentation (ste_lint)
+HELP_DIR = ROOT / 'site' / 'crucible' / 'help'
+RESTORE_STATES = {'site': 'Steps on this site', 'maker': 'Manufacturer’s tool', 'unconfirmed': 'Not confirmed'}
+HELP_FRAME = TOOLS_FRAME.replace('</body>', '<script type="module" src="../crucible/help.js?v={assets}"></script>\n</body>')
+
+
+def read_recovery(rid, words_dir=RADIO_WORDS):
+    """A radio's recovery.toml, checked: a restore state and its words, for the radio or for each of its versions."""
+    f = Path(words_dir) / rid / 'recovery.toml'
+    if not f.is_file():
+        raise SiteError(f'{f.relative_to(ROOT) if f.is_relative_to(ROOT) else f}: missing (every radio has its recovery words)')
+    rec = tomllib.loads(f.read_text())
+    parts = rec.get('variant') or [rec]
+    for part in parts:
+        if part.get('restore_state') not in RESTORE_STATES or not part.get('restore'):
+            raise SiteError(f'{f.name} of {rid}: restore_state must be one of {", ".join(RESTORE_STATES)}, with restore')
+    if rec.get('variant') and any(not v.get('code') or not v.get('title') for v in rec['variant']):
+        raise SiteError(f'{f.name} of {rid}: each variant has a code and a title')
+    if not rec.get('codec'):
+        raise SiteError(f'{f.name} of {rid}: no codec words')
+    return rec
+
+
+def words_html(text):
+    """recovery.toml words as HTML: **a name** (a key, a menu, a button) is bold and `a file` is code, as on the docs."""
+    out = html.escape(text, quote=False)
+    out = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', out)
+    return re.sub(r'`(.+?)`', r'<code>\1</code>', out)
+
+
+def help_radio(r, rec, names, modes, own=False):
+    """One radio's part of Recovery by radio. own: only the words of recovery.toml and this page, for the lint (the
+    experimental note and the update-mode steps are other files' words, checked where they are written)."""
+    e = words_html
+    rid = r['id']
+    note = None if own else (r.get('experimental') or {}).get('note')
+
+    def facts(part, codec=True):
+        state = part.get('restore_state')		# a radio of two versions has it in each version's part
+        rows = [f'<div><dt>Return to the manufacturer’s firmware</dt><dd><span class="hx-state hx-state-{state}">'
+                f'{e(RESTORE_STATES[state])}</span> {e(part["restore"])}</dd></div>'] if state else []
+        if codec and part.get('codec'):
+            rows.append(f'<div><dt>Voice codec</dt><dd>{e(part["codec"])}</dd></div>')
+        if part.get('limits'):
+            rows.append('<div><dt>Know this</dt><dd><ul>' + ''.join(f'<li>{e(x)}</li>' for x in part['limits']) + '</ul></dd></div>')
+        return '<dl class="hx-facts">' + ''.join(rows) + '</dl>'
+
+    out = [f'<article class="hx-radio" id="radio-{rid}" aria-labelledby="radio-{rid}-title">',
+           f'<h3 id="radio-{rid}-title">{html.escape(names[rid])}' + (' <span class="radio-flag">Experimental</span>' if note else '') + '</h3>']
+    if note:
+        out.append(f'<p class="hx-note">{e(note)}</p>')
+    out.append(facts(rec))
+    for v in rec.get('variant', []):
+        out.append(f'<section class="hx-variant" aria-labelledby="radio-{rid}-{v["code"].lower()}">'
+                   f'<h4 id="radio-{rid}-{v["code"].lower()}">{e(v["title"])}</h4>{facts(v, codec=False)}</section>')
+    steps = None if own else modes.get(rid)
+    if steps:
+        out.append(f'<details class="hx-mode"><summary>Update mode steps</summary><ol>'
+                   + ''.join(f'<li>{e(x)}</li>' for x in steps) + '</ol></details>')
+    out.append(f'<p class="hx-links"><a href="../update.html#help&amp;radio={rid}" data-flow>Open <b>Troubleshooting</b> for this radio</a>'
+               f'<a href="../docs/radios.html#{rid}">{html.escape(names[rid])} on the Radios page</a></p>')
+    out.append('</article>')
+    return '\n'.join('\t' + x for x in out)
+
+
+def help_page(project, radios, assets, built, words_dir=RADIO_WORDS, modes=None, own=False):
+    """The recovery and support page in Crucible's shell: no terms, every browser. own: the page with Crucible's own
+    words only (help_radio), for the lint."""
+    e = html.escape
+    modes = update_mode() if modes is None else modes
+    names = radio_names(radios)
+    shown = sorted((r for r in radios if not r.get('variant_of')), key=lambda r: r.get('order', 0))
+    if not shown:
+        raise SiteError('help page: no radios')
+    blocks = [help_radio(r, read_recovery(r['id'], words_dir), names, modes, own) for r in shown]
+    links = '\n'.join(f'\t\t<li><a href="#radio-{r["id"]}">{e(names[r["id"]])}</a></li>' for r in shown)
+    fill = {'name': e(project['name']), 'community': e(project['community']),
+            'issues_new': e(project['issues'].rstrip('/') + '/new/choose'), 'radios': '\n'.join(blocks), 'radio_links': links}
+    main = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m.group(1)], (HELP_DIR / 'page.html').read_text())
+    main = one(r'<main id="main" class="hx">.*</main>', main, 'help main').group(0)
+    name = e(project['name'])
+    return shell(HELP_FRAME.replace('{main}', main).replace('{assets}', e(assets)), project, assets, built, '../',
+                 f'{name} · Recovery and support', '<body class="page-help" data-root="../" data-home="../">',
+                 'This page works in each browser. ', own=('help.css',), terms=False, here=HELP_PAGE)
+
+
+def page_text(main):
+    """A page's <main> as the Markdown the STE lint reads: each block (heading, paragraph, list item, table cell, term,
+    span) one to a paragraph, the innermost first, so a title and the line under it stay two sentences; ordered items
+    as steps; bold and code kept as the lint's technical names."""
+    text = re.sub(r'<(script|style|svg)\b.*?</\1>', '', main, flags=re.S)
+    text = re.sub(r'<(?:b|strong)>(.*?)</(?:b|strong)>', r'**\1**', text, flags=re.S)
+    text = re.sub(r'<code[^>]*>(.*?)</code>', r'`\1`', text, flags=re.S)
+    tags = 'p|li|h[1-4]|td|th|dd|dt|span|summary'
+    inner = re.compile(rf'<({tags})\b([^>]*)>((?:(?!<(?:{tags}|ol|ul)\b).)*?)</\1>', re.S)
+    out = []
+
+    def take(m):
+        line = ' '.join(re.sub(r'<[^>]+>', ' ', html.unescape(re.sub(r'<br\s*/?>', ' ', m.group(3)))).split())
+        if line:
+            step = m.group(1) == 'li' and m.string.rfind('<ol', 0, m.start()) > m.string.rfind('</ol>', 0, m.start())
+            out.append(('1. ' if step else '') + line)
+        return ' '
+    while True:
+        text, n = inner.subn(take, text)
+        if not n:
+            break
+    return '\n\n'.join(out) + '\n'
+
+
+def lint_page(main, what):
+    """The page's words against ASD-STE100's checkable rules, as the documentation (tools/ste_lint.py)."""
+    import ste_lint
+    problems = ste_lint.lint(page_text(main))
+    if problems:
+        raise SiteError(f'{what}: ' + '; '.join(str(x) for x in problems[:10]))
+
+
+def page_anchors(out, page):
+    """Every link of a page to an anchor of a local page names an id that is there."""
+    f = out / page
+    bad = []
+    text = f.read_text()
+    for ref in re.findall(r'href="([^"]*#[^"]*)"', text):
+        if re.match(r'^[a-z][a-z0-9+.-]*:|^//', ref, re.I):
+            continue
+        path, frag = html.unescape(ref).split('#', 1)
+        if not frag or Path(path).name == 'update.html' or (not path and page == 'update.html'):
+            continue		# the installer's hash is a route (#install&radio=...), never an id
+        target = (f.parent / path) if path else f
+        ids = set(re.findall(r'\bid="([^"]+)"', target.read_text())) if target.is_file() else set()
+        if frag not in ids:
+            bad.append(ref)
+    if bad:
+        raise SiteError(f'{page}: a link names a missing anchor: ' + ', '.join(bad))
+
+
 # The channel editor: the shared Codeplug Editor (site/templates/codeplug.html) in Crucible's shell. One file serves
 # every Crucible radio (data-targets="all" checks a channel on each); RadioFoundry's releases are not offered
 # (data-update="off"), and the DMR ID database comes from a user.csv file only, since the RadioID API needs a proxy
@@ -965,7 +1134,7 @@ def editor_page(editor, project, assets, built):
     page = shell(page, project, assets, built, '../', f'{name} · Codeplug',
                  '<body class="page-codeplug" data-root="../" data-home="../" data-gl-more="More">',
                  'Report a Problem saves a file. Attach the file to the issue. ',
-                 styles=('vendor/tom-select/tom-select.default.css',), here=EDITOR_PAGE)
+                 styles=('vendor/tom-select/tom-select.default.css',), here=EDITOR_PAGE, keep=True)
     m = one(r'(<section class="wrap section page-head compact">\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
             page, 'editor page head')
     page = page[:m.start()] + m.group(1) + 'Codeplug' + m.group(3) + EDITOR_LEAD.format(name=name) + m.group(5) + page[m.end():]
@@ -1332,7 +1501,7 @@ def build(out, packages, github, site_out=None):
         info.pop('tool', None)
         (out / 'data' / 'site.json').write_text(json.dumps(info, indent=1))
         shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible',
-                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs', 'emulator', 'tools'))
+                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs', 'emulator', 'tools', 'help'))
         brand = ROOT / 'docs' / 'crucible' / 'brand'
         for size in (32, 180, 512):
             shutil.copy2(brand / f'hot-core-icon-{size}.png', out / 'crucible' / f'icon-{size}.png')
@@ -1372,12 +1541,19 @@ def build(out, packages, github, site_out=None):
     else:
         print('crucible site: no GitHub check; the Tools page shows no downloads', file=sys.stderr)
     (out / TOOLS_PAGE).write_text(tools_page(tools, project, assets, built, published))
+    help_html = help_page(project, radios['radios'], assets, built)
+    lint_page(one(r'<main id="main" class="hx">.*</main>', help_page(project, radios['radios'], assets, built, own=True),
+                  'help main').group(0), HELP_PAGE)
+    (out / HELP_PAGE).parent.mkdir(parents=True, exist_ok=True)
+    (out / HELP_PAGE).write_text(help_html)
     index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT),
                                      crucible.variants(ROOT))
     docs(out, project, boards, radios['radios'], assets, built, index, features)
     offer_packs(out)
     after_update(out)
     local_links(out)
+    for page in (HELP_PAGE, 'index.html', 'update.html'):
+        page_anchors(out, page)
     return index
 
 
@@ -1502,6 +1678,60 @@ def test_tools(proj, banned, sentences):
                 pass
             else:
                 raise AssertionError(f'tools.toml with {why} passed')
+
+
+def test_help(proj, real_radios):
+    """The recovery and support page: every radio has its words, a radio of two versions shows both, an unconfirmed
+    way back says so, the page needs no terms, its words pass the STE lint, and pages that hold work open it in a new
+    tab."""
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        radios = [{'id': 'r1', 'maker': 'M', 'model': 'One', 'name': 'M One', 'order': 1, 'flash': {'board': 'r1'}},
+                  {'id': 'r2', 'maker': 'M', 'model': 'Two', 'name': 'M Two', 'order': 2, 'flash': {'board': 'r2'},
+                   'experimental': {'note': 'Still in tests.'}}]
+        (d / 'r1').mkdir()
+        (d / 'r1' / 'recovery.toml').write_text('restore_state = "site"\nrestore = "Click **Troubleshooting**."\ncodec = "C."\n')
+        try:
+            help_page(proj, radios, '1', 'v', words_dir=d, modes={})
+        except SiteError as e:
+            assert 'r2' in str(e) and 'missing' in str(e), e
+        else:
+            raise AssertionError('a radio without recovery words was accepted')
+        (d / 'r2').mkdir()
+        (d / 'r2' / 'recovery.toml').write_text('codec = "C."\nlimits = ["L."]\n[[variant]]\ncode = "A"\ntitle = "A version"\n'
+                                                'restore_state = "unconfirmed"\nrestore = "Ask."\n[[variant]]\ncode = "B"\n'
+                                                'title = "B version"\nrestore_state = "site"\nrestore = "Do it."\n')
+        page = help_page(proj, radios, '1', 'v', words_dir=d, modes={'r1': ['Hold a key.']})
+        assert '<b>Troubleshooting</b>' in page and 'Hold a key.' in page
+        assert page.index('id="radio-r1"') < page.index('id="radio-r2"'), 'radios in their order'
+        assert 'id="radio-r2-a"' in page and 'id="radio-r2-b"' in page and 'Not confirmed' in page
+        assert 'Still in tests.' in page and 'radio-flag' in page
+        assert 'href="../update.html#help&amp;radio=r1" data-flow' in page, 'Troubleshooting for the radio, through the gate'
+        (d / 'r1' / 'recovery.toml').write_text('restore_state = "maybe"\nrestore = "x"\ncodec = "C."\n')
+        try:
+            help_page(proj, radios, '1', 'v', words_dir=d, modes={})
+        except SiteError:
+            pass
+        else:
+            raise AssertionError('an unknown restore state was accepted')
+    page = help_page(proj, real_radios, '1', 'v')
+    assert CSP in page and TERMS_FIRST[:20] not in page, 'the help page asks for no terms'
+    assert 'crucible/help.js' in page and 'crucible/help.css' in page
+    assert f'href="../{HELP_PAGE}" aria-current="page"' in page
+    main = one(r'<main id="main" class="hx">.*</main>', help_page(proj, real_radios, '1', 'v', own=True), 'help main').group(0)
+    lint_page(main, HELP_PAGE)
+    for rid in ('does-not-start', 'update-stopped', 'not-found', 'manufacturer', 'no-voice', 'ask', 'radios'):
+        assert f'id="{rid}"' in page, f'the help page has #{rid}'
+    # a page that holds work opens help in a new tab; the others do not
+    assert f'href="{HELP_PAGE}"{NEW_TAB}' in nav('', keep=True) and NEW_TAB not in nav('')
+    assert NEW_TAB in HELP_LINE and f'href="{HELP_PAGE}"' in HELP_LINE
+    assert 'help' in CARD_PAGE, 'the #help route has its page title'
+    try:
+        lint_page('<main><p>Please use the flashing tool.</p></main>', 'x')
+    except SiteError:
+        pass
+    else:
+        raise AssertionError('the help lint passed unapproved words')
 
 
 def self_test():
@@ -1758,6 +1988,9 @@ def self_test():
             for b in offered if b not in var_of]
     card = install_card(offered, fake, shared)
     assert sorted(card['radios']) == sorted(r['id'] for r in fake), 'a card for every crucible.toml radio'
+    # the help page: every crucible.toml radio (a variant board under its radio) has its recovery words
+    test_help(proj, [dict(r, maker=tomls[r['id']].get('maker', ''), model=tomls[r['id']].get('model', ''),
+                          name=tomls[r['id']]['name'], order=tomls[r['id']].get('order', 0)) for r in fake])
     def in_order(need, ids):
         it = iter(ids)
         return all(x in it for x in need)

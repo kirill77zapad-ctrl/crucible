@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The recovery words for this radio (tools/crucible_site.py help_page: the Recovery by radio part of help/index.html).
+# restore_state: "site" (the Crucible site has the steps), "maker" (the manufacturer's tool, steps in the docs) or
+# "unconfirmed" (no confirmed way: the page says so and sends the visitor to a person). Never copy another radio's
+# steps here: each line comes from this radio's own records, named in the comment above it.
+# Not confirmed: crucible_site.py GO_BACK (c7000-stub) tells the install card that Troubleshooting writes the backup
+# back, but board.toml [status] is bring-up and its flash notice asks for verified backups and a recovery plan; no
+# record shows a return to the manufacturer's firmware on a DM-36. board.toml flash.notice: "Do not use the stock
+# updater"; install.toml: Baofeng publishes no firmware file for this radio
+restore_state = "unconfirmed"
+restore = "No one has confirmed a return to the manufacturer's firmware on this radio. The installer makes a backup and offers to write it back with **Troubleshooting**. Do not use an update tool of Baofeng. Keep the backup file and ask a person before you try."
+# install.toml: the check step backs up the program memory and reads the voice codec from it; board.toml flash notice
+codec = "The installer reads the voice codec from a backup of the radio. Baofeng publishes no firmware file for this radio. Keep each backup file: it is the only copy of the codec outside the radio."
+# update-mode.toml; crucible.toml [[experimental]]; CRUCIBLE.md rule 4 (shared cable and loader check)
+limits = [
+	"In update mode, the green LED comes on. SK1 is the bottom side key.",
+	"This radio and one other radio use the same cable. If the site says that this is not the radio you selected, select the radio that the site names. The site stops before it writes.",
+	"The radio is experimental. FM and DMR voice tests continue.",
+]

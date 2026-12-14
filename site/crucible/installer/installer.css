@@ -104,7 +104,7 @@ main { flex: 1; }
 .hero-links a { display: inline-flex; align-items: center; gap: .8rem; min-height: 44px; color: var(--cream-ink);
 	font-size: clamp(1.05rem, 1.3vw, 1.35rem); font-weight: 500; text-decoration: none; }
 .hero-links svg { width: .8em; height: .8em; flex: none; }
-.hero-fit svg { width: 1.1em; height: 1.1em; }
+.hero-fit svg, .hero-help svg { width: 1.1em; height: 1.1em; }
 .hero-links span { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: .28em; }
 .hero-links a:hover span { color: var(--flame); }
 .hero .hero-try-phone, .hero-need { display: none; }
@@ -212,6 +212,11 @@ main { flex: 1; }
 .room:last-child .room-in { padding-bottom: clamp(3rem, 6vw, 5rem); }
 .room h2 { margin: 0; font: 800 clamp(2.3rem, 3.9vw, 3.9rem)/.9 var(--cast); text-transform: uppercase; letter-spacing: -.01em; }
 .room-lead { margin: .9rem 0 0; max-width: 46rem; font-size: 1.15rem; color: var(--muted); text-wrap: pretty; }
+/* the way to recovery and support, under the lead: before the doors, so a visitor with a radio that does not start
+   finds it before an install */
+.room-help { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .9rem; margin: 1rem 0 0; max-width: 46rem; color: var(--muted); }
+.room-help a { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; color: var(--text); font-weight: 600; }
+.room-help svg { width: 1.25em; height: 1.25em; flex: none; color: var(--link); }
 .room h3 { margin: 0; font-size: 1.35rem; line-height: 1.2; font-weight: 700; }
 .caution { margin: 1.2rem 0 0; padding: .8rem 1rem; border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 3px; }
 .benches { max-width: 74rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 1.8rem; }
@@ -316,6 +321,9 @@ p { text-wrap: pretty; }
 	.cx-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0 0 .35rem -.55rem; }
 	.cx-nav a, .band-out { font-size: 1rem; padding: 0 .55rem; }
 	.cx-nav .band-out { margin-left: 0; }
+	/* a count that does not fill the last row: its last link takes the rest of the row */
+	.cx-nav > :last-child:nth-child(3n+1) { grid-column: 1 / -1; }
+	.cx-nav > :last-child:nth-child(3n+2) { grid-column: span 2; }
 	.hero { display: block; min-height: 0; }
 	.hero-art { margin: 0; }
 	.hero-art img { height: auto; aspect-ratio: 966 / 595; object-position: 50% 50%;
@@ -351,6 +359,8 @@ p { text-wrap: pretty; }
 /* The narrowest phones and zoomed pages: a smaller wordmark keeps the theme switch on the first row */
 @media (max-width: 24rem) {
 	.cx-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.cx-nav > :last-child:nth-child(n) { grid-column: auto; }
+	.cx-nav > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 22rem) {
 	.band .word { font-size: 1.75rem; }
