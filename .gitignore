@@ -46,3 +46,5 @@ personal_notes.md
 site/crucible/**/*.webp
 site/crucible/**/*.jpg
 !site/crucible/emulator/photos/*.webp
+# The front page artwork (Crucci at the bench, REUSE.toml): not a photo of a radio
+!site/crucible/art/*.webp
