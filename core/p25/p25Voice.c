@@ -13,7 +13,7 @@
 #include <string.h>
 #include "dsp/fxp.h"
 #include "dsp/tx_level.h"
-#if CONFIG_TX_AGC2
+#if CONFIG_TX_AGC2 && CONFIG_P25_TX_AGC
 #include "dsp/tx_voice_stage.h"
 #endif
 #include "audio/mic_auto.h"
@@ -66,7 +66,7 @@ static uint8_t tx_gen;
 static uint8_t tx_head, tx_tail;
 static uint16_t tx_target;	// p25VoiceSetTxTarget: the leveling target (RMS), 0 = the manual mic gain
 static tx_level_t input_level;
-#if CONFIG_TX_AGC2
+#if CONFIG_TX_AGC2 && CONFIG_P25_TX_AGC
 static tx_voice_stage_t input_stage;	// full-rate digital TX targets only; the diagnostic and 2400 path stay legacy
 _Static_assert(AUDIO_BLOCK_SAMPLES == TX_AGC2_N, "tx_agc2 takes one audio block");
 #if CONFIG_TX_DEESS
@@ -391,7 +391,7 @@ static void rx_block(int16_t *spk)
 static void input_reset(uint32_t gain)
 {
 	tx_level_reset(&input_level, gain);
-#if CONFIG_TX_AGC2
+#if CONFIG_TX_AGC2 && CONFIG_P25_TX_AGC
 	tx_voice_stage_off(&input_stage);
 #endif
 #if CONFIG_TX_DC_BLOCK
@@ -421,7 +421,7 @@ static uint16_t input_block(const int16_t *mic, int16_t *scaled, uint16_t gain, 
 		rumble_filter_reset(&input_rumble);
 #endif
 	if (conditioned != NULL) *conditioned = tx_level_measure(mic, AUDIO_BLOCK_SAMPLES, true);
-#if CONFIG_TX_AGC2
+#if CONFIG_TX_AGC2 && CONFIG_P25_TX_AGC
 	if (staged && target != 0) {
 		if (target != input_stage.target)
 			tx_voice_stage_reset(&input_stage, target, gain);
