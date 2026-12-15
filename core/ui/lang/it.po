@@ -6705,7 +6705,7 @@ msgstr "La radio ha rifiutato di trasmettere"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_POWER_NOT_CALIBRATED"
-msgid "Power level not calibrated"
+msgid "Power is not calibrated"
 msgstr "Potenza non calibrata"
 
 #: core/ui/ui_screens.c

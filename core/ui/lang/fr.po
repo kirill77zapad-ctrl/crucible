@@ -6705,7 +6705,7 @@ msgstr "Émission refusée"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_POWER_NOT_CALIBRATED"
-msgid "Power level not calibrated"
+msgid "Power is not calibrated"
 msgstr "Puissance non calibrée"
 
 #: core/ui/ui_screens.c

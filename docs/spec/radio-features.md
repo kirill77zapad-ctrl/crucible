@@ -1466,7 +1466,7 @@ a low fixed value or refuses to transmit; the board's hardware page says which. 
 `tx_deny=hwopt` (the screen names the option), before the board is asked: a board may still key while a restart is
 due. When the board refuses to transmit within its bands, the reason is `tx_deny=hwopt` if an option is pending.
 If the selected power has no drive at the transmit frequency and another level has one, the reason is
-`tx_deny=no_pa_cal` ("Power level not calibrated", with the hint "Pick another power level"). Other board refusals
+`tx_deny=no_pa_cal` ("Power is not calibrated", with the hint "Pick another power level"). Other board refusals
 use `tx_deny=refused` ("Radio refused to send"). A P25 or NXDN transmission whose provider path fails mid-call also
 ends with `tx_deny=refused` while PTT is held ([air-interface.md](air-interface.md) 6.3).
 
