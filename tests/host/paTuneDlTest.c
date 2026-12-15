@@ -134,6 +134,7 @@ static uint8_t keepalive, level_state;
 static bool claim_ok = true, claimed;
 static unsigned level_writes;
 static settings_pa_profile_t profile;
+static settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
 
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
 {
@@ -188,6 +189,24 @@ bool settings_pa_store(const settings_pa_profile_t *want, const uint16_t *expect
 	if (memcmp(expected, profile.drive, sizeof(profile.drive)) != 0)
 		return false;
 	profile = *want;
+	level_writes++;
+	return true;
+}
+
+bool settings_pa_slots(settings_pa_profile_t out[SETTINGS_PA_PROFILES])
+{
+	memcpy(out, slots, sizeof slots);
+	return true;
+}
+
+bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *want,
+			    const settings_pa_profile_t *expected, uint32_t now)
+{
+	CHECK(claimed && now == 1234 && want->hz == guide_point.hz && slot < SETTINGS_PA_PROFILES);
+	if (slots[slot].hz != expected->hz ||
+	    memcmp(slots[slot].drive, expected->drive, sizeof expected->drive) != 0)
+		return false;
+	slots[slot] = *want;
 	level_writes++;
 	return true;
 }
@@ -254,6 +273,31 @@ static void test_levels(void)
 	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 1);
 	store[5] = store[6] = store[7] = store[8] = 0;
 	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_OK && level_writes == 2 && profile.drive[0] == 0);
+
+	const uint8_t list[] = { DL_PATUNE_OP_SLOT_LIST };
+	slots[1] = (settings_pa_profile_t){ .hz = 146000000u, .drive = { 610 } };
+	CHECK(cmd(list, sizeof(list)) == 61 && out[0] == DL_ST_OK);
+	CHECK(out[1] == 0 && out[21] == (uint8_t)slots[1].hz && out[25] == (uint8_t)610u);
+	uint8_t save[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
+		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), 0, 0, 0, 0, (uint8_t)650u, 650u >> 8 };
+	CHECK(sizeof(save) <= DL_REQ_MAX);
+	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 2);
+	for (unsigned i = 0; i < 4; i++)
+		save[6 + i] = (uint8_t)(slots[1].hz >> (8u * i));
+	save[26] = (uint8_t)610u;
+	save[27] = 610u >> 8;
+	save[12] = 1;
+	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 2);
+	save[12] = 0;
+	save[24] = 1;
+	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 2);
+	save[24] = 0;
+	CHECK(cmd(save, sizeof(save) - 1u) == 1 && out[0] == DL_ST_BAD_ARG);
+	channel.tx_hz = hz + 1000;
+	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 2);
+	channel.tx_hz = hz;
+	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_OK && slots[1].hz == hz && slots[1].drive[0] == 650);
+	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 3);
 }
 #endif
 

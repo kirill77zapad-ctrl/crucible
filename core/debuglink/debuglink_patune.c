@@ -252,6 +252,24 @@ static size_t level_info(uint8_t *out, size_t cap)
 	return 1 + t.len;
 }
 
+static size_t slot_list(uint8_t *out, size_t cap)
+{
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+	const size_t bytes = SETTINGS_PA_PROFILES * (4u + 2u * SETTINGS_PA_LEVELS);
+	if (cap < 1u + bytes || !settings_pa_slots(slots))
+		return status(out, DL_ST_UNAVAILABLE);
+	uint8_t *p = out + 1;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		put16(p, (uint16_t)slots[i].hz);
+		put16(p + 2, (uint16_t)(slots[i].hz >> 16));
+		p += 4;
+		for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++, p += 2)
+			put16(p, slots[i].drive[l]);
+	}
+	out[0] = DL_ST_OK;
+	return 1u + bytes;
+}
+
 static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	if (!level_supported())
@@ -263,15 +281,21 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 			return status(out, DL_ST_BAD_ARG);
 		return level_info(out, cap);
 	}
+	if (req[0] == DL_PATUNE_OP_SLOT_LIST)
+		return len == 1u ? slot_list(out, cap) : status(out, DL_ST_BAD_ARG);
+	bool selected = req[0] == DL_PATUNE_OP_SLOT_STORE;
+	if (selected && (len != 10u + 4u * SETTINGS_PA_LEVELS || req[1] >= SETTINGS_PA_PROFILES))
+		return status(out, DL_ST_BAD_ARG);
 	if (len < 5u)
 		return status(out, DL_ST_BAD_ARG);
-	uint32_t hz = get16(req + 1) | ((uint32_t)get16(req + 3) << 16);
+	const uint8_t *freq = req + (selected ? 2 : 1);
+	uint32_t hz = get16(freq) | ((uint32_t)get16(freq + 2) << 16);
 	if (req[0] == DL_PATUNE_OP_LEVEL_TRIAL && len == 10u && req[5] < board.power_count &&
 	    req[8] != 0u && req[9] <= 1u) {
 		bool queued = radio_req_pa_trial(hz, req[5], get16(req + 6), req[8], req[9] != 0u);
 		return status(out, queued ? DL_ST_OK : DL_ST_REFUSED);
 	}
-	if (req[0] != DL_PATUNE_OP_LEVEL_STORE || len != 5u + 4u * board.power_count)
+	if (!selected && (req[0] != DL_PATUNE_OP_LEVEL_STORE || len != 5u + 4u * board.power_count))
 		return status(out, DL_ST_BAD_ARG);
 	channel_t ch;
 	radio_get_channel_profile(&ch);
@@ -281,27 +305,41 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 		return status(out, DL_ST_REFUSED);
 
 	settings_pa_profile_t profile = { .hz = hz };
-	uint16_t expected[SETTINGS_PA_LEVELS] = {0};
+	settings_pa_profile_t expected = { .hz = selected ? get16(req + 6) | ((uint32_t)get16(req + 8) << 16) : 0u };
+	const uint8_t *values = req + (selected ? 10 : 5);
+	unsigned count = selected ? SETTINGS_PA_LEVELS : board.power_count;
 	uint16_t previous = 0, previous_base = 0;
-	for (uint8_t l = 0; l < board.power_count; l++) {
-		uint16_t step = get16(req + 5u + 2u * l);
+	for (uint8_t l = 0; l < count; l++) {
+		uint16_t step = get16(values + 2u * l);
+		uint16_t prior = get16(values + 2u * (l + count));
+		if (selected)
+			expected.drive[l] = prior;
+		if (l >= board.power_count) {
+			if (step != 0u)
+				return status(out, DL_ST_BAD_ARG);
+			continue;
+		}
 		uint16_t base = 0, min = 0, max = 0;
 		bool valid = radio_pa_drive_bounds(hz, l, &base, &min, &max);
 		if (step != 0u && (!valid || step < min || step > max))
 			return status(out, DL_ST_BAD_ARG);
-		if (radio_pa_drive_alias(hz, l) != l)
+		if (radio_pa_drive_alias(hz, l) != l) {
+			if (selected && step != 0u)
+				return status(out, DL_ST_BAD_ARG);
 			continue;
+		}
 		uint16_t effective = step != 0u ? step : base;
 		if (l != 0u && base >= previous_base && effective < previous)
 			return status(out, DL_ST_BAD_ARG);
 		profile.drive[l] = step;
-		expected[l] = get16(req + 5u + 2u * (l + board.power_count));
+		expected.drive[l] = prior;
 		previous = effective;
 		previous_base = base;
 	}
 	if (!radio_pa_store_begin(hz))
 		return status(out, DL_ST_REFUSED);
-	bool stored = settings_pa_store(&profile, expected, hal_millis());
+	bool stored = selected ? settings_pa_store_slot(req[1], &profile, &expected, hal_millis()) :
+		settings_pa_store(&profile, expected.drive, hal_millis());
 	radio_pa_store_end();
 	return status(out, stored ? DL_ST_OK : DL_ST_REFUSED);
 }
@@ -317,7 +355,7 @@ size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size
 		dl_text_t t;
 		out[0] = DL_ST_OK;
 		dl_text_init(&t, (char *)out + 1, cap - 1);
-		dl_text(&t, "patune.level_guide=1\n");
+		dl_text(&t, "patune.level_guide=1\npatune.level_slots=1\n");
 		if (pt != NULL)
 			info(pt, &t);
 		return 1 + t.len;

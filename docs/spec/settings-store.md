@@ -83,6 +83,10 @@ a record with its own length, so `settings_t` grows by appending fields, and a s
 | Rule | Why |
 |---|---|
 | A save writes pages in descending order, each with the next sequence number. It writes the 40-byte page 2 when there is a copied VFO or an exact-frequency power profile, and page 3 only for power profiles | Page 0's commit makes the set the one in force. A cut before it leaves the previous set |
+
+The power calibration editor can replace one exact-frequency preset by slot index
+([Debug link](debuglink.md#331-patune)). Comparison and replacement hold the storage lock through the commit.
+The on-flash settings format stays the same.
 | Load: the newest page 0, then for each other page k the newest page k older than that page 0 | A page newer than page 0 belongs to a save that was cut |
 | `loaded` requires exact, full records for pages 0 and 1 and the matching page 2 when the stamp asks for it | An older one-page firmware can reuse page 1 from a prior set. A missing or invalid optional page leaves that page at its defaults |
 | The next save numbers past the newest record of any page | Sequence numbers stay unique |

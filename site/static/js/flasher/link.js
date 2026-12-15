@@ -473,6 +473,7 @@ export class Link {
 		return {
 			unit: kv["patune.unit"] || "",
 			levelGuide: kv["patune.level_guide"] === "1",
+			levelSlots: kv["patune.level_slots"] === "1",
 			rows: Array.from({ length: n("patune.rows") }, (_, r) => kv[`patune.row.${r}.name`] || ""),
 			levels: n("patune.levels"),
 			fixed: (kv["patune.fixed"] || "").split("|").filter(Boolean).map(Number),
@@ -584,6 +585,37 @@ export class Link {
 			v.setUint16(5 + 2 * i, drive, true);
 			v.setUint16(5 + 2 * (i + drives.length), expected[i], true);
 		});
+		await this.request(CMD.PATUNE, p);
+	}
+
+	async patuneLevelSlots() {
+		const data = await this.request(CMD.PATUNE, new Uint8Array([11]));
+		if (data.length !== 60) throw new Error("Invalid calibration slots reply");
+		const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+		const slots = Array.from({ length: 3 }, (_, id) => {
+			const offset = 20 * id;
+			return { id, hz: v.getUint32(offset, true),
+				drives: Array.from({ length: 8 }, (_, level) => v.getUint16(offset + 4 + 2 * level, true)) };
+		});
+		for (const slot of slots) {
+			if (Boolean(slot.hz) !== slot.drives.some(Boolean) ||
+			    (slot.hz && slots.some((other) => other.id !== slot.id && other.hz === slot.hz))) {
+				throw new Error("Invalid calibration slots reply");
+			}
+		}
+		return slots;
+	}
+
+	async patuneLevelStoreSlot(slot, hz, drives, expected) {
+		const p = new Uint8Array(42);
+		const v = new DataView(p.buffer);
+		p.set([12, slot]);
+		v.setUint32(2, hz, true);
+		v.setUint32(6, expected.hz, true);
+		for (let i = 0; i < 8; i++) {
+			v.setUint16(10 + 2 * i, drives[i] ?? 0, true);
+			v.setUint16(26 + 2 * i, expected.drives[i], true);
+		}
 		await this.request(CMD.PATUNE, p);
 	}
 

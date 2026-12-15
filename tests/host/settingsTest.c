@@ -2759,6 +2759,29 @@ static void test_pa_presets(void)
 	boot();
 	CHECK(settings_pa_drive(uhf, 0) == 0 && settings_pa_drive(d.hz, 0) == 605);
 	CHECK(settings_pa_drive(vhf, 0) == 980);
+
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+	CHECK(settings_pa_slots(slots));
+	CHECK(slots[0].hz == d.hz && slots[1].hz == b.hz && slots[2].hz == c.hz);
+	CHECK(!settings_pa_store_slot(SETTINGS_PA_PROFILES, &a, &d, 8));
+	CHECK(!settings_pa_store_slot(0, &b, &d, 8));  // duplicate frequency, even with a valid prior value
+	CHECK(!settings_pa_store_slot(0, &a, &b, 8));  // stale selection
+	CHECK(!settings_pa_store_slot(0, &clear, &d, 8)); // clearing must name the selected frequency
+	sim_flash_cut_after(30);
+	CHECK(!settings_pa_store_slot(0, &a, &d, 8));
+	CHECK(settings_pa_slots(slots) && slots[0].hz == d.hz);
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == d.hz);
+	CHECK(settings_pa_store_slot(0, &a, &d, 9)); // replace atomically while all slots are full
+	CHECK(!settings_pa_store_slot(0, &a, &d, 9)); // a second copy of the write is stale
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == a.hz && slots[0].drive[0] == 650);
+	CHECK(slots[1].hz == b.hz && slots[1].drive[0] == 980 && slots[2].hz == c.hz && slots[2].drive[0] == 625);
+	CHECK(settings_pa_store_slot(0, &d, &a, 10)); // restore the exact previous frequency and drives
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == d.hz && slots[0].drive[0] == 605);
+	settings_read(&restored);
+	CHECK(restored.vfo_memory[0].air.m17.can == 5 && restored.vfo_memory[1].air.nxdn.settings.tx_ran == 8);
 }
 #endif
 

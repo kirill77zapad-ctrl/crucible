@@ -835,6 +835,9 @@ bool settings_flush(void);
 uint16_t settings_pa_drive(uint32_t hz, uint8_t level);
 void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile);
 bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *expected, uint32_t now_ms);
+bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
+bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
+			    const settings_pa_profile_t *expected, uint32_t now_ms);
 #endif
 
 #if CONFIG_RADIO_DETOUR

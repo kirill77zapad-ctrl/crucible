@@ -35,7 +35,8 @@ const GUIDE_POINTS = [
 const GUIDE_BASE = [59, 59, 98, 154, 154];
 
 export class FakePaTune {
-	constructor({ ignored = [], fixed = [], factory = [], unused = [], rows = ROWS, unordered = [], guided = false, benchMax = 0, levelGuide = false, levelTuneHz = 446000000 } = {}) {
+	constructor({ ignored = [], fixed = [], factory = [], unused = [], rows = ROWS, unordered = [], guided = false,
+		benchMax = 0, levelGuide = false, levelTuneHz = 446000000, levelSlots = null } = {}) {
 		if (guided) {
 			rows = ["Low", "Mid", "High", "-L", "L", "M", "H", "H+"];
 			unordered = [3, 4, 5, 6, 7];
@@ -51,6 +52,12 @@ export class FakePaTune {
 		this.levelGuide = levelGuide;
 		this.levelTuneHz = levelTuneHz;
 		this.levelProfiles = new Map();
+		this.levelSlots = levelSlots ? [
+			{ hz: 146000000, drives: [985, 0, 0, 0, 0] },
+			levelSlots === "full" ? { hz: 436000000, drives: [640, 0, 0, 0, 0] } : null,
+			{ hz: 446000000, drives: [660, 1120, 0, 0, 0] },
+		] : null;
+		this.levelSlotWrites = 0;
 		this.levelTrial = { token: 0, state: 0, end: 0 };
 		this.levelRequests = [];
 		this.trial = null;
@@ -86,12 +93,13 @@ export class FakePaTune {
 		}
 		if (op === 4 && p.length === 2) return this.commit(p[1]);
 		if (op >= 5 && op <= 7) return this.guide(p);
-		if (this.levelGuide && op >= 8 && op <= 10) return this.levelPractice(p);
+		if (this.levelGuide && op >= 8 && op <= 12) return this.levelPractice(p);
 		return [2];
 	}
 
 	info() {
 		let s = this.levelGuide ? "patune.level_guide=1\n" : "";
+		if (this.levelGuide && this.levelSlots) s += "patune.level_slots=1\n";
 		s += `patune.unit=drive step\npatune.rows=${this.rows.length}\npatune.levels=${this.levels}\npatune.bands=${this.bands.length}\n` +
 			`patune.fixed=${this.fixed.join("|")}\n`;
 		if (this.unordered.length) s += `patune.unordered=${this.unordered.join("|")}\n`;
@@ -113,7 +121,8 @@ export class FakePaTune {
 		const trial = this.levelTrial;
 		const base = tunedHz < 280e6 ? [965, 1088, 1380, 1692, 2066] : [608, 1088, 1380, 1692, 2066];
 		const levels = ["−L", "L", "M", "H", "H+"];
-		const previous = this.levelProfiles.get(tunedHz) || base.map(() => 0);
+		const previous = this.levelSlots?.find((slot) => slot?.hz === tunedHz)?.drives ||
+			this.levelProfiles.get(tunedHz) || base.map(() => 0);
 		if (op === 8 && (p.length === 1 || (p.length === 2 && p[1]))) {
 			if (trial.end && Date.now() >= trial.end) {
 				trial.state = 3;
@@ -125,10 +134,32 @@ export class FakePaTune {
 			});
 			return [0, ...new TextEncoder().encode(s)];
 		}
+		const valid = (step, i) => step === 0 || (step >= (base[i - 1] || 1) && step <= (base[i + 1] ? base[i + 1] - 1 : base[i]));
+		if (op === 11 && p.length === 1 && this.levelSlots) {
+			const bytes = new Uint8Array(61);
+			const v = new DataView(bytes.buffer);
+			this.levelSlots.forEach((slot, id) => {
+				if (!slot) return;
+				v.setUint32(1 + 20 * id, slot.hz, true);
+				slot.drives.forEach((drive, i) => v.setUint16(5 + 20 * id + 2 * i, drive, true));
+			});
+			return bytes;
+		}
 		if (p.length < 5) return [2];
 		const v = new DataView(Uint8Array.from(p).buffer);
+		if (op === 12 && p.length === 42 && this.levelSlots && p[1] < this.levelSlots.length) {
+			const id = p[1], old = this.levelSlots[id], hz = v.getUint32(2, true);
+			const drives = Array.from({ length: 8 }, (_, i) => v.getUint16(10 + 2 * i, true));
+			const clear = drives.every((drive) => drive === 0);
+			if (hz !== tunedHz || this.transmitting || trial.end || (old?.hz || 0) !== v.getUint32(6, true) ||
+			    drives.some((_, i) => (old?.drives[i] || 0) !== v.getUint16(26 + 2 * i, true)) ||
+			    this.levelSlots.some((slot, i) => i !== id && slot?.hz === hz) || (clear && old?.hz !== hz)) return [7];
+			if (drives.some((value, i) => i < base.length ? !valid(value, i) : value !== 0)) return [2];
+			this.levelSlots[id] = clear ? null : { hz, drives: drives.slice(0, base.length) };
+			this.levelSlotWrites++;
+			return [0];
+		}
 		if (v.getUint32(1, true) !== tunedHz) return [7];
-		const valid = (step, i) => step === 0 || (step >= (base[i - 1] || 1) && step <= (base[i + 1] ? base[i + 1] - 1 : base[i]));
 		if (op === 9 && p.length === 10 && p[5] < levels.length && p[8] && p[9] <= 1) {
 			const step = v.getUint16(6, true);
 			if (!valid(step, p[5])) return [2];

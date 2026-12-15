@@ -201,6 +201,8 @@ async function open(before = async () => {}, { radio: who = RADIO, fake = {}, fa
 			read: (token) => link.patuneLevelInfo(token),
 			trial: (...args) => link.patuneLevelTrial(...args),
 			store: (...args) => link.patuneLevelStore(...args),
+			readSlots: info.levelSlots ? () => link.patuneLevelSlots() : null,
+			storeSlot: info.levelSlots ? (...args) => link.patuneLevelStoreSlot(...args) : null,
 		} : null,
 		download: (name, bytes, type) => files.push({ name, type, text: new TextDecoder().decode(bytes) }),
 		store: (b, own) => (calls.push(["store", b, own.map((r) => [...r])]), link.patuneSet(b, own)),
@@ -904,15 +906,24 @@ test("a loaded value on an unused row is named, its box stays open to clear it, 
 	assert.ok(!dlg.textContent.includes("editor.patune.why_unused"));
 });
 
+async function levelChoices(dlg) {
+	buttonNamed(dlg, "editor.patune.level_choose_frequency").click();
+	buttonNamed(dlg, "editor.patune.level_verify_frequency").click();
+	await tick();
+}
+
 test("exact-frequency calibration uses manual PTT by default and stores only the reviewed level", async () => {
 	const { pt, link, dlg } = await open(undefined, { fake: { levelGuide: true } });
 	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
 	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
 	accept(dlg, false);
 	await tick();
+	assert.match(dlg.textContent, /editor.patune.level_tuned_only/);
+	assert.equal(find(dlg, (e) => e.attrs.name === "pa-slot"), null);
+	await levelChoices(dlg);
 	input("scope").value = "0";
 	btn("start").click();
-	assert.match(dlg.textContent, /"level":"−L","mhz":"446.0"/);
+	assert.match(dlg.textContent, /"level":"−L","mhz":"446.000"/);
 	assert.ok(btn("transmit_now").disabled);
 	assert.ok(input("watts").disabled);
 	input("drive").value = "650";
@@ -931,6 +942,7 @@ test("exact-frequency calibration uses manual PTT by default and stores only the
 	btn("save").click();
 	await tick();
 	assert.deepEqual((await link.patuneLevelInfo()).levels.map((l) => l.saved), [650, 0, 0, 0, 0]);
+	await levelChoices(dlg);
 	btn("undo").click();
 	assert.deepEqual(pt.levelProfiles.get(446000000), [650, 0, 0, 0, 0]);
 	btn("save").click();
@@ -947,8 +959,10 @@ test("a change to an untouched level invalidates the review and the radio reject
 	accept(dlg, false);
 	await tick();
 	pt.levelProfiles.set(446000000, [650, 0, 0, 0, 0]);
-	btn("read_radio").click();
+	btn("read_again").click();
 	await tick();
+	await levelChoices(dlg);
+	find(dlg, (e) => e.id === "pa-level-scope").value = "0";
 	btn("restore").click();
 	pt.levelProfiles.set(446000000, [650, 1150, 0, 0, 0]);
 	btn("save").click();
@@ -964,6 +978,7 @@ test("timed calibration requires separate confirmation and Stop cancels a single
 	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
 	accept(dlg, false);
 	await tick();
+	await levelChoices(dlg);
 	find(dlg, (e) => e.id === "pa-level-scope").value = "0";
 	btn("start").click();
 	btn("transmit_now").click();
@@ -982,5 +997,163 @@ test("timed calibration requires separate confirmation and Stop cancels a single
 	assert.deepEqual(pt.levelRequests[1], { level: 0, step: 0, pulse: false });
 	assert.equal(pt.levelTrial.state, 4);
 	assert.equal(pt.levelProfiles.size, 0);
+	dlg.close();
+});
+
+test("slot firmware verifies frequency, confirms an atomic replacement and can restore the previous slot", async () => {
+	const { pt, link, dlg } = await open(undefined, { fake: { levelGuide: true, levelSlots: "full" } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
+	const initial = await link.patuneLevelSlots();
+	accept(dlg, false);
+	await tick();
+	assert.match(dlg.textContent, /436.000/);
+	assert.ok(btn("choose_frequency").disabled);
+	const slot = find(dlg, (e) => e.attrs.name === "pa-slot" && String(e.value) === "2");
+	slot.dispatch("change");
+	btn("choose_frequency").click();
+	input("frequency").value = "custom";
+	input("frequency").dispatch("change");
+	input("custom").value = "445.500";
+	btn("verify_frequency").click();
+	await tick();
+	assert.match(dlg.textContent, /editor.patune.level_frequency_mismatch/);
+	assert.equal(pt.levelRequests.length, 0);
+	pt.levelTuneHz = 445500000;
+	btn("verify_frequency").click();
+	await tick();
+	input("scope").value = "0";
+	btn("start").click();
+	input("goal").value = "2";
+	input("goal").dispatch("input");
+	btn("arm_manual").click();
+	await tick();
+	pt.levelTrial.end = Date.now() - 1;
+	await new Promise((resolve) => setTimeout(resolve, 250));
+	input("watts").value = "1.5";
+	btn("record").click();
+	assert.ok(btn("try_different"));
+	btn("review").click();
+	assert.match(dlg.textContent, /editor.patune.level_remove_values/);
+	assert.match(dlg.textContent, /editor.patune.level_removed_drive .*1120/);
+	assert.ok(btn("save").disabled);
+	assert.equal(pt.levelSlotWrites, 0);
+	const confirm = find(dlg, (e) => e.id === "pa-confirm-replacement");
+	confirm.checked = true;
+	confirm.dispatch("change");
+	btn("save").click();
+	await tick();
+	assert.equal(pt.levelSlotWrites, 1);
+	const stored = await link.patuneLevelSlots();
+	assert.equal(stored[2].hz, 445500000);
+	assert.deepEqual(stored.slice(0, 2), initial.slice(0, 2));
+	btn("undo").click();
+	pt.levelTuneHz = 446000000;
+	btn("verify_frequency").click();
+	await tick();
+	const undoConfirm = find(dlg, (e) => e.id === "pa-confirm-replacement");
+	undoConfirm.checked = true;
+	undoConfirm.dispatch("change");
+	btn("save").click();
+	await tick();
+	assert.equal(pt.levelSlotWrites, 2);
+	assert.deepEqual(await link.patuneLevelSlots(), initial);
+	dlg.close();
+});
+
+test("an empty slot proposes a free frequency and stops offering Save when verification is lost", async () => {
+	const { pt, link, dlg } = await open(undefined, { fake: { levelGuide: true, levelSlots: "1" } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
+	accept(dlg, false);
+	await tick();
+	find(dlg, (e) => e.attrs.name === "pa-slot" && String(e.value) === "1").dispatch("change");
+	btn("choose_frequency").click();
+	assert.equal(input("frequency").value, "436000000");
+	input("frequency").value = "446000000";
+	input("frequency").dispatch("change");
+	assert.ok(btn("verify_frequency").disabled);
+	input("frequency").value = "436000000";
+	input("frequency").dispatch("change");
+	pt.levelTuneHz = 436000000;
+	btn("verify_frequency").click();
+	await tick();
+	btn("start").click();
+	input("goal").value = "0";
+	input("goal").dispatch("input");
+	btn("arm_manual").click();
+	await tick();
+	assert.equal(pt.levelRequests.length, 0);
+	input("goal").value = "2.5";
+	input("goal").dispatch("input");
+	btn("arm_manual").click();
+	await tick();
+	pt.levelTrial.end = Date.now() - 1;
+	await new Promise((resolve) => setTimeout(resolve, 250));
+	input("watts").value = "2";
+	btn("record").click();
+	btn("try_different").click();
+	input("drive").value = "660";
+	input("drive").dispatch("input");
+	assert.ok(btn("review").disabled);
+	btn("arm_manual").click();
+	await tick();
+	btn("stop_test").click();
+	await tick();
+	assert.equal(String(input("drive").value), "660");
+	assert.ok(btn("review").disabled, "stopping a different drive leaves the previous reading ineligible");
+	input("drive").value = "608";
+	input("drive").dispatch("input");
+	btn("review").click();
+	assert.match(dlg.textContent, /editor.patune.level_desired_readback .*2.5/);
+	const readSlots = link.patuneLevelSlots.bind(link);
+	link.patuneLevelSlots = () => pt.levelSlotWrites ? Promise.reject(new Error("readback lost")) : readSlots();
+	btn("save").click();
+	await tick();
+	assert.equal(pt.levelSlotWrites, 1);
+	assert.match(dlg.textContent, /editor.patune.level_save_unknown/);
+	assert.ok(btn("read_again"));
+	assert.equal(btn("save"), null);
+	link.patuneLevelSlots = readSlots;
+	btn("read_again").click();
+	await tick();
+	assert.equal((await readSlots())[1].hz, 436000000);
+	assert.equal(pt.levelSlotWrites, 1);
+	dlg.close();
+});
+
+test("undo reviews and confirms that the last adjustment empties its slot", async () => {
+	const { pt, link, dlg } = await open(undefined, { fake: { levelGuide: true, levelSlots: "1" } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const before = await link.patuneLevelSlots();
+	accept(dlg, false);
+	await tick();
+	find(dlg, (e) => e.attrs.name === "pa-slot" && String(e.value) === "1").dispatch("change");
+	btn("choose_frequency").click();
+	pt.levelTuneHz = 436000000;
+	btn("verify_frequency").click();
+	await tick();
+	btn("start").click();
+	btn("arm_manual").click();
+	await tick();
+	pt.levelTrial.end = Date.now() - 1;
+	await new Promise((resolve) => setTimeout(resolve, 250));
+	find(dlg, (e) => e.id === "pa-level-watts").value = "2";
+	btn("record").click();
+	btn("review").click();
+	btn("save").click();
+	await tick();
+	assert.equal((await link.patuneLevelSlots())[1].hz, 436000000);
+	btn("undo").click();
+	btn("verify_frequency").click();
+	await tick();
+	assert.match(dlg.textContent, /editor.patune.level_slot_will_empty/);
+	assert.equal(pt.levelSlotWrites, 1);
+	btn("save").click();
+	await tick();
+	assert.match(dlg.textContent, /editor.patune.level_slot_emptied/);
+	assert.doesNotMatch(dlg.textContent, /editor.patune.level_saved/);
+	assert.equal(pt.levelSlotWrites, 2);
+	assert.deepEqual(await link.patuneLevelSlots(), before);
 	dlg.close();
 });

@@ -1247,11 +1247,14 @@ a factory table or exact-frequency presets answers with status 4. Values are u16
 | 8 | LEVEL_INFO | optional nonzero trial token u8 | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `trial`, `token`, `pulse_ms`, and one `level.<index>=base\|min\|max\|saved\|name` per logical level. `alias.<index>=<index>` appears for levels that share another level’s physical adjustment |
 | 9 | LEVEL_TRIAL | frequency u32, level u8, drive u16, token u8 (nonzero), timed u8 (0 manual, 1 timed) | none. Drive 0 cancels the matching token |
 | 10 | LEVEL_STORE | frequency u32, replacement drives u16 per logical level, then expected drives u16 per logical level | none. Drive 0 at a level uses its original drive. All zeroes remove the preset |
+| 11 | SLOT_LIST | none | Three records in storage order. Each holds a frequency u32 and eight drives u16. An empty slot is all zeroes |
+| 12 | SLOT_STORE | slot index u8 (0–2), new frequency u32, expected frequency u32, eight new drives u16, then eight expected drives u16 | none. Store one slot, including a change of frequency, with one settings commit |
 
 INFO reports `patune.level_guide=1` when the radio supports the exact-frequency operations. Its factory table
 may still be absent. The radio reports drive counts, never estimated watts. It stores up to three exact-frequency
-presets in the settings journal. A full journal refuses a new frequency until the operator explicitly removes one
-of the presets. Saving one frequency leaves the others, the factory values and any legacy band tables in place.
+presets in the settings journal. LEVEL_STORE keeps the same slot for an existing frequency or uses the first
+empty slot. It refuses a new frequency when all three slots are in use. Saving one frequency leaves the others,
+the factory values and any legacy band tables in place.
 On transmit, a preset applies at its saved frequency and physical power level. A level with an alias uses the
 same adjustment as its canonical level. Send zero in the aliased slots. The firmware checks calibrated limits
 again at key-up and clears the override when FM or digital transmit ends.
@@ -1268,6 +1271,15 @@ canceled). The lease cannot extend the absolute deadline or restart an expired t
 LEVEL_STORE reserves the same idle frequency on the radio task until the settings write finishes. It compares the
 expected drives with the current preset before it writes. A successful reply means the values are stored. The legacy CLEAR and COMMIT operations apply to their original tables and
 older guided profiles only.
+
+INFO reports `patune.level_slots=1` for the two slot operations. SLOT_LIST reads the committed settings.
+SLOT_STORE uses the same idle, simplex FM and drive checks as LEVEL_STORE. The new frequency must match the
+radio's current receive and transmit frequency. Alias levels and indexes beyond the board's levels must carry
+zero new drive. The radio compares the slot's expected frequency and all eight expected drives under the
+storage lock. It also refuses a frequency in another slot. All-zero new drives clear only a selected slot
+at its own frequency. A successful replacement updates the frequency and drives in one commit. Other slots
+keep their indexes and values. To undo a replacement, tune to the previous frequency and send the previous
+values as the new drives and the now-saved slot as the expected record.
 
 A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET
 is one ROW for each of the band's rows, then COMMIT. The radio holds the rows of one band: a ROW for another band

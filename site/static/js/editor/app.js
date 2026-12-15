@@ -859,6 +859,9 @@ function openPowerTuning() {
 					read: (token) => link.patuneLevelInfo(token),
 					trial: (...args) => link.patuneLevelTrial(...args),
 					store: (...args) => link.patuneLevelStore(...args),
+					readSlots: info.levelSlots ? () => link.patuneLevelSlots() : null,
+					storeSlot: info.levelSlots ? (...args) => link.patuneLevelStoreSlot(...args) : null,
+					simTune: S.sim ? (hz) => S.fake.patune.levelTuneHz = hz : null,
 				} : null,
 				guide: {
 					read: (point, hz) => link.patuneGuideRead(point, hz, info.levels),
@@ -1044,7 +1047,8 @@ async function connect() {
 			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
 			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [],
 				unused: arg("rows") === "unused" ? UNUSED_ROWS : [], guided: arg("guide") === "1",
-				levelGuide: arg("levels") === "1", levelTuneHz: arg("band") === "vhf" ? 146000000 : 446000000 }) : null,
+				levelGuide: arg("levels") === "1", levelSlots: arg("slots"),
+				levelTuneHz: arg("band") === "vhf" ? 146000000 : 446000000 }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js). #sim-nxdn: firmware with NXDN
 			// caller ID (with &release=v0.15.0, a release the editor adds NXDN callsigns for: nxdn-iddb.md 5.4)
 			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :

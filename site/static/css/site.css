@@ -826,6 +826,25 @@ dialog.patune-dialog { width: min(56rem, calc(100vw - 2rem)); max-width: none; p
 .pa-level-setup label, .pa-level-entry label { display: block; margin-bottom: var(--space-1); font-weight: 600; }
 .pa-level-setup select, .pa-level-setup input, .pa-level-entry input { width: 100%; }
 .pa-level-frequency { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pa-level-slots { border: 0; padding: 0; margin: var(--space-3) 0 0; min-inline-size: 0; }
+.pa-level-slots legend { font-weight: 600; padding: 0; margin-bottom: var(--space-2); }
+.pa-level-slot {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--space-2);
+	min-block-size: 44px;
+	margin-bottom: var(--space-1);
+	padding: var(--space-2) var(--space-3);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+.pa-level-slot:has(:checked) { box-shadow: inset 0 -2px 0 var(--flame, var(--accent)); }
+.pa-level-slot strong { font-variant-numeric: tabular-nums; }
+.pa-level-scope-choice { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding-inline-end: var(--space-3); }
+.pa-level-feedback button, .pa-level-review dd button { margin-block: var(--space-1); }
+.pa-level-review dd button { display: block; }
 .pa-level-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-3); }
 .pa-level-options { padding: var(--space-2) 0; border-top: 1px solid var(--border); }
 .pa-level-options summary { cursor: pointer; }
