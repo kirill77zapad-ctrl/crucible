@@ -55,6 +55,27 @@ function section() {
 		markIddb(kind) { e.marked = kind; },
 		say(text, kind) { e.said = { text, kind }; },
 		confirmDialog(text, _label, go) { e.confirm = { text, go }; },
+		// app.js runPlan: a reduction kept to answer (e.reduce.go), and the answer taken only when replan() makes the
+		// same plan again on the same codeplug
+		runPlan(p, { label, kind, commit, replan, after = () => {} }) {
+			const go = (choice) => {
+				const now = choice ? replan() : p;
+				if (!now || now.base !== e.model.base || now.proj.kept.length !== p.proj.kept.length) {
+					e.stale = true;
+					return;
+				}
+				let r = null;
+				api.change(label, () => {
+					r = commit(e.model, now, choice);
+				});
+				api.markIddb(kind);
+				after(r, choice);
+			};
+			if (p.proj.reduced) e.reduce = { proj: p.proj, go };
+			else go(null);
+		},
+		measure: null,
+		download(name, bytes, type) { e.downloaded = { name, text: new TextDecoder().decode(bytes), type }; },
 	};
 	const s = nxdnSection(api, { radio: () => null });
 	const walk = (el, out = []) => {

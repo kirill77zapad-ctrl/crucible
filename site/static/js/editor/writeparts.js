@@ -187,30 +187,37 @@ export function partsState(file, own, have, base) {
 // The ID database's box: header: the codeplug's (null: it has none), nxdn: its NXDN ID directory's (nxdnid.js; it goes
 // with the database), known: the radio's is known to be the one last read or written, changed: edited or removed here,
 // skipped: a read left it on the radio.
-// state: "same", "unknown", "changed", "erase", "unread" or "none"
-export function iddbState({ header, nxdn = null, known, changed, skipped }) {
+// state: "same", "unknown", "changed", "erase", "unread" or "none". edits: what changed here ({dmr, nxdn}); nxdnOnly:
+// the box would send the NXDN callsigns alone (iddbScope), so the radio's DMR database stays whatever it is
+export function iddbState({ header, nxdn = null, known, changed, skipped, edits = null }) {
 	const any = header || nxdn;
-	const state = any ? (changed ? "changed" : known ? "same" : "unknown") : changed ? "erase" : skipped ? "unread" : "none";
-	return { state, offered: ["unknown", "changed", "erase"].includes(state), start: changed };
+	// a read that skipped the DMR database: the NXDN callsigns it read alone are the radio's own, nothing to send
+	const state = !changed && skipped && !header ? "unread"
+		: any ? (changed ? "changed" : known ? "same" : "unknown") : changed ? "erase" : skipped ? "unread" : "none";
+	const nxdnOnly = !!edits && !edits.dmr && (edits.nxdn || !header);
+	return { state, offered: ["unknown", "changed", "erase"].includes(state), start: changed, nxdnOnly };
 }
 
 // What the ID database box sends (nxdn-iddb.md 5.3). iddb: the box is ticked; edits: {dmr, nxdn}, what was changed here
 // since the radio was read or written (or the codeplug opened); live: the DMR database's header bytes the radio holds
 // now (read just before), want: the codeplug's; known: the radio's database is the one last read or written; dmr: the
-// codeplug holds a DMR database. {scope: false, true (the database and the directory whole) or "nxdn" (the directory
-// alone), ask, refuse}:
-// - a DMR edit, or none (the box sends the codeplug's database as it is), is a full replacement, as before;
-// - an NXDN edit alone goes as the directory alone when the radio's DMR header is the codeplug's: its DMR database is
-//   never written, so a write cut short or tried again leaves it whole;
-// - otherwise the directory can't be placed after the radio's DMR database. A codeplug opened from a file with a DMR
-//   database of its own may replace the radio's whole (ask "replace"). One whose DMR database is the radio's as read
-//   earlier (the radio changed since), or that has none (skipped, missing), is refused: the directory would land in
-//   the radio's DMR database, or the write would erase it
-export function iddbScope({ iddb, edits, live, want, known, dmr }) {
+// codeplug holds a DMR database; skipped: the last read left the radio's DMR database unread. {scope: false, true
+// (the database and the directory whole) or "nxdn" (the directory alone), ask, refuse}:
+// - a DMR edit is a full replacement, as before; so is a ticked box with no edit when the codeplug has a DMR database
+//   of its own (it sends that database as it is);
+// - otherwise the radio's DMR database is never written. The directory alone goes after the radio's DMR header when it
+//   is the codeplug's, when the codeplug has none of its own (a blank codeplug, a file with NXDN callsigns only, a read
+//   that skipped it): the editor then places the callsigns after the radio's DMR database as read just now, whatever
+//   it holds, and writes no byte of it;
+// - a codeplug opened from a file with a DMR database of its own may replace the radio's whole (ask "replace"). One
+//   whose DMR database is the radio's as read earlier (the radio changed since) is refused: the codeplug no longer
+//   says what the radio holds
+export function iddbScope({ iddb, edits, live, want, known, dmr, skipped = false }) {
 	if (!iddb) return { scope: false, ask: null, refuse: null };
-	if (edits.dmr || !edits.nxdn) return { scope: true, ask: null, refuse: null };
+	if (edits.dmr || (!edits.nxdn && dmr)) return { scope: true, ask: null, refuse: null };
 	const same = !!live && !!want && live.length === want.length && live.every((x, i) => x === want[i]);
 	if (same) return { scope: NXDN_ONLY, ask: null, refuse: null };
-	if (known || !dmr) return { scope: NXDN_ONLY, ask: null, refuse: "nxdn_dmr_changed" };
+	if (!dmr && (skipped || !known)) return { scope: NXDN_ONLY, ask: null, refuse: null };
+	if (known) return { scope: NXDN_ONLY, ask: null, refuse: "nxdn_dmr_changed" };
 	return { scope: true, ask: "replace", refuse: null };
 }

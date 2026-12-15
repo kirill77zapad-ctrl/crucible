@@ -1,20 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// The ID Database tab's NXDN caller ID section: the NXDN ID directory (docs/spec/nxdn-iddb.md) built from a RadioID
-// nxdn.csv the user picks. The file is read in this browser and never sent anywhere. Before anything changes, the
-// section shows what the file held, the rows it skipped and why, and the room the directory takes beside the DMR ID
-// database; a directory that doesn't fit, or can't be placed safely after that database, is refused, never the DMR
-// database cut to make room. A new file is taken only with a radio connected whose firmware is verified for the
+// The Caller ID tab's NXDN section, a peer of the DMR one: the NXDN ID directory (docs/spec/nxdn-iddb.md) built from a
+// RadioID nxdn.csv the user picks. The file is read in this browser and never sent anywhere. Every change is planned
+// first (callerid.js): the section shows what the file held, the rows it skipped and why, the room the callsigns take
+// after the DMR ID database, which unit IDs are left out and which of the codeplug's are lost. DMR takes full
+// priority: the DMR ID database is never cut for NXDN callsigns. When fewer fit than the file holds, the user picks the
+// ones that fit (the lowest unit IDs) or DMR only, and the full list stays in the codeplug's draft, to export or to
+// place again when room returns. A new file is taken only with a radio connected whose firmware is verified for the
 // directory (nxdn-iddb.md 5.4: a Crucible release of at least v0.15.0 that lists NXDN_ID_LOOKUP); its preview belongs
-// to that connection, and adding it checks again. Without one, the section says what the radio needs; the codeplug's
-// own directory can still be removed, opened and saved.
+// to that connection and that codeplug, and adding it checks both again. Without one, the section says what the radio
+// needs; the codeplug's own callsigns can still be removed, exported, opened and saved.
 
 import { h, button, num as fmtNum } from "../flasher/dom.js";
 import * as nxdn from "../codeplug/nxdnid.js";
-import { writeNxdn, eraseNxdn, iddbEnd } from "../codeplug/sources/output.js";
+import { sourceOf, toCsv, idList, against } from "../codeplug/callerid.js";
+import { planNxdn, commitNxdn, eraseNxdn, iddbEnd } from "../codeplug/sources/output.js";
 
 const SHOWN = 8;	// problem rows listed; the rest are counted
 const kb = (n) => fmtNum(Math.ceil(n / 1024));
+
+// A plan that places fewer NXDN callsigns than asked for (callerid.js project: reduced), put to the user before
+// anything changes: keep the ones that fit (go("subset")) or DMR only (go("dmr_only")). Cancel changes nothing. The
+// full list is kept either way. opts: {radio: the radio's name, installed: the radio's callsigns when known, liveNx:
+// its header}
+export function reductionDialog(api, proj, go, { radio = "", installed = null, liveNx = null } = {}) {
+	const { t } = api;
+	const n = proj.kept.length;
+	const body = [h("p", {}, t(proj.place ? "editor.callerid.reduce_text" : "editor.callerid.reduce_no_place",
+		{ n: n, of: fmtNum(proj.want), radio: radio || t("editor.callerid.this_radio") }))];
+	const out = proj.excluded.slice(0, proj.want - n).map((u) => u.id);
+	if (out.length) body.push(h("p", { class: "small" }, t("editor.callerid.excluded", { n: out.length, ids: idList(out) })));
+	const lost = against(installed, proj.kept).lost;
+	if (lost?.length) body.push(h("p", { class: "small" }, t("editor.callerid.lost", { n: lost.length, ids: idList(lost) })));
+	// the radio's own callsigns it can't read correctly: all of them are replaced
+	else if (!installed && liveNx) body.push(h("p", { class: "small" }, t("editor.callerid.lost_count", { n: liveNx.count })));
+	body.push(h("p", { class: "small muted" }, t("editor.callerid.reduce_keep")));
+	let d = null;
+	const only = button(t("editor.callerid.dmr_only"), () => {
+		d?.close();
+		go("dmr_only");
+	});
+	body.push(h("div", { class: "rid-row" }, only));
+	d = api.dialog(t("editor.callerid.reduce_title"), body, n ? t("editor.callerid.keep_fit", { n: n }) : null, (close) => {
+		close();
+		go("subset");
+	});
+	return d;
+}
 
 // {el, update()}: the section, and its refresh from the model (call on every tab update). radio(): the radio the room
 // is checked against without a connection (the tab's own pick), or null
@@ -22,6 +54,7 @@ export function nxdnSection(api, { radio }) {
 	const { t } = api;
 	const S = { file: null };	// {name, size, parsed, conn: the connection it was chosen on}
 	const current = h("div", { class: "rid-current" });
+	const installed = h("div", { class: "nxdn-installed" });
 	const status = h("div", { class: "nxdn-status", "aria-live": "polite" });
 	const picker = h("input", { type: "file", accept: ".csv,.txt", hidden: true, onchange: async () => {
 		const f = picker.files?.[0];
@@ -36,10 +69,11 @@ export function nxdnSection(api, { radio }) {
 	const add = button(t("editor.nxdn.add"), () => apply(), { primary: true });
 	const choose = button(t("editor.nxdn.choose"), () => picker.click());
 	const gate = h("p", { class: "notice nxdn-gate", "aria-live": "polite" });
-	const el = h("section", { class: "rid-step nxdn" },
-		h("h3", {}, t("editor.nxdn.title")),
+	const el = h("section", { class: "rid-step nxdn callerid-peer" },
+		h("h2", { class: "rid-title" }, t("editor.callerid.nxdn_title")),
 		h("p", { class: "small muted" }, t("editor.nxdn.lead")),
 		current,
+		installed,
 		gate,
 		h("div", { class: "rid-row" }, choose, picker,
 			h("a", { href: nxdn.SOURCE, target: "_blank", rel: "noopener" }, t("editor.nxdn.download"))),
@@ -58,24 +92,24 @@ export function nxdnSection(api, { radio }) {
 	// reconnected): it is never applied
 	const stale = () => !!S.file && (!api.nxdnFirmware?.ok || api.nxdnFirmware.conn !== S.file.conn);
 
-	// The room this directory is checked against: the connected radio's own, else the radio picked for the check
+	// The room the codeplug's callsigns are planned in: the connected radio's own, else the radio picked for the check
 	const room = () => {
 		if (api.room) return { end: api.room, name: api.radio.name };
 		const r = radio();
 		return r ? { end: iddbEnd(r), name: r.name } : { end: Infinity, name: "" };
 	};
 
-	// Why the directory can't be added now, as text, or null
-	function blocked(units) {
-		const b = api.model.base.bytes;
+	// The plan of a file's units after the codeplug's DMR database, or the radio's when a read skipped it (api.measure)
+	const planOf = (units) => planNxdn(api.model, { units, name: S.file?.name ?? null }, room().end, api.measure);
+
+	// Why the callsigns can't be added now, as text, or null. A plan that keeps fewer than the file holds is no
+	// refusal: Add asks which to keep
+	function blocked(p) {
 		const gated = unverified();
 		if (gated) return gated;
 		if (stale()) return t("editor.nxdn.stale");
-		if (api.iddbSkipped) return t("editor.nxdn.skipped");
-		if (nxdn.start(b) === null) return t("editor.nxdn.no_place");
-		if (!units.length) return t("editor.nxdn.none_usable");
-		const r = room(), p = nxdn.plan(b, units, r.end);
-		if (!p.fits) return t("editor.nxdn.no_room", { total: kb(p.total), room: kb(p.room), radio: r.name });
+		if (!p.proj.place) return t("editor.nxdn.no_place");
+		if (!p.source.units.length) return t("editor.nxdn.none_usable");
 		return null;
 	}
 
@@ -94,14 +128,43 @@ export function nxdnSection(api, { radio }) {
 		}
 	}
 
-	function update() {
+	// The codeplug's callsigns: what it places, its full list, and the ways to remove, export or place more of it
+	function showCurrent() {
 		const b = api.model.base.bytes;
-		const have = nxdn.readHeaderAt(b);
-		current.replaceChildren(...[h("p", {}, have ? t("editor.nxdn.present", { n: have.count, kb: kb(have.bytes) }) : t("editor.nxdn.absent")),
-			have ? button(t("editor.nxdn.remove"), () => api.confirmDialog(t("editor.nxdn.remove_confirm"), t("editor.nxdn.remove"), () => {
+		const have = nxdn.readHeaderAt(b), src = sourceOf(api.model);
+		const lines = [h("p", {}, have ? t("editor.nxdn.present", { n: have.count, kb: kb(have.bytes) }) : t("editor.nxdn.absent"))];
+		const total = src.units.length, placed = have?.count ?? 0;
+		if (total > placed) {
+			lines.push(h("p", { class: "small" }, t(src.cap === 0 ? "editor.callerid.dmr_only_kept" : "editor.callerid.source_kept",
+				{ n: total, placed: fmtNum(placed) })));
+			// a saved file is the radio's format: it holds what is placed, never the rest of the list (nxdn-iddb.md 6.1)
+			lines.push(h("p", { class: "notice" }, t("editor.callerid.file_note", { export: t("editor.callerid.export") })));
+		}
+		// room returned (a smaller DMR database, a bigger radio): place again from the full list, asked as an import is
+		const r = room();
+		const replan = () => planNxdn(api.model, { ...src, cap: null }, room().end, api.measure);
+		const again = total > placed ? replan() : null;
+		const more = again && again.proj.place && again.proj.kept.length > placed;
+		if (more) lines.push(h("p", { class: "small" }, t("editor.callerid.room_returned", { n: again.proj.kept.length, of: fmtNum(total) })));
+		const acts = [
+			more ? button(t("editor.callerid.place_more"), () => commit(again, t("editor.callerid.place_more"), replan)) : null,
+			total ? button(t("editor.callerid.export"), () => api.download("nxdn-callsigns.csv", new TextEncoder().encode(toCsv(src.units)), "text/csv")) : null,
+			have || total ? button(t("editor.nxdn.remove"), () => api.confirmDialog(t("editor.nxdn.remove_confirm"), t("editor.nxdn.remove"), () => {
 				api.change(t("editor.nxdn.remove"), () => eraseNxdn(api.model));
 				api.markIddb("nxdn");
-			}), { danger: true }) : null].filter(Boolean));
+			}), { danger: true }) : null,
+		].filter(Boolean);
+		current.replaceChildren(...lines, ...(acts.length ? [h("div", { class: "rid-row" }, ...acts)] : []));
+		// the radio's own callsigns a read left there: Write to Radio replaces them only with a change made here
+		const sk = api.iddbSkipped;
+		const parts = [];
+		if (sk?.nxdn) parts.push(h("p", { class: "notice" }, t("editor.callerid.radio_bad", { n: sk.nxdn })));
+		if (sk?.count) parts.push(h("p", { class: "small muted" }, t("editor.callerid.dmr_unread")));
+		installed.replaceChildren(...parts);
+	}
+
+	function update() {
+		showCurrent();
 		const gated = unverified();
 		gate.textContent = gated || "";
 		gate.hidden = !gated;
@@ -119,47 +182,66 @@ export function nxdnSection(api, { radio }) {
 		}
 		const { parsed } = S.file;
 		const units = parsed.units, bad = parsed.problems.length;
+		const conflicts = parsed.problems.filter((x) => x.code === "conflict").length;
 		const lines = [t("editor.nxdn.loaded", { name: S.file.name, kb: kb(S.file.size), rows: fmtNum(parsed.rows), n: units.length })];
 		if (parsed.duplicates) lines.push(t("editor.nxdn.duplicates", { n: parsed.duplicates }));
+		if (conflicts) lines.push(t("editor.callerid.conflicts", { n: conflicts }));
 		if (bad) lines.push(t("editor.nxdn.skipped_rows", { n: bad }));
-		const r = room(), p = nxdn.plan(b, units, r.end);
-		if (units.length && p.start !== null) {
-			lines.push(r.end === Infinity ? t("editor.nxdn.size", { kb: kb(p.bytes), dmr: kb(p.dmr) })
-				: t("editor.nxdn.size_room", { kb: kb(p.bytes), dmr: kb(p.dmr), total: kb(p.total), room: kb(p.room), radio: r.name }));
+		const r = room(), p = planOf(units), proj = p.proj;
+		const more = [];
+		if (units.length && proj.place) {
+			const used = proj.kept.length ? proj.bytes : nxdn.sizeOf(units);
+			more.push(r.end === Infinity ? t("editor.nxdn.size", { kb: kb(used), dmr: kb(proj.dmr) })
+				: t("editor.nxdn.size_room", { kb: kb(used), dmr: kb(proj.dmr), total: kb(proj.start + used), room: kb(proj.room), radio: r.name }));
+			if (proj.reduced) {
+				more.push(t("editor.callerid.preview_reduce", { n: proj.kept.length, of: fmtNum(units.length), radio: r.name || t("editor.callerid.this_radio") }));
+				more.push(t("editor.callerid.excluded", { n: proj.excluded.length, ids: idList(proj.excluded.map((u) => u.id)) }));
+			}
+			// the codeplug's own callsigns this file doesn't keep
+			const lost = against(nxdn.read(api.model.base.bytes)?.units ?? null, proj.kept).lost;
+			if (lost?.length) more.push(t("editor.callerid.replaced_lost", { n: lost.length, ids: idList(lost) }));
 		}
-		const why = blocked(units);
+		// the radio's DMR database was not read: the room is checked again at the write, after it
+		if (api.iddbSkipped?.count) more.push(t("editor.callerid.dmr_unread_room"));
+		const why = blocked(p);
 		const list = parsed.problems.slice(0, SHOWN).map((x) => h("li", {}, problemText(x)));
 		if (bad > SHOWN) list.push(h("li", {}, t("editor.nxdn.more_problems", { n: bad - SHOWN })));
 		status.replaceChildren(...[h("p", { class: "rid-summary" }, lines.join(" ")),
 			list.length ? h("ul", { class: "small nxdn-problems" }, ...list) : null,
+			...more.map((x) => h("p", { class: "rid-summary" }, x)),
 			why ? h("p", { class: "rid-summary bad" }, why) : null].filter(Boolean));
 		add.hidden = false;
 		add.disabled = !!why;
 	}
 
+	// A plan made (api.runPlan): asked first when it keeps fewer than it asks for, then one undoable change. The answer
+	// is taken only when replan() makes the same plan again: the codeplug, the connection, its firmware and its room
+	// unchanged while the question waited
+	function commit(p, label, replan, after = () => {}) {
+		api.runPlan(p, { label, kind: "nxdn", commit: commitNxdn, replan, radio: room().name, after });
+	}
+
 	function apply() {
 		const units = S.file?.parsed.units ?? [];
-		if (blocked(units)) return update();
+		const p = planOf(units);
+		if (blocked(p)) return update();
 		const go = () => {
-			// checked again at the moment of the change: the confirmation may have waited while the radio went away
-			if (blocked(units)) return update();
-			let r = null, err = null;
-			// a refusal leaves the model as it was and no undo step
-			api.change(t("editor.nxdn.undo"), () => {
-				try {
-					r = writeNxdn(api.model, units, room().end);
-				} catch (e) {
-					err = e;
-					return false;
-				}
+			// checked again at the moment of the change: the confirmation may have waited while the radio went away or
+			// the codeplug changed
+			const now = planOf(units);
+			if (blocked(now)) return update();
+			const replan = () => {
+				const q = planOf(units);
+				return blocked(q) ? null : q;
+			};
+			commit(now, t("editor.nxdn.undo"), replan, (r) => {
+				S.file = null;
+				update();
+				api.say(t(r.excluded ? "editor.callerid.done_some" : "editor.nxdn.done", { n: r.nxdn, of: fmtNum(units.length) }), r.excluded ? "warn" : "ok");
 			});
-			if (err) return api.say(t(err.message === "nxdn_no_place" ? "editor.nxdn.no_place" : "editor.nxdn.refused"), "bad");
-			api.markIddb("nxdn");
-			S.file = null;
-			api.say(t("editor.nxdn.done", { n: r.count }), "ok");
 		};
-		const have = nxdn.readHeaderAt(api.model.base.bytes);
-		if (have) api.confirmDialog(t("editor.nxdn.replace_confirm", { n: have.count }), t("editor.nxdn.add"), go);
+		const have = sourceOf(api.model).units.length;
+		if (have) api.confirmDialog(t("editor.nxdn.replace_confirm", { n: have }), t("editor.nxdn.add"), go);
 		else go();
 	}
 

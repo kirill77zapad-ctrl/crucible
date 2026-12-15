@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
-// The DMR ID Database tab: build the database, or private-call contacts, from RadioID.net users. Users come from a
+// The Caller ID tab, DMR section: build the DMR ID database, or private-call contacts, from RadioID.net users. The
+// NXDN section (nxdnpart.js) is its peer; a DMR change is planned with the NXDN callsigns after it, so one that leaves
+// them less room is asked first. Users come from a
 // user.csv the user downloads, or from RadioID's API for a few regions. The user picks regions, filters and the text
 // each record shows. The choices and the user's own RadioID API key are kept in this browser (localStorage), never
 // sent anywhere but RadioID itself.
@@ -10,7 +12,7 @@ import { register } from "./extensions.js";
 import * as diag from "../diag.js";
 import { h, button, progressBar, num as fmtNum } from "../flasher/dom.js";
 import * as radioid from "../codeplug/sources/radioid.js";
-import { writeIddb, eraseIddb, convertIddb, addContacts, iddbEnd, iddbSize, iddbRecords } from "../codeplug/sources/output.js";
+import { eraseIddb, addContacts, iddbEnd, iddbSize, iddbRecords, planIddb, commitIddb, importOp } from "../codeplug/sources/output.js";
 import { TEXT_LENGTHS, unreadable } from "../codeplug/iddb.js";
 import { nxdnSection } from "./nxdnpart.js";
 
@@ -184,8 +186,10 @@ function build(api) {
 
 	const step = (n, title, ...body) => h("section", { class: "rid-step" }, h("h3", {}, h("span", { class: "rid-n" }, String(n)), title), ...body);
 	B.el = h("div", { class: "rid" },
+		h("p", { class: "small muted callerid-lead" }, t("editor.callerid.lead")),
+		h("h2", { class: "rid-title" }, t("editor.callerid.dmr_title")),
 		P.current,
-		h("h2", { class: "rid-title" }, t("editor.rid.title")),
+		h("h3", {}, t("editor.rid.title")),
 		h("p", { class: "small muted" }, t("editor.rid.lead"), " ", h("a", { href: radioid.SITE, target: "_blank", rel: "noopener" }, "RadioID.net"), "."),
 		step(1, t("editor.rid.step_users"), P.modes, P.fileBox, P.apiBox),
 		step(2, t("editor.rid.step_regions"),
@@ -224,13 +228,13 @@ function update() {
 	// a database in format N for a radio that reads format C: the offer to convert (iddb-compact.md 6)
 	const upgrade = db?.format === "N" && api.compact === true;
 	// a read that skipped the radio's database: it stays on the radio as it is, until read here or replaced
-	const skipped = api.iddbSkipped;
+	const skipped = api.iddbSkipped?.count ? api.iddbSkipped : null;
 	// a header the editor can't parse: shown and removable, so a valid database can take its place
 	const unknown = !db && !skipped && unreadable(api.model.base.bytes);
 	// removed without reading it first: a skipped database can be too big or too slow to read
 	const remove = () => button(t("editor.rid.remove_db"), () => api.confirmDialog(t("editor.rid.remove_confirm"), t("editor.rid.remove_db"), () => {
 		// a skipped one is erased in the model already: no undo step, as undo couldn't bring the skip back
-		if (!skipped) api.change(t("editor.rid.undo_remove"), () => eraseIddb(api.model));
+		if (!skipped) api.change(t("editor.rid.undo_remove"), () => eraseIddb(api.model, iddbEnd(targetRadio())));
 		api.markIddb();
 		if (skipped) api.refresh();
 	}), { danger: true });
@@ -436,15 +440,17 @@ function output(kind) {
 	const sel = selection();
 	if (!sel.length) return;
 	if (kind === "iddb") {
+		// planned on a copy with the NXDN callsigns after it: DMR comes first, and fewer NXDN callsigns is asked first
+		const end = iddbEnd(targetRadio());
 		const go = () => {
-			let r = null;
-			api.change(t("editor.rid.undo_db"), () => {
-				r = writeIddb(api.model, sel, { template: pr.template, upper: pr.upper, textLen: pr.textLen, end: iddbEnd(targetRadio()), fmt: idFormat() });
-			});
-			api.markIddb();
-			const nx = r.nxdnDropped ? " " + t("editor.nxdn.dropped", { n: r.nxdnDropped }) : "";
-			api.say(t("editor.rid.db_done", { n: r.count }) + (r.dropped ? " " + t("editor.rid.db_dropped", { n: r.dropped }) : "") + nx,
-				r.dropped || r.nxdnDropped ? "warn" : "ok");
+			const op = importOp(sel, { template: pr.template, upper: pr.upper, textLen: pr.textLen, end, fmt: idFormat() });
+			// a reduction's answer is taken only for the codeplug, connection and room it was asked on (api.runPlan)
+			api.runPlan(planIddb(api.model, op, end), { label: t("editor.rid.undo_db"), kind: "dmr", commit: commitIddb,
+				replan: () => planIddb(api.model, op, end), radio: targetRadio()?.name ?? "", after: (r, choice) => {
+					const nx = choice ? " " + t(choice === "dmr_only" ? "editor.callerid.dmr_done_none" : "editor.callerid.dmr_done_some", { n: r.nxdn, of: r.nxdn + r.excluded }) : "";
+					api.say(t("editor.rid.db_done", { n: r.count }) + (r.dropped ? " " + t("editor.rid.db_dropped", { n: r.dropped }) : "") + nx,
+						r.dropped || choice ? "warn" : "ok");
+				} });
 		};
 		if (api.model.iddb) api.confirmDialog(t("editor.rid.replace_confirm", { n: api.model.iddb.count }), t("editor.rid.write_db"), go);
 		else go();

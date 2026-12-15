@@ -516,7 +516,7 @@ qdmr can read and write the channels of a Crucible radio. After a write from qdm
 ## DMR ID database
 <!-- requires: IDDB_COMPACT -->
 
-The DMR ID database gives names to the DMR IDs of callers. On the **Codeplug** page, open **DMR ID Database**.
+The DMR ID database gives names to the DMR IDs of callers. On the **Codeplug** page, open **Caller ID**.
 
 1. Download `user.csv` from RadioID.
 2. Open the file on the page.
@@ -525,3 +525,6 @@ The DMR ID database gives names to the DMR IDs of callers. On the **Codeplug** p
 
 The radio keeps the database in a compact format. Thus the same space holds about two times the names. If the
 database is too large, the page shows **Cut to Fit**.
+
+The DMR ID database has priority over the NXDN callsigns, which use the same area. If a larger DMR ID database leaves
+less space for them, the page asks you first ([NXDN](nxdn.md)).

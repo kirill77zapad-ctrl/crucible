@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { CodeplugImage, IDDB_HEADER } from "../static/js/codeplug/image.js";
 import * as iddb from "../static/js/codeplug/iddb.js";
 import * as nxdn from "../static/js/codeplug/nxdnid.js";
-import { CpsSerial, dbEnd, iddbRanges, NXDN_ONLY } from "../static/js/codeplug/transport.js";
+import { CpsSerial, dbEnd, iddbRanges, NXDN_ONLY, callerIdKey } from "../static/js/codeplug/transport.js";
 import { FastError, REASON } from "../static/js/codeplug/fastlink.js";
 import { writeNxdn, eraseNxdn } from "../static/js/codeplug/sources/output.js";
 import { iddbState, iddbScope } from "../static/js/editor/writeparts.js";
@@ -361,7 +361,7 @@ test("an NXDN change alone is planned as the directory alone, on every path; add
 	}
 });
 
-test("which ID database write the editor asks for: DMR edits replace whole, an NXDN edit alone never assumes a missing or stale DMR header", () => {
+test("which ID database write the editor asks for: DMR edits replace whole, an NXDN edit alone never writes or assumes a DMR header", () => {
 	const radio = blank();
 	iddb.write(radio, dmrRecs(5), { format: "C" });
 	const live = headOf(radio), same = live.slice();
@@ -374,8 +374,12 @@ test("which ID database write the editor asks for: DMR edits replace whole, an N
 	assert.equal(sc({ edits: NONE, want: stale }).scope, true, "no edit: the codeplug's database as it is, as before");
 	assert.equal(sc({ want: same }).scope, NXDN_ONLY);
 	assert.equal(sc({ want: stale }).refuse, "nxdn_dmr_changed", "the radio's DMR database changed since it was read");
-	assert.equal(sc({ want: none, known: false, dmr: false }).refuse, "nxdn_dmr_changed", "a read that skipped the DMR database");
-	assert.equal(sc({ want: none, known: true, dmr: false }).refuse, "nxdn_dmr_changed", "no DMR header in the codeplug");
+	// a codeplug with no DMR database of its own (blank, a file with NXDN callsigns only, a read that skipped it): the
+	// directory alone, placed after the radio's DMR header as read at the write; never an erase of the radio's database
+	assert.deepEqual(sc({ want: none, known: false, dmr: false }), { scope: NXDN_ONLY, ask: null, refuse: null }, "a file with no DMR database");
+	assert.deepEqual(sc({ want: none, known: false, dmr: false, skipped: true }), { scope: NXDN_ONLY, ask: null, refuse: null }, "a read that skipped the DMR database");
+	assert.deepEqual(sc({ edits: NONE, want: none, known: false, dmr: false }), { scope: NXDN_ONLY, ask: null, refuse: null }, "nothing edited, no DMR database");
+	assert.equal(sc({ want: none, known: true, dmr: false }).refuse, "nxdn_dmr_changed", "read with a DMR database the codeplug no longer has: stale");
 	assert.equal(sc({ want: same, live: null }).refuse, "nxdn_dmr_changed", "an unread radio header");
 	assert.deepEqual(sc({ want: stale, known: false, dmr: true }), { scope: true, ask: "replace", refuse: null }, "a file's own DMR database: asked");
 });
@@ -476,6 +480,78 @@ test("the fast protocol's fallback to the CPS keeps an NXDN change to the direct
 	await again.s.close();
 });
 
+test("a blank radio: NXDN callsigns alone at page 1, no DMR header written, fast and CPS, read back by the radio's lookup", async () => {
+	for (const features of [null, "FM,DMR,IDDB_COMPACT,NXDN_ID_LOOKUP"]) {
+		const s = simRadio(["--populate", ...(features ? ["--features", features] : [])]);
+		const tr = new CpsSerial(s);
+		await tr.identify(RADIOS);
+		assert.equal(!!tr.fast, !features);
+		const have = await tr.read();
+		assert.equal(iddb.readHeader(have.bytes), null);
+		const want = have.clone();
+		const list = units(700, 2, 4);
+		nxdn.place(want, list, tr.end);
+		assert.equal(nxdn.headAddr(want.bytes), AREA1 + 4096);
+		const sent = recordWrites(tr);
+		const r = await tr.write(want, have, { iddb: NXDN_ONLY });
+		await tr.verify(want, r.plan);
+		await tr.finish();
+		assert.ok(!sent.includes(AREA1), "the DMR header's block never written");
+		const flash = await s.close();
+		assert.ok(flash.subarray(AREA1, AREA1 + 32).every((v) => v === 0xFF), "no dummy DMR database");
+		assert.deepEqual(lookups(flash, [2], [2, 6, 3]), ["iddb count 0", "iddb 2 -", "nxdn count 700", `nxdn 2 "${list[0].call}"`,
+			`nxdn 6 "${list[1].call}"`, "nxdn 3 -"]);
+	}
+});
+
+test("the fast protocol's fallback cut short and tried again: no DMR sector either time, the DMR database byte for byte", async () => {
+	let flash = await radioWithBoth();
+	let { s, tr } = await radioFrom(flash);
+	const before = await tr.read();
+	const dmr = dmrSectors(before), was = dmrBytes(before);
+	const next = before.clone();
+	const list = units(2000, 5, 3);
+	nxdn.place(next, list, tr.end);
+	tr.fastWrite = async () => { throw new FastError("BEGIN", 0, REASON.RANGE); };
+	let sent = recordWrites(tr);
+	const ctrl = new AbortController();
+	let steps = 0;
+	await assert.rejects(tr.write(next, before, { iddb: NXDN_ONLY, signal: ctrl.signal, progress: () => { if (++steps === 3) ctrl.abort(); } }),
+		(e) => e.code === "stopped");
+	assert.ok(sent.length && !sent.some((a) => dmr.has(a)), "no DMR sector on the cut write");
+	flash = await s.close();
+	assert.deepEqual(lookups(flash, [1000], [5]), ["iddb count 3000", 'iddb 1000 "D1000 Name"', "nxdn count 0", "nxdn 5 -"]);
+	({ s, tr } = await radioFrom(flash));
+	const now = await tr.read();
+	assert.deepEqual(dmrBytes(now), was, "after the cut");
+	tr.fastWrite = async () => { throw new FastError("BEGIN", 0, REASON.RANGE); };
+	sent = recordWrites(tr);
+	const r = await tr.write(next, now, { iddb: NXDN_ONLY });
+	await tr.verify(next, r.plan);
+	await tr.finish();
+	assert.ok(!sent.some((a) => dmr.has(a)), "no DMR sector on the retry");
+	flash = await s.close();
+	assert.deepEqual(lookups(flash, [1000], [5, 8]), ["iddb count 3000", 'iddb 1000 "D1000 Name"', "nxdn count 2000", `nxdn 5 "${list[0].call}"`, `nxdn 8 "${list[1].call}"`]);
+	({ s, tr } = await radioFrom(flash));
+	assert.deepEqual(dmrBytes(await tr.read()), was, "after the retry");
+	await s.close();
+});
+
+test("the directory alone is checked again at the write: placement after the live DMR header, and inside the room", async () => {
+	const flash = await radioWithBoth();
+	const { s, tr } = await radioFrom(flash);
+	const before = await tr.read();
+	const want = before.clone();
+	nxdn.place(want, units(50), tr.end);
+	const sent = recordWrites(tr);
+	// a room smaller than the directory: refused before anything is sent
+	const small = Object.create(Object.getPrototypeOf(tr), Object.getOwnPropertyDescriptors(tr));
+	Object.defineProperty(small, "end", { get: () => nxdn.extent(want.bytes) - 1 });
+	await assert.rejects(small.write(want, before, { iddb: NXDN_ONLY }), (e) => e.code === "iddb_too_big" || e.code === "nxdn_no_place");
+	assert.deepEqual(sent, []);
+	await s.close();
+});
+
 test("an NXDN write placed after a missing or stale DMR header is refused before anything is sent, fast or CPS", async () => {
 	for (const features of [null, "FM,DMR,IDDB_COMPACT,NXDN_ID_LOOKUP"]) {
 		const flash = await radioWithBoth(features);
@@ -499,6 +575,44 @@ test("an NXDN write placed after a missing or stale DMR header is refused before
 		const out = await s.close();
 		assert.deepEqual(lookups(out, [1000], [5, 1000]), ["iddb count 3000", 'iddb 1000 "D1000 Name"', "nxdn count 200", "nxdn 5 -", `nxdn 1000 "${units(200, 1000, 7)[0].call}"`]);
 	}
+});
+
+test("the radio's NXDN callsigns read alone, checked as the radio checks them, and a write planned on other headers is refused", async () => {
+	for (const features of [null, "FM,DMR,IDDB_COMPACT,NXDN_ID_LOOKUP"]) {
+		const flash = await radioWithBoth(features);
+		const { s, tr } = await radioFrom(flash, features ? ["--features", features] : []);
+		const moved = tr.moved;
+		const live = await tr.readNxdnLive();
+		assert.equal(live.state, "ok");
+		assert.deepEqual(live.dir.units, units(200, 1000, 7));
+		// the directory alone: the DMR database's records (3000 of them) never cross the link
+		assert.ok(tr.moved - moved < 64 * 1024, `moved ${tr.moved - moved} bytes`);
+		const before = await tr.read();
+		const key = callerIdKey(live.head);
+		// a write planned on these headers, then the radio's directory rewritten by something else: refused, nothing sent
+		const want = before.clone();
+		nxdn.place(want, units(20, 5000, 1), tr.end);
+		const other = before.clone();
+		nxdn.place(other, units(200, 2000, 7), tr.end);
+		const sent = recordWrites(tr);
+		const swap = await tr.write(other, before, { iddb: NXDN_ONLY, expect: key }).then(() => null, (e) => e);
+		assert.equal(swap, null, "the headers it was planned on: written");
+		const after = await tr.read();
+		sent.length = 0;
+		await assert.rejects(tr.write(want, after, { iddb: NXDN_ONLY, expect: key }), (e) => e.code === "callerid_changed");
+		await assert.rejects(tr.write(want, after, { iddb: true, expect: key }), (e) => e.code === "callerid_changed");
+		assert.deepEqual(sent, [], "nothing sent");
+		const out = await s.close();
+		assert.deepEqual(lookups(out, [], [2000]), ["iddb count 3000", "nxdn count 200", `nxdn 2000 "${units(200, 2000, 7)[0].call}"`]);
+	}
+	// records that no longer match their CRC: "bad", never taken as the radio's
+	const flash = await radioWithBoth();
+	const at = nxdn.headAddr(flash) + nxdn.PAGE + 1;
+	flash[at] ^= 0x40;
+	const { s, tr } = await radioFrom(flash);
+	const live = await tr.readNxdnLive();
+	assert.deepEqual([live.state, live.dir], ["bad", null]);
+	await s.close();
 });
 
 test("a 4-byte BCD DMR database whose format letter is C is measured by its records, as the radio measures it", () => {

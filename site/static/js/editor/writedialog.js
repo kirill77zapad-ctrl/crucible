@@ -31,10 +31,13 @@ function detail(part, on, { db, header, nxdn, parts, channels, keyLines }) {
 		if (db.state === "same") return { text: t("editor.write.same") };
 		if (db.state === "none") return { text: t("editor.write.iddb_none") };
 		if (db.state === "unread") return { text: t("editor.write.iddb_unread") };
+		if (db.state === "erase" && db.nxdnOnly) return on ? { text: t("editor.callerid.write_nxdn_erase"), warn: true } : { text: t("editor.write.iddb_keep") };
 		if (db.state === "erase") return on ? { text: t("editor.write.iddb_erase"), warn: true } : { text: t("editor.write.iddb_keep") };
-		const counts = [header ? t("editor.write.iddb_count", { n: header.count }) : null,
-			nxdn ? t(header ? "editor.write.nxdn_count" : "editor.write.nxdn_only", { n: nxdn.count }) : null].filter(Boolean);
+		const counts = [header && !db.nxdnOnly ? t("editor.write.iddb_count", { n: header.count }) : null,
+			nxdn ? t(header && !db.nxdnOnly ? "editor.write.nxdn_count" : "editor.write.nxdn_only", { n: nxdn.count }) : null].filter(Boolean);
 		const what = counts.join(" ");
+		// the write's scope said plainly: the NXDN callsigns alone never touch the radio's DMR ID database
+		if (db.nxdnOnly) return { text: `${what} ${t(on ? "editor.callerid.write_nxdn_sent" : "editor.write.iddb_keep")}` };
 		return { text: `${what} ${t(on ? "editor.write.iddb_sent" : "editor.write.iddb_keep")}` };
 	}
 	if (!parts[part].differs) return { text: t("editor.write.same") };
@@ -116,6 +119,18 @@ function identityRow({ parts, general, person, ownIds, ticked }, changed) {
 		} };
 }
 
+// What a write does to the NXDN callsigns (app.js planWrite: x.proj, the codeplug's source projected into this radio;
+// x.liveNx, the radio's header now; x.nxLoss, the radio's callsigns it leaves out), as sentences
+function callerIdLines(x, radio) {
+	if (!x.iddb || !x.proj) return [];
+	const p = x.proj, out = [];
+	if (p.reduced) out.push(t("editor.callerid.write_reduce", { n: p.kept.length, of: fmtNum(p.want), radio }));
+	else if (p.kept.length) out.push(t("editor.callerid.write_placed", { n: p.kept.length, kb: fmtNum(Math.ceil(p.bytes / 1024)) }));
+	if (!p.reduced && p.capped) out.push(t("editor.callerid.write_capped", { n: p.capped }));
+	if (x.nxLoss) out.push(t("editor.callerid.write_loss", { n: x.nxLoss.count }));
+	return out;
+}
+
 // ticked: {other, identity, radio, keys, iddb, person}, changed here as the boxes are; choose(): what they send (app.js planWrite)
 export function writeForm({ radio, parts, db, header, nxdn = null, general, channels, keyLines, person, ownIds, ticked, choose, fast }) {
 	const facts = { db, header, nxdn, parts, channels, keyLines };
@@ -159,6 +174,7 @@ export function writeForm({ radio, parts, db, header, nxdn = null, general, chan
 			text.push(t(x.iddb && fast ? "editor.write.time_most" : "editor.write.time", { time: duration(x.seconds) }));
 			if (x.older) text.push(t("editor.write_iddb_older"));
 			if (x.older?.dropped) text.push(t("editor.write_iddb_cut", { dropped: fmtNum(x.older.dropped) }));
+			text.push(...callerIdLines(x, radio));
 		}
 		if (sum.textContent !== text.join(" ")) sum.textContent = text.join(" ");
 		sum.classList.toggle("ed-write-bad", bad);
