@@ -10,7 +10,8 @@
 // removed; the feature matrix names the radio), revision 2 of the 2026-12-14 study: the parameters and the order
 // below are that study's, bit for bit (its replay checked this file against its own model on every stimulus).
 // Revision 3 is revision 2 plus HF hold (the de-esser study of the same day, its HF2): a sibilant never lowers S, so
-// the gain doesn't climb during an S at the start of an over. Untested on a radio.
+// the gain doesn't climb during an S at the start of an over. The DMR path has positive listening feedback without
+// a confirmed build identifier; the expanded mode paths have simulation evidence only.
 //
 //   speech level S   what the talker's loud blocks measure. Gain = target - S, within MIN..MAX.
 //   jump             a block more than JUMP over S cuts the gain at once (S = L). If jumps stay rare (fewer than

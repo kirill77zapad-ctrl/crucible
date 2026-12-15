@@ -63,7 +63,7 @@ typedef struct {
 	uint32_t tx_profile;	// ambe_tx_profile_t of the latest transmission
 	uint32_t tx_target_rms;	// its leveling target (relative to 32768), 0 = the manual gain with the peak limiter
 #if CONFIG_TX_AGC2
-	uint32_t tx_agc2;	// 1: the latest transmission used DMR's adaptive level revision 3 (CONFIG_TX_AGC2)
+	uint32_t tx_agc2;	// 1: the latest AMBE transmission used adaptive level revision 3 (CONFIG_TX_AGC2)
 	uint32_t tx_agc2_capped;	// ... blocks its RMS cap (target + 2 dB) cut in that transmission
 	uint32_t tx_agc2_held;	// ... speech blocks its HF hold kept from raising the gain (a sibilant)
 #endif

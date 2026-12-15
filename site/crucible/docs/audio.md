@@ -43,7 +43,8 @@ With **Digital AGC TX** off, set each level yourself. The rows are **DMR TX leve
 level**, **P25 TX level** and **M17 TX level**. Each row is off or -40 to -10 dBFS, in 1 dB steps.
 
 Push **OK** to open a row. Push **Up** or **Down** to change the level. The radio uses the new level at once, also if
-you push PTT before you close the row. Push **OK** to close the row. Push **Back** to return to the old level.
+you push PTT before you close the row. M17 applies the change when the next transmission starts. Push **OK** to close
+the row. Push **Back** to return to the old level.
 
 - **Mic input** sets the analog input for FM and digital voice, from -3 to +12. The default 0 is four hardware
   steps below the original factory level. Updates keep the gain you saved. Set it in **Mic test**.
@@ -53,36 +54,42 @@ you push PTT before you close the row. Push **OK** to close the row. Push **Back
 
 The radio removes the DC part of the microphone signal before the digital gain. This applies to all digital modes.
 
-### Adaptive DMR level
+### Adaptive digital transmit level
 <!-- requires: TX_AGC2 -->
 
 The adaptive level is available where the [feature matrix](features.md) marks `TX_AGC2` on.
-It operates only during DMR transmission with a nonzero transmit level.
+It operates during a digital voice transmission when that mode has a nonzero transmit level. This covers DMR,
+NXDN, YSF V/D and VW, P25 and M17 on builds that include those modes.
+YSF V/D uses the **YSF TX level** row. YSF VW uses the **P25 TX level** row.
+
 Set **Digital AGC TX** to on to use the mode level.
-You can also set **Digital AGC TX** to off and select a nonzero **DMR TX level**.
+You can also set **Digital AGC TX** to off and select a nonzero transmit level for a mode.
 
 The controller adjusts the microphone gain for speech and limits brief peaks.
 Its HF hold does not raise the gain for a sharp S sound.
-These behaviors come from host simulation. Tests on radios are still necessary.
+The DMR path received positive audio feedback, but no one confirmed the build identifier. The expanded modes have
+simulation evidence only.
+Tests on radios are still necessary.
 <!-- spec: docs/spec/radio-features.md#36-mic-gain -->
-<!-- unsure: does the adaptive level keep soft words and words after a click at a suitable level on each enabled radio? -->
+<!-- unsure: does the adaptive level keep soft words and words after a click at a suitable level in each digital mode on each enabled radio? -->
 
-To bypass the adaptive level, set **Digital AGC TX** to off and **DMR TX level** to off.
+To bypass the adaptive level, set **Digital AGC TX** to off and the mode's TX level to off.
 The radio then uses **Mic gain** and the peak limiter.
-Setting **Digital AGC TX** to off alone can leave a nonzero **DMR TX level** active.
+Setting **Digital AGC TX** to off alone can leave a nonzero TX level active for that mode.
+M17 applies a changed level when the next transmission starts.
 
 ### Sharp S control
 <!-- requires: TX_DEESS -->
 
 The sharp S control is available where the [feature matrix](features.md) marks `TX_DEESS` on.
-It operates after the adaptive DMR level when that level has a nonzero target.
+It operates after the adaptive digital level when that mode has a nonzero target.
 It reduces the high tones of a dominant S or SH sound in the host model.
 It has no separate setting.
 <!-- spec: docs/spec/radio-features.md#36-mic-gain -->
-<!-- unsure: does the sharp S control improve the sound on each enabled radio without making other speech unclear? -->
+<!-- unsure: does the sharp S control improve the sound in each digital mode on each enabled radio without making other speech unclear? -->
 
-To bypass this control, set **Digital AGC TX** to off and **DMR TX level** to off.
-A nonzero **DMR TX level** can keep both controls active when **Digital AGC TX** is off.
+To bypass this control, set **Digital AGC TX** to off and the mode's TX level to off.
+A nonzero TX level can keep both controls active when **Digital AGC TX** is off.
 
 ### Mic test
 <!-- requires: MIC_TEST -->

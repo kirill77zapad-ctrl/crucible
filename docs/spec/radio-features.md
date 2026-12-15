@@ -592,16 +592,17 @@ leveling target of each profile: Off, or an RMS target of -40 to -10 dBFS in 1 d
 step 1 dB and stop at Off and -10. Each step is stored and applied at once, so PTT during the edit sends the level the
 row shows; OK closes the edit and Back puts back the level it opened with. Leaving the screen any other way keeps
 the shown level. Off keeps the manual gain with the peak limiter, as above. A
-target runs the same controller as P25 AGC (`tx_level_process`) and clears the codec's internal AGC option
+target runs the configured digital TX controller (the shared `tx_level_process` or `TX_AGC2`) and clears the codec's internal AGC option
 (`VOCODER_OPT_AGC`) for that transmission, so the two don't fight. The YSF engine selects its profile before it
 keys (`ambeVoiceTxProfile`); every other AMBE transmission (DMR, NXDN) uses the DMR profile. The profile is latched
 when the transmission starts.
 
-**Adaptive DMR level, revision 3 (`CONFIG_TX_AGC2`).** Revision 2 plus HF hold. Off by default; a downstream build turns it on per radio
-([feature matrix](../feature-matrix.md)). It replaces `tx_level_process`'s adaptive branch for a DMR-profile
-transmission with a target, and nothing else: Off (no target) keeps the manual gain with the peak limiter, and the NXDN
-and YSF profiles keep `tx_level_process`. The controller (`core/dsp/tx_agc2.h`) runs once per 20 ms block after the DC
-blocker:
+**Adaptive digital TX level, revision 3 (`CONFIG_TX_AGC2`).** Revision 2 plus HF hold. Off by default; a downstream
+build turns it on per radio ([feature matrix](../feature-matrix.md)). It replaces `tx_level_process`'s adaptive branch
+when an active voice mode has a nonzero TX target. AMBE DMR, NXDN and YSF V/D, full-rate IMBE P25 and YSF VW, and M17
+Codec 2 use the same stage. Off (no target) keeps the manual gain with the peak limiter. D-STAR's 2400 bit/s path,
+diagnostic captures, analog TX, receive and boards without the opt-in retain their previous behavior. The controller
+(`core/dsp/tx_agc2.h`) runs once per 20 ms block after the DC blocker and any enabled rumble filter:
 
 | Part | Behavior |
 |---|---|
@@ -611,17 +612,19 @@ blocker:
 | Noise | Minimum statistics over 1.6 s plus 1.5 dB. A block is speech only above -64 dBFS and 4.5 dB over the noise. Lift above the manual gain stops where the noise would pass -35 dBFS |
 | Peak limiter | Its own factor: cuts at once so no sample passes 28000, recovers 6 dB a block |
 | RMS cap | Every block's output RMS is at most the target + 2 dB, without state |
-| Start | Every transmission starts from the manual gain and an empty noise window; a target changed during a transmission, or set again after Off, starts it again |
+| Start | Every transmission starts from the manual gain and an empty noise window. AMBE and P25 restart on a live target change or a return from Off, even to the same target. M17 latches its target at the transmission start and applies later changes on the next transmission |
 
 The debug link's `dmr_tx_audio` view adds `voice.tx_agc2` (1 when the latest transmission ran it),
 `voice.tx_agc2_capped` (blocks the RMS cap cut since it last started) and `voice.tx_agc2_held` (speech blocks HF hold
 kept, the whole transmission); `voice.tx_gain_q16`, `voice.tx_limited_blocks` (peak limiter cuts) and
-`voice.tx_mic_low_db` keep their meaning. The parameters come from simulation studies of one radio's DMR mic path
-(TTS speech, synthetic transients and noise); the radio's feature matrix row says where it is on.
+`voice.tx_mic_low_db` keep their meaning for DMR. P25 and M17 retain their own gain and limited-block counters.
+The parameters come from simulation studies of one radio's DMR mic path (TTS speech, synthetic transients and noise).
+The other digital paths have host tests, without a physical listening result. The feature matrix says where this is on.
 
 **De-esser (`CONFIG_TX_DEESS`).** Off by default; needs `CONFIG_TX_AGC2`, and a downstream build turns it on per
-radio ([feature matrix](../feature-matrix.md)). It runs on the blocks `tx_agc2` levels and on no others: Off, NXDN,
-YSF and the shared leveler never pass through it. `core/dsp/tx_deess.h`, once per 20 ms block after `tx_agc2`, so the
+radio ([feature matrix](../feature-matrix.md)). It runs on the active target blocks that `tx_agc2` levels and on no
+others. Off, manual gain and the D-STAR 2400 path never pass through it. `core/dsp/tx_deess.h` runs once per 20 ms
+block after `tx_agc2`, so the
 leveler can't undo the cut:
 
 | Part | Behavior |
@@ -635,7 +638,8 @@ leveler can't undo the cut:
 
 The debug link's `dmr_tx_audio` view adds `voice.tx_deess_blocks`: the blocks of the latest transmission it cut.
 Tuned on one split of TTS voices and checked on held-out voices and texts in simulation of one radio's DMR mic path
-(the 2026-12-14 de-esser study, its DS1); untested on a radio.
+(the 2026-12-14 de-esser study, its DS1). The DMR path has positive listening feedback without a confirmed build
+identifier. Other modes have only simulation evidence.
 
 **Mic test (`CONFIG_MIC_TEST`).** Settings > Talk & listen > Mic test meters the microphone with the transmitter
 off. The radio task borrows the receiver as the P25 parrot does: DMR mode, the mic routed to the PCM stream

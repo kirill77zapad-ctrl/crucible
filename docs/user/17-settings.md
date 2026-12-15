@@ -92,6 +92,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | M17 TX level | Off, -40 to -10 dBFS | -30 dBFS | The same for M17. M17 starts at -30, the lowest of the modes' defaults, which leaves its codec headroom. Use **Mic test** to check for clipping. Only in builds with M17 | Works |
 | Mic input auto | On, Off | On | Sets **Mic input** for you while you talk in a digital mode, and in FM on radios that can measure their FM microphone ([which radios](../feature-matrix.md)). It lowers the input gain when peaks approach clipping or the input clips. It raises gain only when it detects quiet speech, up to one step per second of speech, toward -25 dBFS. The radio keeps the level it learned after power-off, and FM transmits at it too. **My radio > Mic level** shows it. On radios without Mic input it is dimmed. In builds with `CONFIG_MIC_AUTO` | Host tested; on-air checks pending |
 | Mic input | -3 to +12 | 0 | The analog input level for digital voice and FM. The default 0 is four hardware steps below the original factory level. Upgrading keeps a saved input's actual gain. In builds with Mic test and without Mic input auto, adjust it in **Mic test**. Other builds offer this row on radios with analog input adjustment. Lower it if **Mic test** shows **Clipping** | Host tested; on-air checks pending |
+
 | NXDN | | | Opens the [NXDN radio default](#nxdn-radio-default). On radios with NXDN | Host tested |
 | P25 | | | Opens the [P25 radio default](#p25-radio-default). On radios with P25 | Host tested |
 | MDC-1200 | | | Opens the [MDC-1200 radio-wide ID](#mdc-1200-radio-wide-id). Only in builds with MDC-1200 | Host tested |
@@ -108,6 +109,12 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Dual watch delay | 0.5 s, 1 s, 1.5 s, 2 s, 3 s, 5 s | 1 s | How long dual watch stays on a channel after a call ends, for the reply. It looks at the other channel meanwhile and shows **Busy** there ([Dual watch](12-scan.md#the-wait-after-a-call)) | Works |
 | SFR receive | Repeater, First copy, Dual-path RX | Repeater | Experimental. What a single frequency repeater user plays ([Standalone SFR](14-hotspot.md#standalone-sfr)). Repeater: only the repeater's copy. First copy: the talker's or the repeater's copy, whichever arrives first. Dual-path RX: both copies, with each damaged voice frame taken from the other copy. Dual-path RX is missing from builds without it | Works (Repeater). First copy and Dual-path RX depend on the radio: some hear only one copy at a time ([Radio reference](23-radios.md)) |
 | SFR CW ID | Off, 5, 10, 15, 30 min | Off | Experimental. How often a single frequency repeater channel sends its callsign in Morse ([Standalone SFR](14-hotspot.md#standalone-sfr)). The callsign is the radio name's first word (before a space, `-` or `/`), and only if it looks like one: 4 to 7 letters and digits, at least one of each. Otherwise nothing is sent. The ID goes out in FM on the channel once the repeater has carried traffic and has been quiet for 2 s, at most once per interval. Missing from builds without it | Works |
+
+On builds with `TX_AGC2` and `TX_DEESS`, a nonzero TX level selects the adaptive level and sharp S control for DMR,
+NXDN, YSF V/D and VW, P25 or M17 when that mode is built. To use the manual gain instead, turn **Digital AGC TX**
+off and set that mode's TX level to Off. Turning **Digital AGC TX** off alone can leave a saved nonzero level active.
+YSF V/D uses the YSF TX level row, while YSF VW uses the P25 TX level row.
+M17 applies a level change on the next transmission. These expanded mode paths have simulation evidence only.
 
 ### Privacy (key 9, 2)
 

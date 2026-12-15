@@ -12,6 +12,13 @@
 #include <string.h>
 
 #include "dsp/tx_level.h"
+#if CONFIG_TX_AGC2
+#include "dsp/tx_agc2.h"
+#if CONFIG_TX_DEESS
+#include "dsp/tx_deess.h"
+#endif
+#include "dsp/dc_block.h"
+#endif
 #include "p25/p25Voice.h"
 #include "audio/rx_agc.h"
 
@@ -998,8 +1005,14 @@ static void testTxAgc(void)
 	p25VoiceResetStats();
 	p25VoiceAudioBlock(mic, out, NULL);
 	p25VoiceGetStats(&s);
+#if CONFIG_TX_AGC2
+	// A stationary low frequency tone is not speech to the adaptive stage.
+	CHECK(s.tx_mic_peak >= 490 && s.tx_mic_peak <= 510, "stationary tone changed: peak %u", (unsigned)s.tx_mic_peak);
+	CHECK(s.tx_gain_q16 == TX_LEVEL_UNITY && s.tx_limited_blocks == 0, "stationary tone changed the gain");
+#else
 	CHECK(s.tx_mic_peak > 4500 && s.tx_mic_peak < 4800, "AGC did not reach -20 dBFS for the reference tone: peak %u", (unsigned)s.tx_mic_peak);
 	CHECK(s.tx_gain_q16 > TX_LEVEL_UNITY && s.tx_limited_blocks == 0, "AGC did not report quiet speech boost");
+#endif
 	p25VoiceTx(false);
 	p25VoiceSetTxTarget(0);
 	p25VoiceEnd();
@@ -1044,7 +1057,9 @@ static void testMicGateHoldsLeveling(void)
 	p25_voice_stats_t a, b;
 	gate_run(0, &a);
 	gate_run(5, &b);
+#if !CONFIG_TX_AGC2
 	CHECK(a.tx_gain_q16 > TX_LEVEL_UNITY, "quiet speech not boosted: %u", (unsigned)a.tx_gain_q16);
+#endif
 	CHECK(b.tx_gain_q16 == a.tx_gain_q16 && b.tx_limited_blocks == a.tx_limited_blocks,
 	      "gate changed the leveling: gain %u vs %u, limited %u vs %u", (unsigned)b.tx_gain_q16,
 	      (unsigned)a.tx_gain_q16, (unsigned)b.tx_limited_blocks, (unsigned)a.tx_limited_blocks);
@@ -1232,6 +1247,74 @@ static void testTxRumble(void)
 }
 #endif
 
+#if CONFIG_TX_AGC2 && CONFIG_P25_TX_AGC
+// Exercise the full-rate encoder glue against the locked kernels, including a live target change and Off then the
+// same target. The reference has its own DC, adaptive, de-esser, leveler and IMBE state.
+static void testTxStage(void)
+{
+	static p25_voice_mem_t rmem;
+	imbe_enc_mem_t renc = { .s = &rmem.st.q, .est = &rmem.est, .p = &rmem.pr, .buf = rmem.buf };
+	tx_agc2_t ag;
+#if CONFIG_TX_DEESS
+	tx_deess_t ds;
+#endif
+	tx_level_t lv;
+	dc_block_t dc;
+	int16_t mic[AUDIO_BLOCK_SAMPLES], pcm[AUDIO_BLOCK_SAMPLES], spk[AUDIO_BLOCK_SAMPLES];
+	uint8_t got[P25_IMBE_BYTES], want[P25_IMBE_BYTES];
+	uint16_t previous = 0;
+	unsigned changed = 0;
+	begin();
+	p25VoiceSetMicGain(5);
+	p25VoiceSetTxTarget(1036);
+	p25VoiceTx(true);
+	imbe_enc_init(&renc);
+	tx_level_reset(&lv, TX_LEVEL_UNITY);
+	dc_block_reset(&dc);
+	for (unsigned b = 0; b < 96; b++) {
+		uint16_t target = b < 30 ? 1036 : b < 48 ? 0 : b < 72 ? 1036 : 3277;
+		p25VoiceSetTxTarget(target);
+		for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			double t = (double)(b * AUDIO_BLOCK_SAMPLES + i) / 8000.0;
+			mic[i] = (int16_t)lrint(1180 + 450 * sin(2 * M_PI * 210 * t) +
+						      230 * sin(2 * M_PI * 790 * t) + 120 * sin(2 * M_PI * 3100 * t));
+		}
+		if (b == 0) {
+			memset(pcm, 0, sizeof pcm);
+		} else {
+			dc_block_process(&dc, mic, pcm, AUDIO_BLOCK_SAMPLES);
+			if (target != 0) {
+				if (target != previous) {
+					tx_agc2_reset(&ag, tx_agc2_target_db10(target), 0);
+#if CONFIG_TX_DEESS
+					tx_deess_reset(&ds);
+#endif
+				}
+				uint16_t peak;
+				lv.gain_q16 = tx_agc2_process(&ag, pcm, pcm, tx_agc2_target_db10(target), 0, target, &peak);
+#if CONFIG_TX_DEESS
+				tx_deess_process(&ds, pcm, tx_agc2_target_db10(target), &peak);
+#endif
+			} else {
+				tx_level_process(&lv, pcm, pcm, AUDIO_BLOCK_SAMPLES, TX_LEVEL_UNITY, 0, NULL);
+			}
+			previous = target;
+			if (b == 1)
+				for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+					pcm[i] = (int16_t)((int32_t)pcm[i] * (int32_t)i / (AUDIO_BLOCK_SAMPLES - 1));
+		}
+		imbe_enc_frame(&renc, pcm, want);
+		p25VoiceAudioBlock(mic, spk, NULL);
+		CHECK(hk->tx_voice(got, NULL), "stage block %u has a frame", b);
+		if (memcmp(got, want, sizeof got) != 0) changed++;
+	}
+	CHECK(changed == 0, "full-rate target, Off, restart and target change: %u IMBE frames differ", changed);
+	p25VoiceTx(false);
+	p25VoiceSetTxTarget(0);
+	p25VoiceEnd();
+}
+#endif
+
 int main(void)
 {
 	p25VoiceInit(&audio);
@@ -1261,6 +1344,9 @@ int main(void)
 	testTxManualCeiling();
 #if CONFIG_P25_TX_AGC
 	testTxAgc();
+#if CONFIG_TX_AGC2
+	testTxStage();
+#endif
 #if CONFIG_TX_RUMBLE_FILTER
 	testTxRumble();
 #endif

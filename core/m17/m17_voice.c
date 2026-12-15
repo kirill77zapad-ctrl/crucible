@@ -5,6 +5,9 @@
 
 #include "m17_voice.h"
 #include "dsp/tx_level.h"
+#if CONFIG_TX_AGC2
+#include "dsp/tx_voice_stage.h"
+#endif
 #include "dsp/dc_block.h"
 #include "audio/mic_auto.h"
 #include "audio/rx_agc.h"
@@ -37,6 +40,13 @@ static rx_agc_t agc;
 static bool agc_on;
 #endif
 static tx_level_t level;
+#if CONFIG_TX_AGC2
+static tx_voice_stage_t level_stage;
+_Static_assert(M17_VOICE_SAMPLES == TX_AGC2_N, "tx_agc2 takes one M17 voice block");
+#if CONFIG_TX_DEESS
+_Static_assert(M17_VOICE_SAMPLES == TX_DEESS_N, "tx_deess takes one M17 voice block");
+#endif
+#endif
 // The mic's DC offset, taken out ahead of the leveler: a mic with a large offset (over 1,000 counts on some radios)
 // otherwise met the level target with DC alone, leaving the voice 6-10 dB under it, and Codec 2 warbled
 static dc_block_t mic_dc;
@@ -294,6 +304,12 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		level_target = LOAD(tx_target);
 		level_manual = (uint32_t)LOAD(tx_manual_q8) << 8;
 		tx_level_reset(&level, level_target != 0 ? TX_LEVEL_UNITY : level_manual);
+#if CONFIG_TX_AGC2
+		if (level_target != 0)
+			tx_voice_stage_reset(&level_stage, level_target, (uint16_t)(level_manual >> 8));
+		else
+			tx_voice_stage_off(&level_stage);
+#endif
 		dc_block_reset(&mic_dc);
 #if CONFIG_M17_TX_CAPTURE
 		stats.tx_mic_peak = 0;
@@ -332,7 +348,16 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		tx_level_meter_t in = tx_level_measure(mic, M17_VOICE_SAMPLES, false);
 #endif
 		dc_block_process(&mic_dc, mic, pcm, M17_VOICE_SAMPLES);
-		tx_level_process(&level, pcm, pcm, M17_VOICE_SAMPLES, level_manual, level_target, NULL);
+#if CONFIG_TX_AGC2
+		if (level_target != 0) {
+			uint32_t before = level_stage.level.limited;
+			uint16_t peak;
+			level.gain_q16 = tx_voice_stage_process(&level_stage, pcm, pcm,
+							   (uint16_t)(level_manual >> 8), &peak);
+			level.limited_blocks += level_stage.level.limited - before;
+		} else
+#endif
+			tx_level_process(&level, pcm, pcm, M17_VOICE_SAMPLES, level_manual, level_target, NULL);
 		if (level.limited_blocks != was)
 			stats.tx_limited++;
 #if CONFIG_M17_TX_CAPTURE

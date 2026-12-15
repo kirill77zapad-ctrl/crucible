@@ -1252,16 +1252,16 @@ static void testAgc2(void)
 	ambeVoiceGetStats(&st);
 	CHECK(ag_same(AG_BLOCKS) && st.tx_agc2 == 0, "Off: the manual gain, untouched (agc2 %u)", (unsigned)st.tx_agc2);
 
-	// NXDN and YSF with a target: the shared leveler, untouched
+	// NXDN and YSF use the same adaptive chain when their own target is active.
 	static const ambe_tx_profile_t other[] = { AMBE_TX_NXDN, AMBE_TX_YSF };
 	for (unsigned k = 0; k < 2; k++) {
 		ambeVoiceSetTxTarget(other[k], target);
 		ambeVoiceTxProfile(other[k]);
 		ag_signal(-50, -70, 3);
 		ag_over(src, AG_BLOCKS);
-		ag_reference(AG_BLOCKS, target, q8, false, &g);
+		ag_reference(AG_BLOCKS, target, q8, true, &g);
 		ambeVoiceGetStats(&st);
-		CHECK(ag_same(AG_BLOCKS) && st.tx_agc2 == 0 && st.tx_profile == other[k], "profile %u: the shared leveler",
+		CHECK(ag_same(AG_BLOCKS) && st.tx_agc2 == 1 && st.tx_profile == other[k], "profile %u: the adaptive stage",
 		      (unsigned)other[k]);
 		ambeVoiceSetTxTarget(other[k], 0);
 	}
@@ -1547,7 +1547,7 @@ static void testDeess(void)
 	      "custom levels: %d differ, cut at most %.2f dB, vowels %.2f, peak %.0f", bad, worst_drop, worst_vowel,
 	      worst_peak);
 
-	// NXDN and YSF with a target: the shared leveler, no de-esser
+	// NXDN and YSF with a target use the same de-esser after the adaptive level.
 	static const ambe_tx_profile_t other[] = { AMBE_TX_NXDN, AMBE_TX_YSF };
 	uint32_t g = 0;
 	ambeVoiceSetMicGainQ8(q8);
@@ -1557,9 +1557,10 @@ static void testDeess(void)
 		ambeVoiceSetTxTarget(other[i], target);
 		ambeVoiceTxProfile(other[i]);
 		ag_over(src, AG_BLOCKS);
-		ag_reference(AG_BLOCKS, target, q8, false, &g);
+		ag_reference(AG_BLOCKS, target, q8, true, &g);
 		ambeVoiceGetStats(&st);
-		CHECK(ag_same(AG_BLOCKS) && st.tx_deess_blocks == 0 && st.tx_agc2 == 0, "profile %u: no de-esser",
+		CHECK(ag_same(AG_BLOCKS) && st.tx_deess_blocks == ag_ref_cut_blocks && st.tx_agc2 == 1,
+		      "profile %u: adaptive stage and de-esser",
 		      (unsigned)other[i]);
 		ambeVoiceSetTxTarget(other[i], 0);
 	}

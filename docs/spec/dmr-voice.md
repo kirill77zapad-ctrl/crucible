@@ -443,6 +443,9 @@ encoder's input. Only the mic's own blocks feed the estimate: a beep's muted ech
 signal neither pass through it nor update it. The same path serves NXDN and YSF V/D (DN). The codec itself can also clean up the
 input. These are generic encode options in `hal_vocoder_t`; the board maps them to its codec, and `core/` never sees
 codec bits.
+When `CONFIG_TX_AGC2` is on, each AMBE profile's nonzero target selects the shared adaptive stage and optional
+de-esser after DC removal. Manual gain still uses the existing leveler. A target changed during a transmission,
+including a return to the same value after Off, resets the stage ([Mic gain](radio-features.md#36-mic-gain)).
 
 | Option | Effect | Default | Setting |
 |---|---|---|---|

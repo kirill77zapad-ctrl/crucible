@@ -136,7 +136,7 @@ MAXIMAL_SKIP += MIC_AUTO
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 
-# The board opts into the staged DMR TX chain after its mic path is reviewed.
+# The board opts into the digital TX stage after its mic path is reviewed. The metadata name predates the shared stage.
 ifeq ($(BOARD_DMR_TX_AUDIO_STAGE),y)
 CONFIG_TX_AGC2 ?= $(if $(and $(filter y,$(CONFIG_TX_MIC_LIMITER)),$(filter y,$(CONFIG_TX_DC_BLOCK))),y,n)
 CONFIG_TX_DEESS ?= $(CONFIG_TX_AGC2)

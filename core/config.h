@@ -411,7 +411,7 @@
 #ifndef CONFIG_TX_DC_BLOCK
 #define CONFIG_TX_DC_BLOCK 0
 #endif
-// DMR's adaptive encoder input level, revision 3 (core/dsp/tx_agc2.h)
+// Adaptive digital encoder input level, revision 3 (core/dsp/tx_agc2.h)
 #ifndef CONFIG_TX_AGC2
 #define CONFIG_TX_AGC2 0
 #endif

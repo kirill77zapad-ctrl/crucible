@@ -389,15 +389,15 @@ CONFIG_TX_MIC_LIMITER ?= $(CONFIG_DMR)
 # Microphone DC removal before the gain, on every digital voice path that takes the mic (AMBE: DMR, NXDN, YSF V/D;
 # P25 and YSF VW). Needs DMR
 CONFIG_TX_DC_BLOCK ?= $(CONFIG_DMR)
-# DMR's adaptive encoder input level, revision 3 (core/dsp/tx_agc2.h): with a DMR TX level target set, a speech gain
-# kept apart from the peak limiter, a noise-aware lift for soft talkers, a block RMS cap at target + 2 dB and HF hold. Off (the
-# manual gain), NXDN and YSF are unchanged. Tuned in simulation on one radio's mic path; a downstream build turns it on
-# for that radio. Needs the mic limiter and DC removal
+# Adaptive digital encoder input level, revision 3 (core/dsp/tx_agc2.h): with a nonzero TX level target, a speech gain
+# kept apart from the peak limiter, a noise-aware lift for soft talkers, a block RMS cap at target + 2 dB and HF hold.
+# Off (the manual gain) is unchanged. Tuned in simulation on one radio's DMR mic path; a downstream build opts in.
+# Needs the mic limiter and DC removal
 CONFIG_TX_AGC2 ?= n
 # A selective de-esser after it (core/dsp/tx_deess.h): cuts the high band of a block only when a sibilant stands loud
-# over the rest of the block and over the noise floor, at most 9 dB, no added delay. It runs on tx_agc2's blocks only:
-# Off, NXDN, YSF and the shared leveler are unchanged. Tuned in simulation on the same radio's mic path; a downstream
-# build turns it on for that radio. Needs TX_AGC2
+# over the rest of the block and over the noise floor, at most 9 dB, no added delay. It runs on tx_agc2's blocks only;
+# Off and the shared manual leveler are unchanged. Tuned in simulation on the same DMR mic path; a downstream build
+# opts in. Needs TX_AGC2
 CONFIG_TX_DEESS ?= n
 # The mic level tester (Settings > Talk & listen > Mic test): the PCM stream with the transmitter off, a meter of what
 # digital voice would send (docs/spec/radio-features.md 3.6). Needs DMR (the PCM stream)

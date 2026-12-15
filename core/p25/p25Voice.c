@@ -13,6 +13,9 @@
 #include <string.h>
 #include "dsp/fxp.h"
 #include "dsp/tx_level.h"
+#if CONFIG_TX_AGC2
+#include "dsp/tx_voice_stage.h"
+#endif
 #include "audio/mic_auto.h"
 #include "dsp/dc_block.h"
 #if CONFIG_TX_RUMBLE_FILTER
@@ -63,6 +66,13 @@ static uint8_t tx_gen;
 static uint8_t tx_head, tx_tail;
 static uint16_t tx_target;	// p25VoiceSetTxTarget: the leveling target (RMS), 0 = the manual mic gain
 static tx_level_t input_level;
+#if CONFIG_TX_AGC2
+static tx_voice_stage_t input_stage;	// full-rate digital TX targets only; the diagnostic and 2400 path stay legacy
+_Static_assert(AUDIO_BLOCK_SAMPLES == TX_AGC2_N, "tx_agc2 takes one audio block");
+#if CONFIG_TX_DEESS
+_Static_assert(AUDIO_BLOCK_SAMPLES == TX_DEESS_N, "tx_deess takes one audio block");
+#endif
+#endif
 #if CONFIG_TX_DC_BLOCK
 static dc_block_t input_dc;
 #endif
@@ -381,6 +391,9 @@ static void rx_block(int16_t *spk)
 static void input_reset(uint32_t gain)
 {
 	tx_level_reset(&input_level, gain);
+#if CONFIG_TX_AGC2
+	tx_voice_stage_off(&input_stage);
+#endif
 #if CONFIG_TX_DC_BLOCK
 	dc_block_reset(&input_dc);
 #endif
@@ -390,7 +403,7 @@ static void input_reset(uint32_t gain)
 }
 
 static uint16_t input_block(const int16_t *mic, int16_t *scaled, uint16_t gain, uint16_t target,
-			    tx_level_meter_t *input, bool remove_dc, tx_level_meter_t *conditioned)
+			    tx_level_meter_t *input, bool remove_dc, bool staged, tx_level_meter_t *conditioned)
 {
 	if (input != NULL) *input = tx_level_measure(mic, AUDIO_BLOCK_SAMPLES, true);
 #if CONFIG_TX_DC_BLOCK
@@ -408,6 +421,20 @@ static uint16_t input_block(const int16_t *mic, int16_t *scaled, uint16_t gain, 
 		rumble_filter_reset(&input_rumble);
 #endif
 	if (conditioned != NULL) *conditioned = tx_level_measure(mic, AUDIO_BLOCK_SAMPLES, true);
+#if CONFIG_TX_AGC2
+	if (staged && target != 0) {
+		if (target != input_stage.target)
+			tx_voice_stage_reset(&input_stage, target, gain);
+		uint32_t before = input_stage.level.limited;
+		uint16_t peak;
+		input_level.gain_q16 = tx_voice_stage_process(&input_stage, mic, scaled, gain, &peak);
+		input_level.limited_blocks += input_stage.level.limited - before;
+		return peak;
+	}
+	tx_voice_stage_off(&input_stage);
+#else
+	(void)staged;
+#endif
 	if (CONFIG_TX_MIC_LIMITER || target != 0) {
 		return tx_level_process(&input_level, mic, scaled, AUDIO_BLOCK_SAMPLES, (uint32_t)gain << 8, target, NULL);
 	}
@@ -778,7 +805,7 @@ static void parrot_block(const int16_t *mic, int16_t *spk)
 		} else {
 			input_block(mic, spk, parrot_gain_q8,
 				parrot_agc && parrot_view.mode == CODEC_DIAG_P25 ? parrot_target : 0,
-				&raw, parrot_view.dc_block, &conditioned);
+				&raw, parrot_view.dc_block, false, &conditioned);
 			if (lead != 0) {
 				(void)lead_fade(spk);
 			}
@@ -827,7 +854,11 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled, bool fade)
 		mic_auto_block(mic, AUDIO_BLOCK_SAMPLES);
 		uint32_t limited = input_level.limited_blocks;
 		uint16_t target = CONFIG_P25_TX_AGC ? LOAD(tx_target) : 0;
-		uint16_t peak = input_block(mic, scaled, LOAD(mic_gain_q8), target, NULL, true, NULL);
+		bool staged = true;
+#if CONFIG_MBE2400
+		staged = !use2400;	// D-STAR's 2400 bit/s encoder stays on its existing leveler
+#endif
+		uint16_t peak = input_block(mic, scaled, LOAD(mic_gain_q8), target, NULL, true, staged, NULL);
 		if (fade) {
 			peak = lead_fade(scaled);
 		}

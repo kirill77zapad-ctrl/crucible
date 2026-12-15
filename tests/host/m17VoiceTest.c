@@ -16,6 +16,12 @@
 #include "m17/m17_voice.h"
 #include "dsp/tx_level.h"
 #include "dsp/dc_block.h"
+#if CONFIG_TX_AGC2
+#include "dsp/tx_agc2.h"
+#if CONFIG_TX_DEESS
+#include "dsp/tx_deess.h"
+#endif
+#endif
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -702,6 +708,77 @@ static void testRxAgc(void)
 }
 #endif
 
+#if CONFIG_TX_AGC2 && CONFIG_M17_TX_CAPTURE
+// M17 reads the target once at the start of an over. Compare its captured encoder input and bits with separate
+// kernel and Codec 2 state, then check that Off begins on the next over and the same target starts afresh later.
+static void testTxStage(void)
+{
+	int16_t mic[M17_VOICE_SAMPLES], pcm[M17_VOICE_SAMPLES], conditioned[M17_VOICE_SAMPLES];
+	int16_t spk[M17_VOICE_SAMPLES];
+	uint8_t bits[M17_VOICE_BYTES], sent[M17_VOICE_BYTES];
+	dc_block_t dc;
+	tx_agc2_t ag;
+#if CONFIG_TX_DEESS
+	tx_deess_t ds;
+#endif
+	c2fxp_encoder_t enc;
+	const m17_capture_t *c = m17_voice_capture();
+	unsigned pcm_diff = 0, bit_diff = 0, active_diff = 0;
+	m17_voice_begin(&vmem);
+	for (unsigned round = 0; round < 3; round++) {
+		uint16_t target = round == 1 ? 0 : 1036;
+		m17_voice_set_tx_level(target, 256);
+		m17_voice_tx(true);
+		dc_block_reset(&dc);
+		if (target != 0) {
+			tx_agc2_reset(&ag, tx_agc2_target_db10(target), 0);
+#if CONFIG_TX_DEESS
+			tx_deess_reset(&ds);
+#endif
+		}
+		c2fxp_encoder_init(&enc);
+		for (unsigned b = 0; b < M17_CAPTURE_SKIP + M17_CAPTURE_FRAMES; b++) {
+			for (unsigned i = 0; i < M17_VOICE_SAMPLES; i++) {
+				double t = (double)(b * M17_VOICE_SAMPLES + i) / 8000.0;
+				int amp = b % 15 < 9 ? 650 : 140;
+				mic[i] = (int16_t)lrint(1180 + amp * sin(2 * M_PI * 210 * t) +
+							  (amp / 2) * sin(2 * M_PI * 830 * t) +
+							  160 * sin(2 * M_PI * 3100 * t));
+			}
+			dc_block_process(&dc, mic, pcm, M17_VOICE_SAMPLES);
+			memcpy(conditioned, pcm, sizeof pcm);
+			if (target != 0) {
+				uint16_t peak;
+				tx_agc2_process(&ag, pcm, pcm, tx_agc2_target_db10(target), 0, target, &peak);
+#if CONFIG_TX_DEESS
+				tx_deess_process(&ds, pcm, tx_agc2_target_db10(target), &peak);
+#endif
+			}
+			c2fxp_encode(&enc, bits, pcm);
+			m17_voice_block(mic, spk);
+			while (m17_voice_tx_next(sent)) ;
+			if (round == 0 && b == 40)
+				m17_voice_set_tx_level(0, 256);
+			if (b >= M17_CAPTURE_SKIP) {
+				unsigned k = b - M17_CAPTURE_SKIP;
+				pcm_diff += memcmp(c->pcm[k], pcm, sizeof pcm) != 0;
+				bit_diff += memcmp(c->bits[k], bits, sizeof bits) != 0;
+				if (round == 0 && b >= 50)
+					active_diff += memcmp(c->pcm[k], conditioned, sizeof conditioned) != 0;
+			}
+		}
+		CHECK(c->frames == M17_CAPTURE_FRAMES && pcm_diff == 0 && bit_diff == 0,
+		      "M17 round %u: capture %u, PCM differences %u, bit differences %u", round,
+		      (unsigned)c->frames, pcm_diff, bit_diff);
+		m17_voice_tx(false);
+		m17_voice_block(NULL, spk);
+	}
+	CHECK(active_diff > 0, "target remained active after a mid-over Off request");
+	m17_voice_end();
+	m17_voice_set_tx_level(0, 256);
+}
+#endif
+
 int main(void)
 {
 	testBench();
@@ -710,6 +787,9 @@ int main(void)
 	testSilence();
 	testMicGate();
 	testLevel();
+#if CONFIG_TX_AGC2 && CONFIG_M17_TX_CAPTURE
+	testTxStage();
+#endif
 	testDcOffset();
 	testMicPace();
 #if CONFIG_M17_TX_CAPTURE

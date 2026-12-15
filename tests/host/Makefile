@@ -235,9 +235,13 @@ codec2RefTest: codec2RefTest.c codec2_ref.h ../data/voice/test_transmission.pcm 
 	$(CC) $(CFLAGS) -O2 -I$(C2)/include -o $@ codec2RefTest.c $(C2SRC) -lm
 
 M17V    := $(CORE)/m17/m17_voice.c $(CORE)/m17/m17_bench.c
-TESTS   += m17VoiceTest
+TESTS   += m17VoiceTest m17VoiceAgc2Test m17VoiceAgc2NoDeessTest
 m17VoiceTest: m17VoiceTest.c ../data/voice/test_transmission.pcm $(M17V) $(CORE)/audio/rx_agc.c $(wildcard $(CORE)/m17/*.h) $(C2SRC)
 	$(CC) $(CFLAGS) -O2 -DCONFIG_M17=1 -DCONFIG_M17_TX_CAPTURE=1 -I$(C2)/include -I$(ROOT)/hal -o $@ m17VoiceTest.c $(M17V) $(CORE)/audio/rx_agc.c $(C2SRC) -lm
+m17VoiceAgc2Test: m17VoiceTest.c ../data/voice/test_transmission.pcm $(M17V) $(CORE)/dsp/tx_voice_stage.c $(C2SRC)
+	$(CC) $(CFLAGS) -O2 -DCONFIG_M17=1 -DCONFIG_M17_TX_CAPTURE=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_AGC2=1 -DCONFIG_TX_DEESS=1 -I$(C2)/include -I$(ROOT)/hal -o $@ m17VoiceTest.c $(M17V) $(CORE)/dsp/tx_voice_stage.c $(CORE)/audio/rx_agc.c $(C2SRC) -lm
+m17VoiceAgc2NoDeessTest: m17VoiceTest.c ../data/voice/test_transmission.pcm $(M17V) $(CORE)/dsp/tx_voice_stage.c $(C2SRC)
+	$(CC) $(CFLAGS) -O2 -DCONFIG_M17=1 -DCONFIG_M17_TX_CAPTURE=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_AGC2=1 -I$(C2)/include -I$(ROOT)/hal -o $@ m17VoiceTest.c $(M17V) $(CORE)/dsp/tx_voice_stage.c $(CORE)/audio/rx_agc.c $(C2SRC) -lm
 
 # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
 MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)
@@ -282,9 +286,15 @@ p25p2Test: p25p2Test.c $(P25P2) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/a
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_P25_PHASE2=1 -DCONFIG_DMR=1 -o $@ p25p2Test.c $(P25P2) -lm
 
 # The P25 voice path: engine frames through the full-rate decoder to PCM blocks (core/p25/p25Voice.c)
-TESTS   += p25VoiceTest p25Voice2400Test p25VoiceCodecTest p25VoiceLevelTest p25VoiceParrotTest p25ViewTest txLevelTest micMeterTest micAutoTest noiseFloorTest sharedCodeTest sharedCodeTestNoMbe
+TESTS   += p25VoiceTest p25Voice2400Test p25VoiceCodecTest p25VoiceLevelTest p25VoiceAgc2Test p25VoiceAgc2NoDeessTest p25Voice2400Agc2Test p25VoiceParrotTest p25ViewTest txLevelTest micMeterTest micAutoTest noiseFloorTest sharedCodeTest sharedCodeTestNoMbe
 p25VoiceLevelTest: $(CORE)/dsp/rumble_filter.h $(CORE)/audio/rx_agc.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/p25/p25_parrot.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(CORE)/dsp/tx_level.h $(MBE)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_RUMBLE_FILTER=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -o $@ $(CORE)/audio/rx_agc.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
+p25VoiceAgc2Test: p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/dsp/tx_voice_stage.c $(MBE)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_AGC2=1 -DCONFIG_TX_DEESS=1 -o $@ $(CORE)/audio/rx_agc.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/dsp/tx_voice_stage.c $(MBE) -lm
+p25VoiceAgc2NoDeessTest: p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/dsp/tx_voice_stage.c $(MBE)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_AGC2=1 -o $@ $(CORE)/audio/rx_agc.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/dsp/tx_voice_stage.c $(MBE) -lm
+p25Voice2400Agc2Test: p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/dsp/tx_voice_stage.c $(MBE) $(MBE2400) $(FEC)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -DCONFIG_DSTAR_TX=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_AGC2=1 -DCONFIG_TX_DEESS=1 -o $@ $(CORE)/audio/rx_agc.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/dsp/tx_voice_stage.c $(MBE) $(MBE2400) $(FEC) -lm
 # Diagnostic leveling remains available with transmit AGC and DC removal compiled out.
 p25VoiceParrotTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h $(MBE)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=0 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=0 -DCONFIG_P25_PARROT=1 -o $@ $(CORE)/audio/rx_agc.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
@@ -454,12 +464,17 @@ run: $(TESTS)
 	$(call summary,m17EngineTest)
 	$(call summary,m17TxTest)
 	$(call summary,m17VoiceTest)
+	$(call summary,m17VoiceAgc2Test)
+	$(call summary,m17VoiceAgc2NoDeessTest)
 	$(call summary,codec2RefTest)
 	./p25TrunkTest
 	./p25p2Test
 	./p25VoiceTest
 	./p25Voice2400Test
 	./p25VoiceLevelTest
+	./p25VoiceAgc2Test
+	./p25VoiceAgc2NoDeessTest
+	./p25Voice2400Agc2Test
 	./p25VoiceCodecTest
 	./p25VoiceParrotTest
 	./p25ViewTest
@@ -1357,10 +1372,10 @@ ambeVoiceDcTest: $(AMBEDC) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/tx_level.h $
 	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC)
 # DMR's adaptive level revision 3 (CONFIG_TX_AGC2, core/dsp/tx_agc2.h) in place of the leveler's adaptive branch
 ambeVoiceAgc2Test: $(AMBEDC) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/tx_agc2.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h
-	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_AGC2=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC) -lm
+	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_AGC2=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC) $(CORE)/dsp/tx_voice_stage.c -lm
 # ... with the de-esser after it (CONFIG_TX_DEESS, core/dsp/tx_deess.h): every tx_agc2 check again, then its own
 ambeVoiceDeessTest: $(AMBEDC) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/tx_agc2.h $(CORE)/dsp/tx_deess.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h
-	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_AGC2=1 -DCONFIG_TX_DEESS=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC) -lm
+	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_AGC2=1 -DCONFIG_TX_DEESS=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC) $(CORE)/dsp/tx_voice_stage.c -lm
 ambeVoiceDcManualTest: $(AMBEDC) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h
 	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=0 -DCONFIG_TX_DC_BLOCK=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC)
 # The same with the voice capture built (CONFIG_VOICE_CAPTURE)

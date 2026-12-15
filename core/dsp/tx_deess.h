@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// Selective de-esser for DMR's encoder input (CONFIG_TX_DEESS): one call per 160-sample block after tx_agc2, so the
+// Selective de-esser for digital voice encoder input (CONFIG_TX_DEESS): one call per 160-sample block after tx_agc2, so the
 // leveler can't undo it. Integer only, no int64, no sample buffer and no added delay: the block is filtered twice
 // from the same saved filter state, first to measure, then to apply.
 //
 // Tuned on one split and checked on held-out voices in simulation on one radio's DMR encoder input (the feature matrix
-// names the radio): DS1 of the 2026-12-14 de-esser study, its locked settings, bit for bit. Untested on a radio.
+// names the radio): DS1 of the 2026-12-14 de-esser study, its locked settings, bit for bit. The DMR path has positive
+// listening feedback without a confirmed build identifier; the expanded mode paths have simulation evidence only.
 //
 //   split      x = (x - hp) + hp, hp a 2-pole high-pass (Butterworth, 2 kHz). With no cut the block is unchanged,
 //              bit for bit

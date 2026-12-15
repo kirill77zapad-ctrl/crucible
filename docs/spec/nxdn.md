@@ -16,6 +16,7 @@ State:
 | Frame codec: FSW, LICH, scrambler, SACCH, FACCH1, the four VCH (1, 2) | written, host tested |
 | Receive, the call layer, the engine (3, 4, 7) | written, host tested; 4800 bit/s, and 9600 bit/s with half-rate voice |
 | Voice (5) | through the DMR side's voice path to the vocoder the board hosts (`hal_vocoder_t`), or to a baseband that plays the voice itself; host tested |
+| Transmit input level | With `CONFIG_TX_AGC2`, a nonzero NXDN target uses the shared AMBE adaptive stage and optional de-esser. Off keeps manual gain and the peak limiter ([Mic gain](radio-features.md#36-mic-gain)); the expanded path has simulation evidence only |
 | The radio core: mode, settings, PTT, debug link, home screen (6) | written, host tested |
 | Codeplug channels, the site's Codeplug Editor ([nxdn-codeplug.md](nxdn-codeplug.md)) | written, host tested |
 | Scan (6.4) | written, host tested; not checked on a radio |

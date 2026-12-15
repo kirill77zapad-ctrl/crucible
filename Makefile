@@ -111,6 +111,9 @@ TARGET := $(BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
 # its board directory, boards/gd88b) sets CORE_BASE_DIRS empty in its board.mk
 CORE_BASE_DIRS ?= core/app core/radio core/ui core/input core/codeplug core/settings core/storage
 CORE_DIRS := $(CORE_BASE_DIRS)
+ifeq ($(CONFIG_TX_AGC2),y)
+CORE_DIRS += core/dsp
+endif
 ifeq ($(CONFIG_RX_AGC),y)
 CORE_DIRS += core/audio
 endif
