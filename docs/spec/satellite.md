@@ -43,7 +43,8 @@ math, libm calls and 64-bit division out of the firmware path.
 ## 2. Satellite and pass results
 
 For a selected satellite and UTC instant, the calculation reports its topocentric azimuth, elevation, range and range
-rate. Elevation at or above the local geometric horizon is visible. A pass has an acquisition of signal (AOS), loss of
+rate. The range rate is measured in the Earth-fixed frame, including the observer's motion from Earth's rotation.
+Elevation at or above the local geometric horizon is visible. A pass has an acquisition of signal (AOS), loss of
 signal (LOS), maximum elevation and the time of maximum elevation. Prediction is bounded to a 24-hour horizon and
 retains only the earliest current or upcoming pass. It stops sampling at that pass's LOS; after LOS, tracking starts a
 new search for the next pass. The retained pass includes at most 16 packed azimuth/elevation samples for its sky path.
@@ -56,13 +57,30 @@ change, the result must be invalidated or restarted; small GPS variations do not
 movement of about 500 m horizontally or 100 m vertically restarts the forecast. Results from different TLE epochs or
 observer locations must not be mixed. A pass already in progress is represented as visible now; propagation looks back up to 30 minutes to recover
 its AOS when available. The UI reports countdowns to AOS and LOS and plots the retained pass on a north-up polar sky
-plot, with elevation mapped from the horizon at the rim to the zenith at the center. On 128x64 displays, the plot is
-too short under the text, so it takes the right of the screen from the title to the bottom edge. The text rows (RX
-and TX without the unit, the AOS and LOS countdowns) keep to its left, over the current elevation in whole degrees
-in a large font. The elevation is in the text color while the satellite is up, and dimmed and negative before AOS.
-There is no key hint; the keys are the same as on other displays. While the pass is still predicted, the plot is
+plot, with elevation mapped from the horizon at the rim to the zenith at the center. In the free corner below and left
+of the plot, the current elevation shows in whole degrees, in the largest font that keeps clear of the plot, under a
+small "Elev" label where that fits. On 128x64 displays, the plot is too short under the text, so it takes the right of
+the screen from the title to the bottom edge. The text rows (RX and TX without the unit, the AOS and LOS countdowns)
+keep to its left, over the current elevation in whole degrees in a large font. 128x64 displays have no key hint; the
+keys are the same as on other displays. While the pass is still predicted, the plot is
 empty, the countdowns read `--` and no elevation shows. AOS and LOS endpoints are interpolated to the horizon, and
-adjacent projected samples are smoothly connected across azimuth wrap. The live position is marked separately.
+adjacent projected samples are smoothly connected across azimuth wrap. On the compact plot, a 7x7 diamond with a
+center dot marks the live position. A one-pixel gap separates it from the projected path, grid, and horizon.
+
+While the satellite is down, the coming pass's maximum takes the place of the current elevation
+(`satellite_elevation` in `core/ui/ui_satellite.c`). It is the retained pass's own maximum
+(`radio_satellite_view_t.maximum_elevation_tenths`), rounded as in the pass list, dimmed, and never without its label
+"Max": above the number, or before it on 128x64 displays.
+
+| State | Number shown |
+|---|---|
+| Tracking status `BELOW_HORIZON`, the next pass wholly predicted and not begun | "Max" and that pass's maximum, dimmed |
+| Tracking status `VISIBLE` (from 0° up, until under -1°), or past the predicted AOS | The elevation now: in the text color while up, dimmed otherwise |
+| `BELOW_HORIZON`, the LOS not predicted yet or past the 24-hour forecast | The elevation now, negative and dimmed: the pass's top is not known |
+| No pass predicted yet, no pass in 24 hours, the pass just ended, no position, UTC or fresh TLE | None |
+
+LOS drops the retained pass before the search for the next one starts, and a pass past its AOS is never a coming one,
+so an ended pass's maximum never shows as the next one's.
 
 The radio task allocates its satellite service workspace from the RTOS heap at startup and retains it while running.
 Allocation failure triggers the normal RTOS assertion. The task-stack hardware test checks the heap's minimum free
@@ -491,7 +509,7 @@ Host tests cover:
 | Doppler | Zero range rate, approach and recession sign, separate uplink/downlink values, rounding and no cumulative drift |
 | Tracking lifecycle | Stale or missing inputs, rejected band targets, stop/restore, channel changes and updates during active TX |
 | On-radio TLE editing | Selected-record identity/name preservation, invalid checksum rejection, and interrupted replacement commits |
-| Satellite UI | TLE editor open/cancel flows, polar path layout and live-position rendering across display geometries |
+| Satellite UI | TLE editor open/cancel flows, polar path layout, live-position rendering and the elevation or coming maximum across display geometries |
 | Feature switch | A build with satellite support disabled and its dependent code omitted cleanly |
 | PC data workflow | Provider responses through fixtures, multi-ID selection, malformed/stale TLE rejection, offline bundles, partial-transfer failure, atomic commit and read-back verification |
 

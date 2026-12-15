@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The open-firmware CPS shim (core/cps) against a simulated flash holding an open-firmware codeplug, driven like qdmr's
 // open-firmware UV380 driver does it: radio info, the session opening, 32-byte block reads of the regions it
 // transfers, prepare / data / commit per sector, close, save and reboot. Plus request assembly from arbitrary chunks,
@@ -13,6 +14,7 @@
 #include "settings/settings.h"
 #include "storage/storage.h"
 #include "sim/sim_flash.h"
+#include "input/keyassign.h"
 
 static int failures;
 
@@ -357,6 +359,47 @@ static void test_write_session(void)
 	free(back);
 }
 
+// The side key assignment through a CPS read / write (Regula u226): a codeplug with an existing assignment and both
+// DG-ID functions (KEYFN_YSF_DGID_UP 37, KEYFN_YSF_DGID_DOWN 38) written, the radio reads the same functions, a change
+// made on the radio keeps the others, and a read gives back what the radio holds
+static void test_key_assignment_round_trip(void)
+{
+	uint8_t *img = calloc(1, FLASH_SIZE);
+	uint8_t *back = calloc(1, FLASH_SIZE);
+	uint16_t slots[CODEPLUG_QUICK_KEYS];
+	// layout 2: SK1 press Scan, hold Power; SK2 press DG-ID up, hold DG-ID down; SK3 press Monitor, hold Emergency
+	static const uint16_t cps[CODEPLUG_QUICK_KEYS] = { KEYASSIGN_MARKER, 0x0407, 0x2625, 0x0802 };
+
+	codeplug_accept(true);
+	CHECK(qdmr_read(img));
+	for (unsigned i = 0; i < CODEPLUG_QUICK_KEYS; i++) {
+		img[EE + 0x7524 + 2 * i] = (uint8_t)cps[i];
+		img[EE + 0x7525 + 2 * i] = (uint8_t)(cps[i] >> 8);
+	}
+	CHECK(qdmr_write(img, true));
+	codeplug_accept(false);
+	CHECK(codeplug_quick_keys(slots) && memcmp(slots, cps, sizeof slots) == 0);
+	CHECK(keyassign_get(slots, 0, false) == KEYFN_SCAN && keyassign_get(slots, 0, true) == KEYFN_POWER);
+	CHECK(keyassign_get(slots, 1, false) == KEYFN_YSF_DGID_UP && keyassign_get(slots, 1, true) == KEYFN_YSF_DGID_DOWN);
+	CHECK(keyassign_get(slots, 2, false) == KEYFN_MONITOR && keyassign_get(slots, 2, true) == KEYFN_EMERGENCY);
+	CHECK(keyassign_get(slots, 3, false) == KEYFN_DEFAULT && keyassign_get(slots, 3, true) == KEYFN_DEFAULT);
+	// Settings > Keys on the radio: SK1 press set to DG-ID down; the rest stays
+	keyassign_set(slots, 0, false, KEYFN_YSF_DGID_DOWN);
+	CHECK(codeplug_set_quick_keys(slots));
+	CHECK(qdmr_read(back));
+	CHECK(back[EE + 0x7524] == 0x02 && back[EE + 0x7525] == 0x4B);
+	CHECK(back[EE + 0x7526] == KEYFN_YSF_DGID_DOWN && back[EE + 0x7527] == KEYFN_POWER);
+	CHECK(back[EE + 0x7528] == KEYFN_YSF_DGID_UP && back[EE + 0x7529] == KEYFN_YSF_DGID_DOWN);
+	CHECK(back[EE + 0x752A] == KEYFN_MONITOR && back[EE + 0x752B] == KEYFN_EMERGENCY);
+	// Written back as read: the radio's slots are unchanged
+	CHECK(qdmr_write(back, true));
+	CHECK(codeplug_quick_keys(slots) && keyassign_get(slots, 0, false) == KEYFN_YSF_DGID_DOWN &&
+	      keyassign_get(slots, 1, false) == KEYFN_YSF_DGID_UP && keyassign_get(slots, 1, true) == KEYFN_YSF_DGID_DOWN);
+	CHECK(sim_flash_violations() == 0);
+	free(img);
+	free(back);
+}
+
 static void test_protected(void)
 {
 	uint8_t d[32];
@@ -414,13 +457,16 @@ static void test_assembly(void)
 	cps_feed(r + 4, 4, now);
 	CHECK(out_len == 19 && out[0] == 'R' && memcmp(out + 3, data, 16) == 0 && !cps_mid_request());
 	now += 10;
-	// ... but a piece that never gets its rest is answered '-' after the stall
+	// A radio-info request split across reads is refused if its header never arrives in full.
+	uint8_t info[8] = { 'R', 9, 0, 0, 0, 0, 0, 0x20 };
 	out_len = 0;
-	cps_feed(r, 4, now);
+	cps_feed(info, 4, now);
 	now += CPS_STALL_MS;
 	cps_feed(NULL, 0, now);
-	CHECK(is_nak());
+	CHECK(is_nak() && !cps_mid_request());
 	now += 10;
+	request(info, sizeof(info), 0);
+	CHECK(out_len == 3 + 46 && out[0] == 'R' && out[2] == 46);
 	// Two requests in one chunk: two replies
 	uint8_t two[16] = { 'R', 1, 0, 0, 0x50, 0x00, 0, 4, 'R', 1, 0, 0, 0x50, 0x04, 0, 4 };
 	request(two, 16, 0);
@@ -478,6 +524,7 @@ static void test_vfo(void)
 	w->vfo_tx_hz = 146520000;
 	w->vfo_bw = RADIO_BW_25K;
 	w->vfo_power = SETTINGS_UNSET8;
+	w->vfo_memory[0] = (radio_vfo_memory_t){ .mode = RADIO_MODE_FM + 1u, .rx_only = 1 };
 	settings_end(now);
 	CHECK(read_block(1, EE + 0x7580, 96, b));
 	memcpy(rec, b + 0x10, 56);
@@ -493,13 +540,18 @@ static void test_vfo(void)
 	}
 	CHECK(x_commit());
 	settings_read(&st);
-	CHECK(st.vfo_rx_hz == 146520000 && st.vfo_bw == RADIO_BW_25K);
+	CHECK(st.vfo_rx_hz == 146520000 && st.vfo_bw == RADIO_BW_25K && st.vfo_memory[0].rx_only);
 	ch.rx_hz = ch.tx_hz = 433500000;
 	ch.bw = RADIO_BW_12K5;
 	codeplug_openfw_encode(&ch, &sec[0x590]);
+	sim_flash_bad_range(map.journal_addr + STORAGE_SECTOR, STORAGE_SECTOR);
+	CHECK(x_prepare(0x7) && x_data(EE + 0x7590, &sec[0x590], 56, 0) && !x_commit());
+	sim_flash_bad_range(0, 0);
+	settings_read(&st);
+	CHECK(st.vfo_rx_hz == 146520000 && st.vfo_memory[0].rx_only);
 	CHECK(x_prepare(0x7) && x_data(EE + 0x7590, &sec[0x590], 56, 0) && x_commit());
 	settings_read(&st);
-	CHECK(st.vfo_rx_hz == 433500000 && st.vfo_bw == RADIO_BW_12K5);
+	CHECK(st.vfo_rx_hz == 433500000 && st.vfo_bw == RADIO_BW_12K5 && st.vfo_memory[0].mode == 0);
 }
 
 static void test_session_timeout(void)
@@ -762,6 +814,7 @@ int main(void)
 	test_read_session();
 	test_qdmr_framing();
 	test_write_session();
+	test_key_assignment_round_trip();
 	test_protected();
 	test_assembly();
 	test_bad_requests();

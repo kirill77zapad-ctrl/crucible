@@ -9,6 +9,7 @@
 #if CONFIG_P25
 #include "board.h"
 #include "radio/radio_p25.h"
+#include "p25/p25_engine.h"
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
 #endif
@@ -19,50 +20,6 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 #if CONFIG_P25
 	dl_text(t, "p25.lookup.built=%u\np25.lookup.enabled=%u\n", CONFIG_P25_ID_LOOKUP,
 		CONFIG_P25_ID_LOOKUP && (SETTINGS_FIELD(caller_flags) & SETTINGS_CALLER_P25_DMR) != 0);
-#if CONFIG_P25_PARROT
-	p25_parrot_view_t pv;
-	p25VoiceParrotView(&pv);
-	dl_text(t, "p25parrot.built=1\np25parrot.state=%u\n", pv.state);
-	// Idle diagnostic measurements must not push the conventional counters out of the bounded reply.
-	if (pv.state != P25_PARROT_OFF) {
-		if (pv.mode == CODEC_DIAG_CALIBRATE) {
-			dl_text(t, "p25parrot.mode=P25/calibration\np25parrot.frames=%u\np25parrot.cal_status=%u\np25parrot.cal_pass=%u\np25parrot.suggested_db10=%d\n",
-				pv.frames, pv.cal_status, pv.cal_pass, pv.suggested_db10);
-			dl_text(t, "p25parrot.capture_limit=%u\np25parrot.agc=%u\np25parrot.dc=%u\n", pv.capture_limit, pv.agc, pv.dc_block);
-			dl_text(t, "p25parrot.mic_ac_db10=%d\n", pv.mic_ac_db10);
-			dl_text(t, "p25parrot.input_db10=%d\np25parrot.cond_db10=%d\np25parrot.mic_mean=%d\np25parrot.rail_samples=%u\np25parrot.startup_rails=%u\n",
-				pv.input_db10, pv.conditioned_db10, pv.mic_mean, (unsigned)pv.input_rail_samples, (unsigned)pv.startup_rail_samples);
-			for (unsigned i = 0; i < P25_CAL_PASSES; i++) {
-				const p25_cal_result_t *r = &pv.cal[i];
-				dl_text(t, "p25parrot.cal%u=%d,%d,%d,%u,%u,%u\n", i, r->target_db10, r->encoder_db10, r->decoded_db10,
-					r->active_blocks, r->limited_blocks, (unsigned)r->gain_q16);
-			}
-			dl_text(t, "p25.on=0\n");
-			return;
-		}
-		dl_text(t, "p25parrot.frames=%u\n", pv.frames);
-		dl_text(t, "p25parrot.input_db10=%d\np25parrot.encoder_db10=%d\np25parrot.output_db10=%d\n",
-			pv.input_db10, pv.encoder_db10, pv.output_db10);
-		dl_text(t, "p25parrot.input_peak=%u\np25parrot.encoder_peak=%u\np25parrot.output_peak=%u\np25parrot.gain_q16=%u\n",
-			pv.input_peak, pv.encoder_peak, pv.output_peak, (unsigned)pv.gain_q16);
-		dl_text(t, "p25parrot.agc=%u\np25parrot.target_dbfs=%d\np25parrot.limited_blocks=%u\n",
-			pv.agc, pv.target_dbfs, (unsigned)pv.limited_blocks);
-		dl_text(t, "p25parrot.mode=%s\np25parrot.mic_step=%u\np25parrot.manual_gain_q16=%u\np25parrot.limiter=%u\n",
-			"P25/IMBE", pv.mic_step, (unsigned)pv.manual_gain_q16, pv.limiter);
-		dl_text(t, "p25parrot.mic_mean=%d\np25parrot.mic_dc_peak=%u\np25parrot.mic_ac_db10=%d\np25parrot.rail_samples=%u\n",
-			pv.mic_mean, pv.mic_dc_peak, pv.mic_ac_db10, (unsigned)pv.input_rail_samples);
-		for (unsigned i = 0; i < 3; i++)
-			dl_text(t, "p25parrot.speech%u_db10=%d\np25parrot.speech%u_blocks=%u\n",
-				i, pv.speech_db10[i], i, pv.speech_blocks[i]);
-		dl_text(t, "p25parrot.dc=%u\np25parrot.cond_db10=%d\np25parrot.codec_opts=%u\np25parrot.codec_flags=%u\n",
-			pv.dc_block, pv.conditioned_db10, (unsigned)pv.codec_options, (unsigned)pv.codec_flags);
-		// The local diagnostic suspends the engine; reserve the reply for its complete report.
-		dl_text(t, "p25.on=0\n");
-		return;
-	}
-#else
-	dl_text(t, "p25parrot.built=0\n");
-#endif
 	const radio_p25_view_t *p = &v->p25;
 	radio_p25_settings_t s;
 	radio_p25_stats_t c;
@@ -82,7 +39,9 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 			dl_text(t, "p25.rx_work_us=%u\np25.rx_span_us=%u\n", (unsigned)work, (unsigned)span);
 		}
 	}
-	radio_p25_settings(&s);
+	// What the board's air interface gives P25 (AIR_FIT_*: without TX a P25 PTT is refused)
+	dl_text(t, "p25.fit=%u\n", board.air != NULL ? (unsigned)p25_engine_fit(board.air) : 0u);
+	radio_p25_settings(&s, false);
 	dl_text(t, "p25.rx_nac=%u\np25.tx_nac=%u\np25.rx_tgid=%u\np25.talkaround=%u\np25.unit_call=%u\n", s.rx_nac,
 		s.tx_nac, s.rx_tgid, s.talkaround, s.unit_call);
 	dl_text(t, "p25.tx_dst=%u\np25.unit_id=%u\n", (unsigned)s.tx_dst, (unsigned)s.unit_id);
@@ -103,24 +62,7 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "p25.lc_fail=%u\np25.es_fail=%u\np25.rx_chunks=%u\np25.tx_underruns=%u\np25.tx_syms=%u\n",
 		(unsigned)c.lc_fail, (unsigned)c.es_fail, (unsigned)c.rx_chunks, (unsigned)c.tx_underruns,
 		(unsigned)c.tx_syms);
-#if CONFIG_IMBE
-	p25_voice_stats_t vs;
-
-	p25VoiceGetStats(&vs);
-	dl_text(t, "p25v.built=1\np25v.in=%u\np25v.frames=%u\np25v.bad=%u\np25v.concealed=%u\np25v.calls=%u\n",
-		(unsigned)vs.rx_in, (unsigned)vs.rx_frames, (unsigned)vs.rx_bad, (unsigned)vs.rx_concealed,
-		(unsigned)vs.rx_calls);
-	dl_text(t, "p25v.underruns=%u\np25v.underrun_at=%u\np25v.overflows=%u\np25v.bit_errors=%u\n",
-		(unsigned)vs.rx_underruns, (unsigned)vs.rx_underrun_at, (unsigned)vs.rx_overflows,
-		(unsigned)vs.rx_bit_errors);
-	dl_text(t, "p25v.queue_max=%u\np25v.peak=%u\np25v.tx_frames=%u\n", (unsigned)vs.rx_queue_max,
-		(unsigned)vs.rx_peak, (unsigned)vs.tx_frames);
-	dl_text(t, "p25v.tx_encoded=%u\np25v.tx_dropped=%u\np25v.tx_silent=%u\np25v.tx_mic_peak=%u\np25v.tx_mic_muted=%u\n",
-		(unsigned)vs.tx_encoded, (unsigned)vs.tx_dropped, (unsigned)vs.tx_silent, (unsigned)vs.tx_mic_peak,
-		(unsigned)vs.tx_mic_muted);
-#else
-	dl_text(t, "p25v.built=0\n");
-#endif
+	dl_text(t, "p25.tx_failed=%u\n", (unsigned)c.tx_failed);
 #else
 	(void)v;
 	dl_text(t, "p25.built=0\n");
@@ -162,6 +104,22 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 	dl_text(t, "p25t.denials=%u\np25t.queued=%u\np25t.timeouts=%u\np25t.send_fail=%u\np25t.inb_busy=%u\n",
 		f->denials, f->queued, f->timeouts, f->send_fail, f->inb_busy);
 	dl_text(t, "p25t.bursts=%u\np25t.burst_refused=%u\n", (unsigned)tv.bursts, (unsigned)tv.burst_refused);
+	// Phase 2 (p25-phase2.md 7.2): whether this build and board follow its voice channels, the slot followed (255
+	// none), the radio view's reason (RADIO_P25_P2_*: why not, or what keeps the slot silent)
+	dl_text(t, "p25t.tdma_rx=%u\np25t.slot=%u\np25t.p2_why=%u\n", radio_p25_p2_able() == RADIO_P25_P2_NONE, f->slot,
+		radio_p25_p2_why());
+#if CONFIG_P25_PHASE2
+	const p25p2_stats_t *ps = radio_p25_p2_stats();
+	if (ps != NULL) {
+		// The slot receiver's counters (p25p2_stats_t), kept across voice channels
+		dl_text(t, "p25t.p2_bursts=%u\np25t.p2_isch=%u\np25t.p2_isch_bad=%u\np25t.p2_slips=%u\np25t.p2_duid_bad=%u\n",
+			ps->bursts, ps->isch, ps->isch_bad, ps->slips, ps->duid_bad);
+		dl_text(t, "p25t.p2_pdus=%u\np25t.p2_rs_fail=%u\np25t.p2_crc_fail=%u\np25t.p2_voice=%u\np25t.p2_voice_bad=%u\n",
+			ps->pdus, ps->rs_fail, ps->crc_fail, ps->voice, ps->voice_bad);
+		dl_text(t, "p25t.p2_voice_bits=%u\np25t.p2_ess=%u\np25t.p2_ess_fail=%u\np25t.p2_seeds=%u\np25t.p2_lost=%u\n"
+			"p25t.p2_calls=%u\n", ps->voice_bits, ps->ess, ps->ess_fail, ps->seeds, ps->lost, ps->calls);
+	}
+#endif
 #else
 	dl_text(t, "p25t.built=0\n");
 #endif
@@ -174,5 +132,75 @@ void debuglink_p25_reset(void)
 #if CONFIG_IMBE
 	p25VoiceResetStats();
 #endif
+#endif
+}
+
+// The p25_parrot section: the P25 parrot's and the mic calibration's report (CONFIG_P25_PARROT, a bench build), its own
+// section so a full report never pushes the p25 section's counters out of the reply
+void debuglink_view_p25_parrot(dl_text_t *t)
+{
+#if CONFIG_P25 && CONFIG_P25_PARROT
+	p25_parrot_view_t pv;
+	p25VoiceParrotView(&pv);
+	dl_text(t, "p25parrot.built=1\np25parrot.state=%u\n", pv.state);
+	if (pv.state != P25_PARROT_OFF) {
+		if (pv.mode == CODEC_DIAG_CALIBRATE) {
+			dl_text(t, "p25parrot.mode=P25/calibration\np25parrot.frames=%u\np25parrot.cal_status=%u\np25parrot.cal_pass=%u\np25parrot.suggested_db10=%d\n",
+				pv.frames, pv.cal_status, pv.cal_pass, pv.suggested_db10);
+			dl_text(t, "p25parrot.capture_limit=%u\np25parrot.agc=%u\np25parrot.dc=%u\n", pv.capture_limit, pv.agc, pv.dc_block);
+			dl_text(t, "p25parrot.mic_ac_db10=%d\n", pv.mic_ac_db10);
+			dl_text(t, "p25parrot.input_db10=%d\np25parrot.cond_db10=%d\np25parrot.mic_mean=%d\np25parrot.rail_samples=%u\np25parrot.startup_rails=%u\n",
+				pv.input_db10, pv.conditioned_db10, pv.mic_mean, (unsigned)pv.input_rail_samples, (unsigned)pv.startup_rail_samples);
+			for (unsigned i = 0; i < P25_CAL_PASSES; i++) {
+				const p25_cal_result_t *r = &pv.cal[i];
+				dl_text(t, "p25parrot.cal%u=%d,%d,%d,%u,%u,%u\n", i, r->target_db10, r->encoder_db10, r->decoded_db10,
+					r->active_blocks, r->limited_blocks, (unsigned)r->gain_q16);
+			}
+			return;
+		}
+		dl_text(t, "p25parrot.frames=%u\n", pv.frames);
+		dl_text(t, "p25parrot.input_db10=%d\np25parrot.encoder_db10=%d\np25parrot.output_db10=%d\n",
+			pv.input_db10, pv.encoder_db10, pv.output_db10);
+		dl_text(t, "p25parrot.input_peak=%u\np25parrot.encoder_peak=%u\np25parrot.output_peak=%u\np25parrot.gain_q16=%u\n",
+			pv.input_peak, pv.encoder_peak, pv.output_peak, (unsigned)pv.gain_q16);
+		dl_text(t, "p25parrot.agc=%u\np25parrot.target_dbfs=%d\np25parrot.limited_blocks=%u\n",
+			pv.agc, pv.target_dbfs, (unsigned)pv.limited_blocks);
+		dl_text(t, "p25parrot.mode=%s\np25parrot.mic_step=%u\np25parrot.manual_gain_q16=%u\np25parrot.limiter=%u\n",
+			"P25/IMBE", pv.mic_step, (unsigned)pv.manual_gain_q16, pv.limiter);
+		dl_text(t, "p25parrot.mic_mean=%d\np25parrot.mic_dc_peak=%u\np25parrot.mic_ac_db10=%d\np25parrot.rail_samples=%u\n",
+			pv.mic_mean, pv.mic_dc_peak, pv.mic_ac_db10, (unsigned)pv.input_rail_samples);
+		for (unsigned i = 0; i < 3; i++)
+			dl_text(t, "p25parrot.speech%u_db10=%d\np25parrot.speech%u_blocks=%u\n",
+				i, pv.speech_db10[i], i, pv.speech_blocks[i]);
+		dl_text(t, "p25parrot.dc=%u\np25parrot.cond_db10=%d\np25parrot.codec_opts=%u\np25parrot.codec_flags=%u\n",
+			pv.dc_block, pv.conditioned_db10, (unsigned)pv.codec_options, (unsigned)pv.codec_flags);
+	}
+#else
+	dl_text(t, "p25parrot.built=0\n");
+#endif
+}
+
+// The p25_voice section: the P25 voice path's counters (p25Voice.c), apart from the p25 section so neither nears the
+// reply's size. "p25v.built=0" without CONFIG_IMBE
+void debuglink_view_p25_voice(dl_text_t *t)
+{
+#if CONFIG_P25 && CONFIG_IMBE
+	p25_voice_stats_t vs;
+
+	p25VoiceGetStats(&vs);
+	dl_text(t, "p25v.built=1\np25v.in=%u\np25v.frames=%u\np25v.bad=%u\np25v.concealed=%u\np25v.calls=%u\n",
+		(unsigned)vs.rx_in, (unsigned)vs.rx_frames, (unsigned)vs.rx_bad, (unsigned)vs.rx_concealed,
+		(unsigned)vs.rx_calls);
+	dl_text(t, "p25v.underruns=%u\np25v.underrun_at=%u\np25v.overflows=%u\np25v.bit_errors=%u\n",
+		(unsigned)vs.rx_underruns, (unsigned)vs.rx_underrun_at, (unsigned)vs.rx_overflows,
+		(unsigned)vs.rx_bit_errors);
+	dl_text(t, "p25v.queue_max=%u\np25v.peak=%u\np25v.tx_frames=%u\n", (unsigned)vs.rx_queue_max,
+		(unsigned)vs.rx_peak, (unsigned)vs.tx_frames);
+	dl_text(t, "p25v.tx_encoded=%u\np25v.tx_dropped=%u\np25v.tx_silent=%u\np25v.tx_mic_peak=%u\np25v.tx_mic_muted=%u\n",
+		(unsigned)vs.tx_encoded, (unsigned)vs.tx_dropped, (unsigned)vs.tx_silent, (unsigned)vs.tx_mic_peak,
+		(unsigned)vs.tx_mic_muted);
+	dl_text(t, "p25v.tx_lead_peak=%u\n", (unsigned)vs.tx_lead_peak);
+#else
+	dl_text(t, "p25v.built=0\n");
 #endif
 }

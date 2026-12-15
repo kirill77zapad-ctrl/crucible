@@ -28,9 +28,10 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
 - On each channel it listens for up to 150 ms. It leaves a clearly empty channel sooner: an FM, P25, NXDN, YSF or
   M17 channel after 25 ms, and a DMR channel after 50 ms (75 ms when a reading is unclear). Digital channels leave
   early only once the scan has stopped on 4 digital channels. A VFO scan leaves an empty FM frequency after 75 ms
-  and a digital one after 100 ms. An FM channel stops the scan
-  when the squelch opens (with the channel's tone, if it needs one). A DMR, P25 or NXDN channel stops it when the radio plays a call. On a signal it listens up to
-  1.5 s for a call it would play.
+  and a digital one after 100 ms. An FM channel stops the scan when the squelch opens (with the channel's tone,
+  if it needs one). While an FM carrier is present, scan waits up to 700 ms from tuning the channel for a matching CTCSS tone.
+  If the carrier drops before the tone matches, the scan moves on. A DMR, P25 or NXDN channel stops the scan when
+  the radio plays a call. On a signal it listens up to 1.5 s for a call it would play.
 - Turn on [digital monitor](09-dmr.md) before you start the scan to stop on a call to any talkgroup, not only
   the channel's talkgroup and RX group list. It stays on at every channel and on the one the scan ends on. Pressing
   **Monitor** on a DMR channel during the scan turns it off or on for the rest of the scan.
@@ -57,10 +58,19 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
 
 ## While scanning
 
+**Settings > Display > Scan display** chooses what Home shows as a zone scan searches. **Traditional**, the default,
+shows the channel the receiver is checking. **Last caller** shows **Scanning** and keeps the last channel heard on
+screen after the scan moves on. FM shows the channel name. Digital calls also show the name, callsign, or ID when
+available. Home shows the usual receive screen while a call plays. When Home shows the **Last heard** shortcut, open
+the scan actions with the indicated key. Select **Go to last heard channel**, or press **4** on a keypad.
+Starting a new zone scan clears **Last heard**.
+
+<img src="../ux/screens/160x120i5/scan_last_caller.png" width="200" alt="Last caller display after a DMR call">
+
 | Key | Does |
 |---|---|
-| **PTT** | Stops on the channel that last held the scan and talks there. While the scan is still searching, it goes back to the start channel and talks there |
-| **#** | Opens the scan actions for the channel that stopped the scan |
+| **PTT** | While the scan holds on a signal or waits to resume, talks on that channel. During search, returns to the starting channel or restores both starting VFO frequencies before it transmits |
+| **#** or **P2** (as shown) | Opens the scan actions |
 | **Back** | Stops the scan |
 | Changing channel, zone or VFO yourself | Ends the scan where you put it |
 
@@ -73,6 +83,7 @@ The scan actions:
 | 1 | Skip channel for now | Skips the channel until the scan stops ("Skipped until the scan stops") |
 | 2 | Stay here | Stops the scan on this channel |
 | 3 | Always skip | Not built yet. Edit scan lists in qdmr |
+| 4 | Go to last heard channel | In either zone scan display, stops the scan and selects the last channel heard, even after the receiver has moved on. Available after the scan hears its first signal |
 
 A noisy channel takes two presses this way (**#**, then **1**). Set a side key to **Scan skip** in
 [Settings > Keys](17-settings.md), on its press or its long press, and one press does what action 1 does.
@@ -88,6 +99,10 @@ VFO. It is two frequencies, not the two timeslots of one DMR frequency.
 - One of them is **selected**. **PTT** talks on it. Up, Down, the knob, the quick settings, the talk target and the
   menus act on it, as they do on the normal Home, even while the radio is listening to the other channel. Dual watch
   goes on after you transmit.
+- During a call, the channel heard takes most of the screen, its name row turns green and a green outline goes around
+  it. While you transmit, the selected channel's name row and outline turn red; the radio stays on the dual watch
+  Home. On a display without color the row
+  is inverse, and its pill (**RX**, **TX** or **PTT**) and the status strip say which.
 - Each channel keeps its changes for now (power, squelch, tones, talk target and the like) while the radio goes back
   and forth between them.
 - The radio has one receiver, so it alternates between A and B. A call on one can be missed while the radio is on the
@@ -140,6 +155,10 @@ ends, both channels are the same size again.
 
 <img src="../ux/screens/240x320/home_dual_rx_nxdn.png" width="200" alt="Dual watch Home, an NXDN call on A">
 <img src="../ux/screens/240x320/home_dual_not_played.png" width="200" alt="Dual watch Home, a call that is not played">
+DMR AES-256 channels show **DMR**, with their timeslot and color code. When caller details are not available, an
+incoming call says **DMR call**. For AES reception, the radio must hear the opening privacy header; alternating
+between channels can miss the header. If AES calls remain silent, stop dual watch and stay on the AES channel before
+the next call ([DMR privacy](09-dmr.md#privacy)).
 
 | You see | It means |
 |---|---|
@@ -159,7 +178,8 @@ By default a call on the other channel never moves **PTT**. You choose.
 The radio has one receiver, so it switches between A and B. When a call ends, it stays on that channel for 1 s so it
 hears the reply. While it waits, it takes short looks at the other channel. A call there shows **Busy** but doesn't
 interrupt: when the wait ends, the radio goes to it. Change the wait with **Settings > Talk > Dual watch delay**
-(0.5 s to 5 s). Shorter finds the other channel sooner; longer keeps more of a reply that starts late.
+(0.5 s to 5 s). Shorter finds the other channel sooner; longer keeps more of a reply that starts late. An FM reply
+is held as soon as its squelch opens, even when a look was about to start (at squelch 0 only with a carrier).
 
 ### Talk back
 

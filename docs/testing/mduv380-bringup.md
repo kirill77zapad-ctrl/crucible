@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # MD-UV380 bring-up checklist
 
@@ -76,7 +77,7 @@ line. Until then nothing claims a pass ([features.toml](../../tests/hil/features
 | Volume 0 at the stop, 100 at the top | `diag` "vol raw" at both ends | unknown 7: `vol_min`, `vol_break`, `vol_max` |
 | SPI flash JEDEC 0xEF4018 | `info` | `flash_uvf.c` (`device`) |
 | Calibration read | `diag` "cal" factory or working | the k factors `uvf_variant.cal_k`, the reader `calibration_uvf.c` |
-| 10 W marker | read security register 3 byte 0x1C on a 5 W and on a Plus 10 W radio (`rfoundry backup` keeps the security registers); the diagnostics warning "This firmware may be for another version of this radio" and `board.variant_mismatch=1` mean a 5 W image read 0xF4 (a 10 W image never warns). The radio transmits either way | unknown 3: the marker is unconfirmed, and one 5 W radio reads 0xF4 (#773), so the byte only warns; a second marker is needed |
+| 10 W marker | Read security register 3 byte 0x1C on radios labeled 5 W and 10 W (`rfoundry backup` keeps the security registers). Record the raw byte and loaded image wattage from About’s Hardware line or debug-link SUPPORT. Verify that `board.variant_mismatch` stays zero. | Unknown 3. One 5 W radio reads 0xF4 (#773). Use the radio label to select the image. |
 
 ## 4. AT1846S, HR_C6000
 
@@ -95,7 +96,7 @@ The lowest power first. `tests/hil` FM transmit cases with `--allow-rf`.
 | Check | Pass | If not |
 |---|---|---|
 | Carrier on frequency, deviation | the bench's FM check | the TX offset in `radio_uvf.c`, the calibration's I/Q rows |
-| Power per level | a power meter at each level, both band edges | unknown 10: `uvf_variant.frac`, `cal_k` |
+| Power per level | a power meter at each level, both band edges | unknown 10: `uvf_variant.upper`, `cal_k` |
 
 ## 7. DMR receive
 

@@ -35,8 +35,10 @@
 #define MMDVM_CAL_DATA		0x08
 #define MMDVM_RSSI_DATA		0x09
 #define MMDVM_SEND_CWID		0x0A
-#define MMDVM_DSTAR_HEADER	0x10
-#define MMDVM_DSTAR_EOT		0x13
+#define MMDVM_DSTAR_HEADER	0x10	// D-Star (docs/spec/hotspot-dstar.md): the radio header's 41 bytes, both ways
+#define MMDVM_DSTAR_DATA	0x11	// a voice frame's 12 bytes, both ways
+#define MMDVM_DSTAR_LOST	0x12	// modem to host: the call heard is gone
+#define MMDVM_DSTAR_EOT		0x13	// the end of a transmission, both ways
 #define MMDVM_DMR_DATA1		0x18
 #define MMDVM_DMR_LOST1		0x19
 #define MMDVM_DMR_DATA2		0x1A
@@ -98,6 +100,7 @@
 // [5] CW ID level, [6] DMR color code, [7] DMR delay, [8] oscillator offset, [10] DMR TX level, ...
 #define MMDVM_CONFIG_SIMPLEX	0x80	// flags: Duplex=0
 #define MMDVM_CONFIG_YSF_LODEV	0x08	// flags: [System Fusion] LowDeviation=1
+#define MMDVM_MODE_BIT_DSTAR	0x01	// SET_CONFIG and GET_STATUS byte 3 (CONFIG_HOTSPOT_DSTAR builds)
 #define MMDVM_MODE_BIT_DMR	0x02	// modes enabled / GET_STATUS byte 3
 #define MMDVM_MODE_BIT_YSF	0x04	// SET_CONFIG and GET_STATUS byte 3 (CONFIG_HOTSPOT_YSF builds)
 #define MMDVM_MODE_BIT_NXDN	0x10	// SET_CONFIG and GET_STATUS byte 3 (CONFIG_HOTSPOT_NXDN builds)

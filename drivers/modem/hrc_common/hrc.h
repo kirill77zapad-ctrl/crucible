@@ -117,6 +117,9 @@ static inline uint8_t hrc_mic_gain_steps(uint8_t level, int8_t steps)
 	int v = (int)level + steps;
 	return (uint8_t)(v < 0 ? 0 : v > 31 ? 31 : v);
 }
+// The codec's microphone input (4:0xE0 bit 6), the register's other bits kept: off while a TX tone or the sub-audio
+// tail goes out, so nothing said reaches the air
+bool hrc_mic(hrc_t *dev, bool on);
 // The vocoder buffer flush (modem-hrc6000.md 3, step 5): 128 bytes of 0x7F to page 3
 bool hrc_flush_vocoder(hrc_t *dev);
 // The prompt tone FIFO (modem-hrc6000.md 8.1): 16-bit samples at 8 kHz to the codec's DAC, 64 deep, drained by the

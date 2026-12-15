@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # MD-9600 feature defaults (config/features.mk lists them all). State: docs/spec/hardware-md9600.md 19. Every
 # board revision is built; V1-V3 is the one checked on a radio. Transmit is refused until the board revision is
 # confirmed (detected on V4A / V5, else set once by a person or the installer) and the calibration gives the power
@@ -51,8 +52,11 @@ BOARD_UNSUPPORTED += FONT_AA	# a monochrome panel draws anti-aliased fonts as pl
 BOARD_UNSUPPORTED += AM_RX	# no air band receiver (docs/spec/airband-and-broadcast.md)
 BOARD_UNSUPPORTED += BCAST_FM	# no broadcast receiver (docs/spec/airband-and-broadcast.md)
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor
+BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and the one UART is the GPS receive line
+BOARD_UNSUPPORTED += LANG_ZH	# a Chinese line needs 16 px; a 128x64 layout draws its words in 8 px (docs/spec/ui.md 2.5)
+BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 # FM receive is the checked path: the matrix has no FM-less configuration
 BOARD_REQUIRED := FM
 # CONFIG_STUB_ENTRY is on with the host link (config/features.mk): the STM32F4 flash stub serves this radio through its

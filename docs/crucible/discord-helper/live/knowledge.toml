@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+#
+# Crucci's live knowledge: what the live adapter adds to the simulator's FAQ (src/data.js). Every answer names its
+# source: a heading in site/crucible/docs (checked by build_knowledge.py) or a field of crucible.toml or a board's
+# board.toml. build_knowledge.py renders this file with those sources into knowledge.json and records the SHA-256 of
+# every source file it read, so a docs change makes `build_knowledge.py --check` fail until a person reviews and
+# rebuilds. Raise `version` whenever an answer or a template changes.
+#
+# Placeholders: {{docs}} is the documentation base URL, {{boards/<id>}} a radio's maker and model, {{radios}} the list
+# of Crucible radios. Answers use only hosts in the simulator's faq.allowed_hosts and never an @.
+
+version = 6
+reviewed = "2026-12-14"
+docs = "https://tinker.wc8mi.net/crucible/docs/"
+
+# The simulator revision whose engine and FAQ this knowledge extends. bridge.js refuses to start when the engine or
+# data file differs from these hashes: update all three together after reviewing the simulator's change.
+[engine_pin]
+rev = "12ad97fbdbaa2de4e505ea51b9e3870516405312"
+engine_sha256 = "32610ecc584e2fa74fda0ae6fdc45b2af408d2d021aea9fea70a71f35f4c94c1"
+data_sha256 = "6eab691f2b4780914e7bcc16d9b3ed864fc159e156744243ffb16662ce55c5e4"
+# src/catalog.js: the radios data.js loads, generated from crucible.toml and board.toml, so a board change shows here
+catalog_sha256 = "a6a0d1c76963f76805dbbbacb43dc86175cc436ff3583c96b5e4429f222a21f7"
+
+# Extra FAQ entries, in the simulator's entry format (src/data.js). Scoring and the abstain rules are the engine's.
+[[faq]]
+id = "install-vs-update"
+source = "site/crucible/docs/update.md#update-crucible"
+all = [["install", "update"], ["difference", "differ", "or", "versus", "vs", "which", "when"]]
+any = { difference = 2, differ = 2, versus = 2, vs = 2, which = 1, when = 1, should = 1, use = 1, button = 1 }
+need = 2
+none = ["return", "back", "revert", "browser"]
+answer = "Install is for a radio with the firmware of the manufacturer: Install Crucible: {{docs}}update.html#install-crucible Update is for a radio that has RadioFoundry or Crucible, and keeps your channels and settings: Update Crucible: {{docs}}update.html#update-crucible"
+
+[[faq]]
+id = "make-backup"
+source = "site/crucible/docs/update.md#make-a-backup"
+all = [["backup", "back up", "save"], ["make", "how", "do", "create", "where", "save", "file"]]
+any = { make = 2, how = 2, create = 2, file = 1, before = 1, radio = 1, where = 1, save = 1 }
+need = 2
+none = ["restore", "csv", "channel"]
+answer = "Click Make a backup on the front page of the Crucible site. The radio must have RadioFoundry or Crucible, except {{boards/db25d}} and {{boards/dm32}}, which can also do a backup with the firmware of the manufacturer. On the other radios, the install makes a backup after it writes Crucible. Keep the .zip file as the site saved it. Refer to Make a backup: {{docs}}update.html#make-a-backup"
+
+[[faq]]
+id = "restore-backup"
+source = "site/crucible/docs/update.md#restore-a-backup"
+all = [["restore"], ["backup", "zip", "file", "firmware", "channel", "setting", "stock"]]
+any = { how = 2, can = 1, backup = 1, zip = 1, option = 1, full = 1 }
+need = 2
+none = []
+answer = "Click Restore on the front page of the Crucible site and select the .zip file of the backup. Full restore writes the firmware and the voice codec, then the channels and settings. Channels and settings only does not change the firmware. Refer to Restore a backup: {{docs}}update.html#restore-a-backup"
+
+[[faq]]
+id = "version-where"
+source = "site/crucible/docs/problems.md#version-and-build"
+all = [["version", "release", "build", "firmware"], ["where", "find", "see", "which", "check", "what", "know", "read"]]
+any = { where = 2, find = 2, see = 1, check = 2, read = 1, know = 1, radio = 1, my = 1, have = 1 }
+need = 2
+none = ["browser", "install", "update", "support", "supported", "compatible", "work", "release notes", "voice", "scan", "freeze", "crash"]
+answer = "Open Settings > Advanced > About on the radio. It shows the release, the build, the source of the build and the chips of the radio. Give these lines in each report. Refer to Version and build: {{docs}}problems.html#version-and-build"
+
+[[faq]]
+id = "report-what-to-send"
+source = "site/crucible/docs/support.md#what-to-send"
+all = [["report", "issue", "bug", "problem"], ["send", "include", "what", "how", "file", "open", "give"]]
+any = { send = 2, include = 2, what = 1, how = 1, file = 1, open = 1, give = 1, need = 1 }
+need = 2
+none = ["browser", "install", "where do i ask"]
+answer = "Send the radio model (on the {{boards/d578uv}}, also GD_Ver or AT_Ver), the release and the build from Settings > Advanced > About, what you did, what you expected and what the radio did. If you have one, attach the report file of the Crucible site or a Debug Recorder file. The site and the Debug Recorder send nothing: you save each file and you decide what to attach. Before you share a file in public, do not attach a backup, a firmware file or internal-flash.bin, clear these files in Report a Problem, and remove your callsign, DMR ID and email address from report.json and summary.txt. Open an issue: https://github.com/wc8mi/crucible/issues Refer to What to send: {{docs}}support.html#what-to-send and Before you share a file in public: {{docs}}support.html#before-you-share-a-file-in-public"
+
+[[faq]]
+id = "m17-status"
+source = "site/crucible/docs/faq.md#does-m17-operate"
+all = [["m17"]]
+any = { work = 2, operate = 2, does = 1, support = 2, supported = 2, status = 2, voice = 1, can = 1 }
+need = 2
+none = ["freeze", "crash", "no voice", "drop"]
+answer = "Yes. M17 voice calls between two Crucible radios operate in the two directions. Packet data and encryption do not operate. Calls with radios of other makes are untested. Refer to M17: {{docs}}m17.html"
+
+[[faq]]
+id = "ysf-status"
+source = "site/crucible/docs/faq.md#does-ysf-operate"
+all = [["ysf", "fusion", "c4fm"]]
+any = { work = 2, operate = 2, does = 1, support = 2, supported = 2, status = 2, can = 1 }
+need = 2
+none = ["freeze", "crash", "no voice", "drop"]
+answer = "DN voice operates, with tests on air on one radio. VW and V/D mode 1 are untested on air. Refer to YSF: {{docs}}ysf.html"
+
+[[faq]]
+id = "tested-on-my-radio"
+source = "site/crucible/docs/faq.md#did-each-feature-get-a-test-on-my-radio"
+all = [["test", "tested", "testing"], ["feature", "radio", "each", "every", "all"]]
+any = { did = 1, each = 2, every = 2, all = 1, feature = 2, my = 1, air = 1 }
+need = 2
+none = []
+answer = "No. Many features have host tests only. The release notes and the pages tell you what has tests on air. Report a problem when a feature does not operate on your radio. Refer to Questions and answers: {{docs}}faq.html#did-each-feature-get-a-test-on-my-radio"
+
+[[faq]]
+id = "compare-radios"
+source = "site/crucible/docs/radios.md#compatibility-and-tests"
+all = [["compare", "comparison", "matrix", "table", "record", "records", "evidence"], ["radio", "radios", "feature", "features", "test", "tests", "version", "versions"]]
+any = { compare = 2, comparison = 2, matrix = 2, record = 2, records = 2, evidence = 2, which = 1, tested = 1, where = 1 }
+need = 2
+none = ["channel", "csv", "backup", "restore"]
+answer = "Radio compatibility compares each Crucible radio and each version of it: features, releases, recovery and the tests that people did, with the date and the firmware of each test: https://tinker.wc8mi.net/crucible/compatibility/index.html Refer to Radios: {{docs}}radios.html#compatibility-and-tests"
+
+# Replies that are not FAQ answers: a request for missing facts, a deferral to a person, the compatibility answers.
+# They never contain message text. {{case}} is the private case id, {{name}} a radio's maker and model, {{check}} the
+# board's own words on how to read its hardware version.
+[templates]
+footer = "Automatic answer from Crucci (live test, knowledge v{{version}}). For help from a person, ask in the Crucible community or open an issue: https://github.com/wc8mi/crucible/issues"
+faq_footer = "Automatic answer from the Crucible FAQ (entry {{entry}}, v{{faq}}, live test). For help from a person, ask in the Crucible community or open an issue: https://github.com/wc8mi/crucible/issues"
+clarify_report = "To look at a problem, I need: the radio maker and model as printed on the radio, the hardware version if the radio has one, and the release and build from Settings > Advanced > About. Send them in one message. Refer to What to send: {{docs}}support.html#what-to-send"
+clarify_radio = "Which radio is it? Give the maker and the model as printed on the radio. Crucible operates only on the radios of the Radios page: {{docs}}radios.html"
+clarify_one = "Ask about one radio or one topic in each message, so that I can give a checked answer."
+defer = "I do not have a checked answer for that. I saved a private note (case {{case}}). Refer to Support: {{docs}}support.html"
+not_listed = "I do not find that radio on the Crucible radio list, so I cannot say that Crucible operates on it. Do not install Crucible on a radio that is not on the list. Crucible operates on: {{radios}}. If your radio has a different name, give the maker and the model as printed on the radio. Refer to Radios: {{docs}}radios.html"
+rf_only = "Crucible has no image for the {{name}}. RadioFoundry, which Crucible is based on, has a board for it, at the level {{level}} in the tree that Crucible merged. Ask RadioFoundry about that radio: https://radiofoundry.org Crucible operates on: {{radios}}."
+listed = "The {{name}} is on the Crucible radio list.{{experimental}} To put Crucible on it, click Install on the front page of the Crucible site and select the radio. The installer shows the caution for your radio. Refer to Install Crucible: {{docs}}update.html#install-crucible"
+variant_needed = "The {{name}} was made in more than one hardware version, and Crucible does not operate the same on each. {{check}} Send that, and the release you want. Refer to Radios: {{docs}}radios.html"
+variant_ok = "The {{name}} ({{variant}}) is on the Crucible radio list.{{experimental}} To put Crucible on it, click Install on the front page of the Crucible site and select the radio. Refer to Install Crucible: {{docs}}update.html#install-crucible"
+variant_testing = "The {{name}} ({{variant}}) is on the Crucible radio list at the level {{level}}.{{experimental}} {{notice}} The installer shows the caution for this hardware. Refer to Radios: {{docs}}radios.html"
+version_unknown = "I cannot confirm a release for a radio from a message. The Crucible site offers each radio only the releases that hold an image for it. Select your radio on the site and read the release notes of the version. Refer to Releases and versions: {{docs}}releases.html"
+mismatch = "That message names two different radios. Do not write an image made for one radio to another radio. The Crucible site stops before it writes when the radio is not the one you selected. I saved a private note (case {{case}}). Refer to Install Crucible: {{docs}}update.html#install-crucible"
+help = "I am Crucci, on a short live test. Mention me with one question about Crucible: install or update, backups, which radios, a browser, or a problem report. I answer only from the Crucible documentation. Other questions go to a private note. For help from a person, ask in the Crucible community or open an issue."
+
+# Words that make a message a question about whether Crucible runs on a radio. `weak` words count only beside one
+# of `weak_with` ("does DMR work on my radio" is a problem report, "does Crucible work on my radio" is not).
+[compat]
+intent = ["support", "supported", "supports", "compatible", "compatibility", "install", "flash", "put", "load", "available"]
+weak = ["work", "works", "working", "run", "runs", "operate", "operates"]
+weak_with = ["crucible", "firmware"]
+makers = ["anytone", "baofeng", "tyt", "retevis", "radioddity", "kydera", "btech", "ailunce", "motorola", "kenwood", "yaesu", "icom", "quansheng", "wouxun", "alinco", "hytera", "tytera", "connect systems", "zastone", "jumbospot", "radtel", "abbree"]
+# Tokens that look like a model number but are not radios.
+not_models = ["p25", "m17", "c4fm", "ft8", "ft4", "js8", "ipv4", "ipv6", "usb2", "usb3", "win10", "win11", "macos13", "macos14", "macos15", "tls12", "sha256", "utf8", "x86", "x64", "arm64", "mp3", "mp4", "h264", "aes256", "rc4", "g711", "uv1", "uv2"]
+
+# Per-board hardware version hints. from_board takes the versions (code, name, level, notice) from the board's
+# board.toml [[hardware.variants]]; match lists the message words that name each code (default: the code itself).
+# A board with build options instead (POWER) lists its values here, with the board.toml help as `check`.
+[[variant_hint]]
+board = "d578uv"
+from_board = true
+match = { GD = ["gd32", "gdver", "gd32f303"], AT = ["at32", "atver", "at32f43x", "d578uviii", "578uviii"] }
+
+[[variant_hint]]
+board = "db25d"
+from_board = true
+
+[[variant_hint]]
+board = "mduv380"
+source = "boards/mduv380/board.toml#build_options"
+variants = [{ code = "5w", match = ["5w", "rt3s"], name = "5 W", level = "supported" }, { code = "10w", match = ["10w"], name = "10 W", level = "supported" }]

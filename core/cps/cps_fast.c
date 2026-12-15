@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The fast codeplug protocol engine (cps_fast.h, docs/spec/cps-fast.md).
 //
 // Addresses on the wire are image offsets: 0 is the open-firmware EEPROM image (hal_flash_map_t.openfw_eeprom), the
@@ -13,6 +14,11 @@
 // record at the end. A power cut before the record leaves the old codeplug; after it the next boot finishes the copy
 // (cps_fast_resume). Direct writes (no staging area) go through the sector journal block by block, as the
 // open-firmware CPS's do.
+//
+// The voice area (area 1, cps-fast.md 3.7, CONFIG_VOICE_PROMPTS): direct writes only, each block erased, programmed
+// and read back in place, no journal. The pack's first block (its header) is erased before any other block changes,
+// and the host sends it last, so a cut load leaves no valid pack, never a mix. The radio task follows the session
+// through voice_area.h.
 #include <string.h>
 #include "config.h"
 #include "board.h"
@@ -25,6 +31,9 @@
 #include "debuglink/debuglink_proto.h"
 #if CONFIG_TFTP
 #include "net/tftp_codeplug.h"
+#endif
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_area.h"
 #endif
 
 #define REC_VERSION	1u
@@ -40,6 +49,8 @@ static struct {
 	uint8_t mode;		// CPSF_MODE_*
 	uint32_t last_ms;	// the session's last request
 	bool written;		// direct: a block went in this session (the codeplug is re-read at its end)
+	uint8_t area;		// CPSF_AREA_*
+	bool head_cleared;	// voice area: the pack's header block erased this session
 	uint16_t blocks;	// blocks ended this session
 	// The block in progress
 	uint32_t addr;
@@ -163,17 +174,45 @@ static bool block_ok(uint32_t off)
 	return p <= board.flash->size - CPSF_BLOCK && !protected_area(m, p, CPSF_BLOCK);
 }
 
+// A block of an area the protocol may read and write: its flash address in *p
+static bool locate(uint8_t area, uint32_t off, uint32_t *p)
+{
+	if (area == CPSF_AREA_IMAGE && block_ok(off)) {
+		*p = phys(off);
+		return true;
+	}
+#if CONFIG_VOICE_PROMPTS
+	uint32_t n = area == CPSF_AREA_VOICE && map() != NULL ? storage_voice_size() : 0u;	// whole sectors, or 0
+	if (off % CPSF_BLOCK == 0 && off < n) {
+		*p = map()->voice_addr + off;
+		return true;
+	}
+#endif
+	return false;
+}
+
+// The optional area byte after an operation's fixed arguments: 0 when left out, -1 for a length or area unknown
+static int area_arg(const uint8_t *a, uint16_t len, uint16_t fixed)
+{
+	if (len == fixed) {
+		return CPSF_AREA_IMAGE;
+	}
+	return len == fixed + 1u && a[fixed] <= CPSF_AREA_VOICE ? a[fixed] : -1;
+}
+
 // A block's CRC-32 and whether it is all 0xFF, as the image shows it (the live VFO in VFO A)
-static bool block_hash(uint32_t off, uint32_t *crc, bool *blank)
+static bool block_hash(uint8_t area, uint32_t p, uint32_t *crc, bool *blank)
 {
 	uint8_t c[CHUNK];
 	uint32_t v = 0;
 	bool b = true;
 	for (uint32_t o = 0; o < CPSF_BLOCK; o += CHUNK) {
-		if (!fread_(phys(off + o), c, CHUNK)) {
+		if (!fread_(p + o, c, CHUNK)) {
 			return false;
 		}
-		cps_openfw_vfo_overlay(phys(off + o), c, CHUNK);
+		if (area == CPSF_AREA_IMAGE) {
+			cps_openfw_vfo_overlay(p + o, c, CHUNK);
+		}
 		v = storage_crc32(v, c, CHUNK);
 		for (unsigned i = 0; i < CHUNK && b; i++) {
 			b = c[i] == 0xFF;
@@ -244,10 +283,11 @@ static bool copy_slot(uint32_t k, uint32_t blk, uint8_t *buf, bool vfo, uint32_t
 	if (!fread_(slot_addr(k), buf, CPSF_BLOCK)) {
 		return false;
 	}
-	if (vfo) {
+	bool ok = codeplug_kv_commit(p, buf);	// the settings area's rule (codeplug-settings.md 6)
+	if (ok && vfo) {
 		cps_openfw_vfo_written(p, buf, now_ms);
 	}
-	return codeplug_kv_commit(p, buf);	// the settings area's rule (codeplug-settings.md 6)
+	return ok;
 }
 
 // --- replies ---
@@ -283,6 +323,13 @@ static void drop_block(void)
 static void end_session(uint8_t state)
 {
 	drop_block();
+#if CONFIG_VOICE_PROMPTS
+	if (s.area == CPSF_AREA_VOICE) {
+		voice_area_written();	// the radio task opens the area again (a no-op when nothing was written)
+		stats.commits += s.written ? 1u : 0u;
+		s.written = false;
+	}
+#endif
 	if (s.written) {
 		codeplug_written();	// the radio core follows codeplug_serial()
 		stats.commits++;
@@ -305,7 +352,7 @@ static size_t op_info(uint8_t *out)
 	uint32_t cap = stage_cap();
 	out[0] = DL_ST_OK;
 	out[1] = CPSF_VERSION;
-	out[2] = (uint8_t)((cap != 0 ? 1u : 0u) | (storage_ready() ? 2u : 0u));
+	out[2] = (uint8_t)((cap != 0 ? CPSF_INFO_STAGING : 0u) | (storage_ready() ? CPSF_INFO_WRITABLE : 0u) | CPSF_INFO_PATCH);
 	put16(&out[3], CPSF_BLOCK);
 	out[5] = CPSF_SUMS_MAX;
 	out[6] = CPSF_DATA_MAX;
@@ -315,17 +362,23 @@ static size_t op_info(uint8_t *out)
 	put32(&out[17], m->openfw_end - m->openfw_eeprom);
 	put32(&out[21], m->openfw_eeprom);
 	put16(&out[25], cap);
-	return 27;
+	uint32_t voice = 0;
+#if CONFIG_VOICE_PROMPTS
+	voice = storage_voice_size();
+#endif
+	put32(&out[27], voice);
+	return 31;
 }
 
 static size_t op_sums(const uint8_t *a, uint16_t len, uint8_t *out)
 {
-	if (len != 5 || a[4] == 0 || a[4] > CPSF_SUMS_MAX) {
+	int area = area_arg(a, len, 5);
+	if (area < 0 || a[4] == 0 || a[4] > CPSF_SUMS_MAX) {
 		return status_only(out, DL_ST_BAD_ARG);
 	}
-	uint32_t addr = get32(a), count = a[4], mask = 0;
+	uint32_t addr = get32(a), count = a[4], mask = 0, p;
 	for (uint32_t i = 0; i < count; i++) {
-		if (!block_ok(addr + i * CPSF_BLOCK)) {
+		if (!locate((uint8_t)area, addr + i * CPSF_BLOCK, &p)) {
 			return refuse(out, CPSF_R_RANGE);
 		}
 	}
@@ -335,7 +388,7 @@ static size_t op_sums(const uint8_t *a, uint16_t len, uint8_t *out)
 	for (uint32_t i = 0; i < count; i++) {
 		uint32_t crc;
 		bool blank;
-		if (!block_hash(addr + i * CPSF_BLOCK, &crc, &blank)) {
+		if (!locate((uint8_t)area, addr + i * CPSF_BLOCK, &p) || !block_hash((uint8_t)area, p, &crc, &blank)) {
 			return refuse(out, CPSF_R_FLASH);
 		}
 		mask |= blank ? 1u << i : 0u;
@@ -349,20 +402,21 @@ static size_t op_sums(const uint8_t *a, uint16_t len, uint8_t *out)
 // so a READ is stateless and a lost reply is simply asked for again
 static size_t op_read(const uint8_t *a, uint16_t len, uint8_t *out, size_t cap)
 {
-	if (len != 6 || cap < READ_HDR + CPSF_READ_MAX) {
+	int area = area_arg(a, len, 6);
+	if (area < 0 || cap < READ_HDR + CPSF_READ_MAX) {
 		return status_only(out, DL_ST_BAD_ARG);
 	}
-	uint32_t addr = get32(a), offset = get16(&a[4]);
-	if (!block_ok(addr)) {
+	uint32_t addr = get32(a), offset = get16(&a[4]), p;
+	if (!locate((uint8_t)area, addr, &p)) {
 		return refuse(out, CPSF_R_RANGE);
 	}
 	uint8_t *buf = storage_buffer_acquire();
 	if (buf == NULL) {
 		return status_only(out, DL_ST_BUSY);	// a block being written, or a CPS sector pending
 	}
-	bool ok = fread_(phys(addr), buf, CPSF_BLOCK);
-	if (ok) {
-		cps_openfw_vfo_overlay(phys(addr), buf, CPSF_BLOCK);
+	bool ok = fread_(p, buf, CPSF_BLOCK);
+	if (ok && area == CPSF_AREA_IMAGE) {
+		cps_openfw_vfo_overlay(p, buf, CPSF_BLOCK);
 	}
 	uint32_t crc = storage_crc32(0, buf, CPSF_BLOCK);
 	bool blank = true;
@@ -393,7 +447,8 @@ static size_t op_read(const uint8_t *a, uint16_t len, uint8_t *out, size_t cap)
 
 static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t now_ms)
 {
-	if (len != 1 || a[0] > CPSF_MODE_STAGED) {
+	int area = area_arg(a, len, 1);
+	if (area < 0 || a[0] > CPSF_MODE_STAGED) {
 		return status_only(out, DL_ST_BAD_ARG);
 	}
 	if (s.state == CPSF_ST_COMMITTING) {
@@ -405,8 +460,16 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 	if (!storage_ready()) {
 		return refuse(out, CPSF_R_STORAGE);
 	}
-	uint32_t cap = 0;
-	if (a[0] == CPSF_MODE_STAGED) {
+	uint32_t cap = 0, p;
+	if (area == CPSF_AREA_VOICE) {
+		// Direct only: a pack is larger than any staging area, and its header-last order makes a cut harmless
+		if (a[0] == CPSF_MODE_STAGED) {
+			return refuse(out, CPSF_R_NO_STAGING);
+		}
+		if (!locate(CPSF_AREA_VOICE, 0, &p)) {
+			return refuse(out, CPSF_R_RANGE);
+		}
+	} else if (a[0] == CPSF_MODE_STAGED) {
 		cap = stage_cap();
 		if (cap == 0) {
 			return refuse(out, CPSF_R_NO_STAGING);
@@ -428,6 +491,8 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 	}
 	s.state = CPSF_ST_OPEN;
 	s.mode = a[0];
+	s.area = (uint8_t)area;
+	s.head_cleared = false;
 	s.written = false;
 	s.blocks = 0;
 	s.slots = 0;
@@ -439,20 +504,35 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 	return 3;
 }
 
+// A patch's dictionary: the block's current contents as the image shows them (what SUMS hashed). The block is
+// written at END, so the flash still holds them while the stream decodes
+static bool patch_dict(void *ctx, uint32_t pos, uint8_t *dst, uint32_t len)
+{
+	uint32_t p = phys(*(const uint32_t *)ctx + pos);
+	if (!fread_(p, dst, len)) {
+		return false;
+	}
+	cps_openfw_vfo_overlay(p, dst, len);
+	return true;
+}
+
 static size_t op_block(const uint8_t *a, uint16_t len, uint8_t *out)
 {
-	if (len != 11) {
+	if (len < 11) {
 		return status_only(out, DL_ST_BAD_ARG);
 	}
 	uint32_t addr = get32(a), length = get16(&a[5]);
 	uint8_t format = a[4];
-	if ((format == CPSF_FMT_LZ4) ? (length == 0 || length > LZ4_MAX) : (format != CPSF_FMT_BLANK || length != 0)) {
+	bool stream = format == CPSF_FMT_LZ4 || format == CPSF_FMT_PATCH;
+	if (len != (format == CPSF_FMT_PATCH ? 15u : 11u) ||
+	    (stream ? (length == 0 || length > LZ4_MAX) : (format != CPSF_FMT_BLANK || length != 0))) {
 		return status_only(out, DL_ST_BAD_ARG);
 	}
 	if (!in_session()) {
 		return refuse(out, CPSF_R_STATE);
 	}
-	if (!block_ok(addr)) {
+	uint32_t p;
+	if (!locate(s.area, addr, &p)) {
 		return refuse(out, CPSF_R_RANGE);
 	}
 	if (s.mode == CPSF_MODE_STAGED && s.slots >= stage_cap()) {
@@ -462,6 +542,23 @@ static size_t op_block(const uint8_t *a, uint16_t len, uint8_t *out)
 		}
 		if (!again) {
 			return refuse(out, CPSF_R_STAGE_FULL);
+		}
+	}
+	if (format == CPSF_FMT_PATCH) {
+		// The patch was made against the block the host last saw: one that changed since can't be patched. Only the
+		// image's blocks are patched (patch_dict reads the image); the voice area is written whole
+		if (s.area != CPSF_AREA_IMAGE) {
+			return status_only(out, DL_ST_BAD_ARG);
+		}
+		uint32_t crc;
+		bool blank;
+		if (!block_hash(s.area, p, &crc, &blank)) {
+			drop_block();
+			return refuse(out, CPSF_R_FLASH);
+		}
+		if (crc != get32(&a[11])) {
+			drop_block();
+			return refuse(out, CPSF_R_BASE);
 		}
 	}
 	if (s.buf == NULL && (s.buf = storage_buffer_acquire()) == NULL) {
@@ -476,6 +573,9 @@ static size_t op_block(const uint8_t *a, uint16_t len, uint8_t *out)
 		memset(s.buf, 0xFF, CPSF_BLOCK);
 	} else {
 		cps_lz4_dec_init(&s.dec, s.buf, CPSF_BLOCK);
+		if (format == CPSF_FMT_PATCH) {
+			cps_lz4_dec_dict(&s.dec, CPSF_BLOCK, patch_dict, &s.addr);
+		}
 	}
 	s.state = CPSF_ST_BLOCK;
 	return status_only(out, DL_ST_OK);
@@ -496,8 +596,9 @@ static size_t op_data(const uint8_t *a, uint16_t len, uint8_t *out)
 			return refuse(out, CPSF_R_STREAM);
 		}
 		if (!cps_lz4_dec_feed(&s.dec, a + 2, n)) {
+			bool flash = s.dec.dict_failed;
 			drop_block();
-			return refuse(out, CPSF_R_STREAM);
+			return refuse(out, flash ? CPSF_R_FLASH : CPSF_R_STREAM);
 		}
 		s.received = (uint16_t)(off + n);
 	}
@@ -524,6 +625,29 @@ static bool stage_block(uint32_t blk)
 	return true;
 }
 
+#if CONFIG_VOICE_PROMPTS
+// A voice area block in place: the pack's header block erased first, before any other block of the session changes
+// (the host sends the header last), then the block erased, programmed and read back. The radio task closes the pack
+// from the first write to the session's end (voice_area.h)
+static bool voice_block(void)
+{
+	uint32_t base = map()->voice_addr, at = base + s.addr, crc;
+	voice_area_writing();
+	if (s.addr != 0u && !s.head_cleared) {
+		if (!ferase(base)) {
+			return false;
+		}
+		s.head_cleared = true;
+	}
+	if (!ferase(at) || (s.format != CPSF_FMT_BLANK && !fprog(at, s.buf, CPSF_BLOCK)) || !fcrc(at, CPSF_BLOCK, &crc) ||
+	    crc != s.crc) {
+		return false;
+	}
+	s.written = true;
+	return true;
+}
+#endif
+
 static size_t op_end(uint16_t len, uint8_t *out, uint32_t now_ms)
 {
 	if (len != 0) {
@@ -532,20 +656,28 @@ static size_t op_end(uint16_t len, uint8_t *out, uint32_t now_ms)
 	if (s.state != CPSF_ST_BLOCK) {
 		return refuse(out, CPSF_R_STATE);
 	}
-	if (s.received != s.length || (s.format == CPSF_FMT_LZ4 && !cps_lz4_dec_done(&s.dec))) {
+	if (s.received != s.length || (s.format != CPSF_FMT_BLANK && !cps_lz4_dec_done(&s.dec))) {
 		drop_block();
 		return refuse(out, CPSF_R_STREAM);
 	}
 	if (storage_crc32(0, s.buf, CPSF_BLOCK) != s.crc) {
+		// A patch's base is read as the stream decodes: one that changed since BLOCK hashed it (the live VFO in
+		// VFO A) is a base the patch wasn't made against, and the host sends the block whole
+		bool base = s.format == CPSF_FMT_PATCH;
 		drop_block();
-		return refuse(out, CPSF_R_CRC);
+		return refuse(out, base ? CPSF_R_BASE : CPSF_R_CRC);
 	}
 	bool ok;
 	if (s.mode == CPSF_MODE_STAGED) {
 		ok = stage_block(s.addr / CPSF_BLOCK);
+#if CONFIG_VOICE_PROMPTS
+	} else if (s.area == CPSF_AREA_VOICE) {
+		ok = voice_block();
+#endif
 	} else {
-		cps_openfw_vfo_written(phys(s.addr), s.buf, now_ms);
 		ok = codeplug_kv_commit(phys(s.addr), s.buf);
+		if (ok)
+			cps_openfw_vfo_written(phys(s.addr), s.buf, now_ms);
 		s.written = s.written || ok;
 	}
 	drop_block();

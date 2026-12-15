@@ -82,7 +82,7 @@ static hrc_bus_t modem_bus;
 static hrc_t modem;
 static md9600_c6000_diag_t diag;
 static uint32_t tuned_hz;
-static volatile int8_t mic_offset_db;	// md9600_c6000_mic_gain: taken at the next FM TX start, DMR entry or DMR TX start
+static volatile int8_t mic_offset_db, fm_mic_offset_db;	// taken at the next TX start, or at DMR entry
 
 // The DMR mic level: the board's level moved by Mic input (Crucible's, in register steps), then by Mic gain (3 dB a
 // step; at its middle while the vocoder's Mic AGC is on, mic_gain.c), clamped to the register's range
@@ -94,7 +94,7 @@ static uint8_t dmr_mic_gain(void)
 // FM's: the same, on FM_MIC_GAIN
 static uint8_t fm_mic_gain(void)
 {
-	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), mic_offset_db);
+	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), fm_mic_offset_db);
 }
 
 static void count(bool ok)
@@ -378,7 +378,7 @@ static void inject_stop(void)
 	uint8_t e0;
 	if (fm_tx && hrc_read(&modem, 4, 0xE0, &e0)) {
 		count(hrc_write(&modem, 4, 0xE0, (uint8_t)((e0 | 0x40u) & ~0x06u)));	// the microphone again
-		count(hrc_set_mic_gain(&modem, hrc6000_mic_gain(FM_MIC_GAIN, mic_offset_db)));	// at the user's level
+		count(hrc_set_mic_gain(&modem, fm_mic_gain()));	// at the user's level
 	}
 }
 
@@ -407,6 +407,13 @@ static void inject_stop(void)
 {
 }
 #endif
+
+void md9600_c6000_mic(bool on)
+{
+	if (fm_tx) {
+		count(hrc_mic(&modem, on));
+	}
+}
 
 void md9600_c6000_fm_tx_end(void)
 {
@@ -509,6 +516,12 @@ static bool rf_switch(bool tx)
 #endif
 }
 
+#if CONFIG_DMR && CONFIG_AIR
+// The FM copy: flat to about 3.15 kHz, and to 3.4 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -603, 2233, -8301, 27283, -6570, 3729, -2076, 689 };
+const hal_baseband_t md9600_copy = STM32_HRC_BASEBAND(3400u, copy_eq, 8, 3);
+#endif
+
 static const stm32_hrc_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
 	.rf_switch = rf_switch,
@@ -519,9 +532,9 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 	.tx_done = md9600_rf_dmr_done,
 	.tx_end = md9600_dmr_tx_end,
 #endif
-#if CONFIG_AIR
+#if CONFIG_DMR && CONFIG_AIR
 	// the chip demodulates the IF itself, so its FM copy is the discriminator (hardware-md9600.md 19.11)
-	.air_tap = true,
+	.air_tap = &md9600_copy,
 #endif
 };
 
@@ -532,9 +545,17 @@ void md9600_c6000_mic_gain(int8_t db)
 	mic_offset_db = db;
 }
 
+void md9600_c6000_fm_mic_gain(int8_t db)
+{
+	fm_mic_offset_db = db;
+}
+
 #if CONFIG_MD9600_DMR_TX
 void md9600_c6000_dmr_tx(void)
 {
+	if (!diag.up || !diag.dmr) {
+		return;
+	}
 	count(hrc_set_mic_gain(&modem, dmr_mic_gain()));
 }
 #endif

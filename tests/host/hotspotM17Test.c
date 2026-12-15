@@ -8,6 +8,7 @@
 // a host can check it; frames recorded from an M17 host check that our framing reads its bytes as it means them.
 #include <stdio.h>
 #include <string.h>
+#include "fuzz.h"
 #include "hotspot/mmdvm.h"
 #include "hotspot/hotspot.h"
 #include "hotspot/hotspotM17.h"
@@ -753,6 +754,39 @@ static void test_net_call(void)
 	CHECK(nak_for(MMDVM_M17_STREAM, MMDVM_NAK_INVALID));
 }
 
+// Keep the serial header valid so mutations reach the shared raw-mode parser.
+static void test_host_raw_frame_fuzz(void)
+{
+	fuzz_t fuzz;
+	uint8_t frame[MMDVM_FRAME_MAX] = { MMDVM_FRAME_START, 0, MMDVM_M17_STREAM, 0 };
+	const int payload_len = 1 + sizeof(trace[1].f);
+
+	start(MMDVM_MODE_BIT_M17);
+	set_mode(MMDVM_MODE_M17);
+	fuzz_init(&fuzz, 0x4D3137);
+	for (long i = 0; i < fuzz_iters(2000); i++) {
+		frame[3] = 0;
+		memcpy(frame + 4, trace[1].f, sizeof(trace[1].f));
+		int len = fuzz_mutate(&fuzz, frame + 3, payload_len, sizeof(frame) - 3);
+
+		frame[1] = (uint8_t)(len + 3);
+		uint8_t *input = fuzz_exact(frame, frame[1]);
+
+		CHECK(input != NULL);
+		if (input == NULL) {
+			return;
+		}
+		out_count = 0;
+		mmdvm_frame(input, frame[1], now);
+		free(input);
+		if (len != payload_len) {
+			CHECK(out_count == 1 && nak_for(MMDVM_M17_STREAM, MMDVM_NAK_INVALID));
+		} else {
+			CHECK(out_count == 0 || (out_count == 1 && nak_for(MMDVM_M17_STREAM, MMDVM_NAK_FULL)));
+		}
+	}
+}
+
 // The host's recorded frames go out as they are and the far radio decodes them: their call from OH6HL
 static void test_trace_call(void)
 {
@@ -1446,6 +1480,7 @@ int main(void)
 	test_screen();
 	test_guard();
 	test_end();
+	test_host_raw_frame_fuzz();
 	if (failures == 0) {
 		printf("hotspotM17Test: all passed\n");
 	}

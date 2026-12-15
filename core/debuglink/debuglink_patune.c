@@ -11,6 +11,7 @@
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dl_fmt.h"
 #include "radio/radio.h"
+#include "hal_time.h"
 
 static size_t status(uint8_t *out, uint8_t st)
 {
@@ -24,11 +25,46 @@ static void put16(uint8_t *p, uint16_t v)
 	p[1] = (uint8_t)(v >> 8);
 }
 
+static uint16_t get16(const uint8_t *p)
+{
+	return (uint16_t)(p[0] | (p[1] << 8));
+}
+
 static void info(const hal_pa_tune_t *pt, dl_text_t *t)
 {
 	char key[24];
 	dl_text_kv_str(t, "patune.unit", pt->unit);
 	dl_text(t, "patune.rows=%u\npatune.levels=%u\npatune.bands=%u\n", pt->rows, pt->levels, pt->band_count);
+	dl_text(t, "patune.fixed=");
+	for (uint8_t l = 0, n = 0; pt->level_fixed != NULL && l < pt->levels; l++) {
+		if (pt->level_fixed(l)) {
+			dl_text(t, n++ ? "|%u" : "%u", l);
+		}
+	}
+	dl_text(t, "\n");
+	if (pt->guided != NULL) {
+		dl_text(t, "patune.guided=");
+		for (uint8_t i = 0; i < pt->guided->count; i++) {
+			dl_text(t, i ? "|%lu" : "%lu", (unsigned long)pt->guided->points[i].hz);
+		}
+		dl_text(t, "\n");
+		for (uint8_t i = 0; i < pt->guided->count; i++) {
+			const pa_tune_guide_point_t *p = &pt->guided->points[i];
+			dl_text(t, "patune.guide.%u.range=%lu|%lu\n", i, (unsigned long)p->low_hz, (unsigned long)p->high_hz);
+		}
+		if (pt->guided->bench_max != 0u) {
+			dl_text(t, "patune.guide.bench_max=%u\n", pt->guided->bench_max);
+		}
+	}
+	if (pt->unordered_rows != 0u) {
+		dl_text(t, "patune.unordered=");
+		for (uint8_t r = 0, n = 0; r < pt->rows; r++) {
+			if ((pt->unordered_rows & (1u << r)) != 0u) {
+				dl_text(t, n++ ? "|%u" : "%u", r);
+			}
+		}
+		dl_text(t, "\n");
+	}
 	for (uint8_t r = 0; r < pt->rows; r++) {
 		(void)dl_fmt(key, sizeof(key), "patune.row.%u.name", r);
 		dl_text_kv_str(t, key, pt->row_names[r]);
@@ -112,22 +148,75 @@ static size_t row(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, uin
 	return status(out, DL_ST_OK);
 }
 
+static uint8_t set_status(pa_tune_result_t result)
+{
+	switch (result) {
+	case PA_TUNE_OK:
+		return DL_ST_OK;
+	case PA_TUNE_RANGE:
+	case PA_TUNE_ORDER:
+		return DL_ST_BAD_ARG;
+	default:
+		return DL_ST_REFUSED;
+	}
+}
+
 static size_t commit(const hal_pa_tune_t *pt, uint8_t b, uint8_t *out)
 {
 	bool whole = held.band == b && held.have == (uint8_t)((1u << pt->rows) - 1u);
 	held.band = 0xFFu;
-	if (!whole) {
-		return status(out, DL_ST_BAD_ARG);	// a row missing: never a table half old, half new
+	return status(out, whole ? set_status(pt->set(b, held.values)) : DL_ST_BAD_ARG);
+}
+
+static size_t guided(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	const pa_tune_guided_t *g = pt->guided;
+	if (g == NULL) {
+		return status(out, DL_ST_UNAVAILABLE);
 	}
-	switch (pt->set(b, held.values)) {
-	case PA_TUNE_OK:
-		return status(out, DL_ST_OK);
-	case PA_TUNE_RANGE:
-	case PA_TUNE_ORDER:
+	if (len < 6u || req[1] >= g->count || pt->levels > PA_TUNE_LEVELS_MAX) {
 		return status(out, DL_ST_BAD_ARG);
-	default:
-		return status(out, DL_ST_REFUSED);
 	}
+	uint8_t point = req[1];
+	uint32_t hz = get16(req + 2) | ((uint32_t)get16(req + 4) << 16);
+	uint16_t values[PA_TUNE_LEVELS_MAX];
+	if (req[0] == DL_PATUNE_OP_GUIDED_GET && len == 6u && cap >= 8u + 2u * pt->levels) {
+		bool tested, saved;
+		uint16_t max = g->get(point, &hz, values, &tested, &saved);
+		out[0] = DL_ST_OK;
+		put16(out + 1, (uint16_t)hz);
+		put16(out + 3, (uint16_t)(hz >> 16));
+		put16(out + 5, max);
+		out[7] = (tested ? 1u : 0u) | (saved ? 2u : 0u);
+		for (uint8_t l = 0; l < pt->levels; l++) {
+			put16(out + 8u + 2u * l, values[l]);
+		}
+		return 8u + 2u * pt->levels;
+	}
+	if (req[0] == DL_PATUNE_OP_GUIDED_TEST && len == 9u && req[8] <= 1u) {
+		uint16_t step = get16(req + 6);
+		bool dmr = req[8] != 0u;
+		if (step != 0u) {
+			channel_t ch;
+			radio_get_channel_profile(&ch);
+			if (radio_get_state() != RS_IDLE || ch.rx_only || (dmr && !CONFIG_DMR) ||
+			    ch.mode != (dmr ? RADIO_MODE_DMR : RADIO_MODE_FM) || ch.rx_hz != ch.tx_hz || ch.tx_hz != hz) {
+				(void)g->test(point, hz, 0u, false, hal_millis());
+				return status(out, DL_ST_REFUSED);
+			}
+		}
+		return status(out, g->test(point, hz, step, dmr, hal_millis()) ? DL_ST_OK : DL_ST_BAD_ARG);
+	}
+	if (req[0] == DL_PATUNE_OP_GUIDED_SET && len == 6u + 2u * pt->levels) {
+		if (radio_get_state() == RS_TX) {
+			return status(out, DL_ST_REFUSED);
+		}
+		for (uint8_t l = 0; l < pt->levels; l++) {
+			values[l] = get16(req + 6u + 2u * l);
+		}
+		return status(out, set_status(g->set(point, hz, values)));
+	}
+	return status(out, DL_ST_BAD_ARG);
 }
 
 size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
@@ -135,6 +224,9 @@ size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size
 	const hal_pa_tune_t *pt = board.pa_tune;
 	if (pt == NULL) {
 		return status(out, DL_ST_UNAVAILABLE);
+	}
+	if (len != 0u && req[0] >= DL_PATUNE_OP_GUIDED_GET && req[0] <= DL_PATUNE_OP_GUIDED_SET) {
+		return guided(pt, req, len, out, cap);
 	}
 	if (len == 1 && req[0] == DL_PATUNE_OP_INFO) {
 		dl_text_t t;

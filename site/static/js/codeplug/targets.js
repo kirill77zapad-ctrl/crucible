@@ -28,6 +28,8 @@ export function radioTargets(radios) {
 				factoryLevel: Number.isInteger(p.default) ? p.default : null,
 				ranges: p.ranges || [],
 				features: r.config?.full || null,
+				// the keys Settings > Keys assigns (keys.js keyRows): side keys, then those programmable on Home
+				keys: p.keys || null,
 			});
 		});
 	}

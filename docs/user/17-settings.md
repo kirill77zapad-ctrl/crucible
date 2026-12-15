@@ -46,7 +46,8 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | TX denied tone | On, Off | On | The low tone when the radio refuses PTT or the time-out cuts a transmission | Works |
 | Scan stop tone | On, Off | Off | A short beep when a scan stops on a signal | Works |
 | Emergency tone | On, Off | On | The warble when the radio hears someone's emergency. Dimmed in a build without DMR emergency | Works |
-| Voice prompts | On, Off | Off | Spoken prompts. There is no recorded speech yet | Dimmed |
+| Voice prompts | Off, 1, 2, 3 | Off | How much the radio speaks from its voice pack. 1: the channel number on a change, and the mode. 2: also the zone and channel names, the VFO frequency and the channel a scan stops on. 3: also the caller after a received call. At every level but Off, a menu says its title, the row you move to and its value; a list of channels, contacts or zones says the name only; each letter or digit you type is said, and a deleted one. At 2 and 3, a new talk target is said. Any key stops a prompt; on DMR the call is quieter while one plays. Say again and Say status (a key function, or hold SK3) speak at every level, Off included. A build without voice prompts shows this row dimmed. Load a pack on the site's Voice prompts page (Tools > Voice prompts) or with `tools/cps_fast.py voice <file.cvp>` while the radio is on: no restart; with this setting Off, a loaded pack turns it to 1 | Needs a voice pack |
+| Callsigns | Letters, Phonetic | Letters | How a spoken callsign or name is spelled: "K F 8 S" or "Kilo Foxtrot Eight Sierra". Shown in builds with voice prompts | Needs a voice pack |
 | Message tone | On, Off | On | A three-note tone when a text message arrives | Works |
 | Click suppress | On, Off | On | Holds the speaker amplifier part way off while it is quiet instead of switching it off, so it does not click each time sound starts. A quiet click can remain. Only on radios that offer it ([feature matrix](../feature-matrix.md)) | Works |
 | Speaker | Radio, Mic speaker, Both | The radio's choice | Where sound plays: the radio's own speaker, the speaker in a speaker microphone, or both. Volume and tones are the same on each. Crucible sets the radio's choice again after each firmware update. Only on radios that offer it ([feature matrix](../feature-matrix.md)) | Host tested |
@@ -58,14 +59,16 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
 | Brightness | 10 to 100 %, steps of 10 | 100 % | Backlight brightness. Also in quick settings, tile 9 | Works |
-| Backlight Dim/Off | 5s/20s, 10s/40s, 30s/2m, 1m/4m, 2m/8m, 10s/dim, 30s/dim, 1m/dim, 2m/dim, Never | 30s/2m | Without a key press, the backlight dims to a fifth after the first time and goes off after the second. The "dim" choices dim and never go off | Works |
+| Backlight Dim/Off | 5s/20s, 10s/40s, 30s/2m, 1m/4m, 2m/8m, 10s/dim, 30s/dim, 1m/dim, 2m/dim, Never | 30s/2m on a handheld; **Never** on a radio made for vehicle power, which is read at a glance while driving ([radio notes](23-radios.md)) | Without a key press, the backlight dims to a fifth after the first time and goes off after the second. The "dim" choices dim and never go off | Works |
 | Theme | Dark, Light, High contrast, Night (red) | Dark | The screen colors. Night (red) uses only shades of red on black, so your eyes stay adapted to the dark; RX, TX and warnings differ by brightness and their word, not color. The power-on screen keeps its own colors. Not on radios with a monochrome screen | Works |
 | Highlight color | Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink | Default | The color of the selected row or tile and of the channel number on Home. Not in the Night theme, which is always red. Not on radios with a monochrome screen | Works |
 | Filled status bar | On, Off | On | Fills the top status line with the highlight color (light gray with Default, white in the high-contrast theme, bright red in Night) and draws its text black. Not on radios with a monochrome screen | Works |
 | Large text | On, Off | Off | Home shows only the status line, the channel and the talk target, large | Works |
 | Hint row | On, Off | On | The bottom line with key hints | Works |
+| Menu style | Grid, List | Grid | The hub, Tools and Settings as a grid of icons, or as lists. The number keys are the same in both ([Keys](05-keys-and-navigation.md)). Not on radios with a monochrome screen | Works |
 | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
-| Language | English, Español, Italiano, 中文 | English, or the Radio language picked in the web installer | The language of the menus and messages. A factory reset goes back to that default. The list shows every language RadioFoundry has; one that isn't in your firmware is dimmed. Pick it when you install with the web flasher to get it ([Installing](02-installing.md)). Chinese is off by default and needs a 16 px line ([Radio Reference](23-radios.md)). Names, callsigns and the standard radio abbreviations (TG, CC, VFO) stay as they are | Works |
+| Scan display | Traditional, Last caller | Traditional | Traditional shows the channel being checked. Last caller shows Scanning and the last channel heard in this zone scan, with a digital caller when known. Active calls use the usual receive display. See [While scanning](12-scan.md#while-scanning) | Host tested |
+| Language | English, Español, Italiano, 中文 | English, or the Radio language picked in the web installer | The language of the menus and messages. A factory reset goes back to that default. The list shows every language RadioFoundry has; one that isn't in your firmware is dimmed. Firmware with English alone has no Language setting. Pick it when you install with the web flasher to get it ([Installing](02-installing.md)). Chinese is off by default and needs a 16 px line ([Radio Reference](23-radios.md)). Names, callsigns and the standard radio abbreviations (TG, CC, VFO) stay as they are | Works |
 
 ### Talk & listen (key 3)
 
@@ -78,17 +81,17 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Default power | The radio's power levels | The radio's default level ([Radio reference](23-radios.md)) | The transmit power of channels whose power is the radio's ("Radio's" in the channel editor, 0 in the codeplug). Channels with a power of their own keep it. Dimmed on a radio with one level | Works |
 | VFO step | Auto, 2.5, 5, 6.25, 8.33, 10, 12.5, 20, 25, 50, 100 kHz | Auto | The step of Up, Down and the knob in the VFO. Auto is 25 kHz at width 25K and in AM, else 12.5 kHz. 8.33 kHz, the air band spacing, is listed only on radios with air band receive. Only on radios with a VFO | Works |
 | FM broadcast step | 200 kHz, 100 kHz | 200 kHz | The VFO step in the broadcast band. 200 kHz lands on the odd tenths (88.1, 88.3), the stations in the Americas. You can still type any frequency. Only on radios with a broadcast receiver ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) | Works |
-| Mic gain | 0 to 10 | 5 | Microphone level, 2 dB a step. 5 is the radio's normal level. Sets DMR and P25, and FM on the radios that set the level in their microphone path ([Radio reference](23-radios.md)). Digital peak protection holds back loud peaks before encoding when built in. A change counts from the next transmission. The row shows "AGC" and is dimmed when AGC applies to the selected mode: Mic AGC, or in P25 the P25 TX level. P25 uses the saved step when its TX level is Off or compiled out | Works (DMR); FM not checked on air |
-| Mic test | (action) | | Shows how loud your voice reaches the digital encoder, without transmitting. Talk at your normal distance: the screen says Too quiet, Good, Too loud or Clipping, with a bar from -60 to 0 dBFS that marks the good band (-45 to -20) and the -30 target. Up and Down change Mic gain while you talk. Receive is paused while the screen is open and comes back when you leave it. Measures digital voice only: on an FM channel the screen says FM isn't measured. With Mic AGC on, Mic gain is set by the AGC; the screen says so. Requires `CONFIG_MIC_TEST` | Host tested; on-device checks pending |
+| Mic gain | 0 to 10 | 5 | Microphone level, 2 dB a step. 5 is the radio's normal level. Sets DMR and P25, and FM on the radios that set the level in their microphone path ([Radio reference](23-radios.md)). Digital peak protection holds back loud peaks before encoding when built in. A change counts from the next transmission. The row stays editable in FM on radios with an FM gain control. In digital modes it shows "AGC" and is dimmed when the codec's Mic AGC or P25 TX level takes over. P25 uses the saved step when its TX level is Off or compiled out | Works (DMR); FM not checked on air |
+| Mic test | (action) | | Shows how loud your voice reaches the digital encoder, without transmitting. Talk at your normal distance: the screen says Too quiet, Good, Too loud or Clipping, with a bar from -60 to 0 dBFS that marks the good band (-45 to -20) and the -30 target. With **Mic input** shown, use Up and Down to change the analog input step while you talk. The default is 0 and the radio saves your adjustment. Where the screen shows **Mic gain**, you can adjust it with the same keys while Mic AGC is off. Receive resumes when you leave the screen. On an FM channel the screen says FM isn't measured. Requires `CONFIG_MIC_TEST` | Host tested; on-device checks pending |
 | Mic AGC | On, Off | Off | A build with `CONFIG_AUDIO_AGC_ON_UPDATE` sets it On at the first start after a firmware change, with Digital AGC RX and TX; you can turn each Off until the next change. The codec's own microphone AGC for DMR, on radios whose codec has one (dimmed elsewhere). It keeps the board's fixed AMBE calibration, unless a DMR or YSF TX level is in force: then the TX level levels instead. When AGC applies, it takes over from the manual step. Software cannot repair audio already clipped by the microphone input. P25 has its own leveling: the P25 TX level | Host tested; on-device checks pending |
 | Digital AGC TX | On, Off | On | On: the radio's own TX level for every digital mode (-30 dBFS), and -30 dBFS for M17 ([which levels](../feature-matrix.md)). The TX level rows below are dimmed and show the level in use. Off: each row's value applies. Your values are kept while it is On | M17 checked on air; the other modes host tested, on-air checks pending |
 | DMR TX level | Off, -40 to -10 dBFS | Off | With Digital AGC TX Off: the level the radio holds your voice at before the DMR encoder, 1 dB a step. OK opens the row; each Up or Down press changes the level at once, so PTT sends what the row shows. OK closes the row, Back puts the old level back. Off uses Mic gain and Mic AGC as above. A level replaces the codec's AGC. To choose one, see [Setting a TX level](#setting-a-tx-level). Requires `CONFIG_TX_MIC_LIMITER` | Host tested; on-air checks pending |
-| P25 TX level | Off, -40 to -10 dBFS | -30 dBFS | The same for P25. Off uses Mic gain. Only in builds with `CONFIG_P25_TX_AGC` | Host tested; on-air checks pending |
+| P25 TX level | Off, -40 to -10 dBFS | -30 dBFS | The same for P25. While leveling, builds with `CONFIG_TX_RUMBLE_FILTER` reduce sustained low-frequency rumble before encoding. Off uses Mic gain. Only in builds with `CONFIG_P25_TX_AGC` | Host tested; on-air checks pending |
 | NXDN TX level | Off, -40 to -10 dBFS | the DMR TX level's | The same for NXDN. Only in builds with NXDN | Host tested; on-air checks pending |
 | YSF TX level | Off, -40 to -10 dBFS | Off | The same for YSF. Only in builds with YSF | Host tested; on-air checks pending |
-| M17 TX level | Off, -40 to -10 dBFS | -30 dBFS | The same for M17. M17 starts at -30, the lowest of the modes' defaults, which leaves its codec headroom. If the TX screen shows CLIP when you talk close to the microphone, lower Mic input. Only in builds with M17 | Works |
-| Mic input auto | On, Off | On | Sets **Mic input** for you while you talk in a digital mode. If the microphone clips, the level goes down at once. If you speak quietly, it goes up one step a second at most, to about -25 dBFS. Pauses change nothing. The radio keeps the level it learned after power-off, and FM transmits at it too. **My radio > Mic level** shows it. On radios without Mic input it is dimmed. In builds with `CONFIG_MIC_AUTO` | Host tested; on-air checks pending |
-| Mic input | -7 to +8 | 0 | The microphone's analog level into the radio, before any of the above, in digital modes and FM. Lower it if your voice sounds harsh or distorted at every TX level: a TX level can't repair a clipped input. Applies at once. Dimmed while Mic input auto is On, and on radios without it ([which radios](../feature-matrix.md)). `CLIP` on the transmit screen tells you to lower it | Host tested; on-air checks pending |
+| M17 TX level | Off, -40 to -10 dBFS | -30 dBFS | The same for M17. M17 starts at -30, the lowest of the modes' defaults, which leaves its codec headroom. Use **Mic test** to check for clipping. Only in builds with M17 | Works |
+| Mic input auto | On, Off | On | Sets **Mic input** for you while you talk in a digital mode, and in FM on radios that can measure their FM microphone ([which radios](../feature-matrix.md)). It lowers the input gain when peaks approach clipping or the input clips. It raises gain only when it detects quiet speech, up to one step per second of speech, toward -25 dBFS. The radio keeps the level it learned after power-off, and FM transmits at it too. **My radio > Mic level** shows it. On radios without Mic input it is dimmed. In builds with `CONFIG_MIC_AUTO` | Host tested; on-air checks pending |
+| Mic input | -3 to +12 | 0 | The analog input level for digital voice and FM. The default 0 is four hardware steps below the original factory level. Upgrading keeps a saved input's actual gain. In builds with Mic test and without Mic input auto, adjust it in **Mic test**. Other builds offer this row on radios with analog input adjustment. Lower it if **Mic test** shows **Clipping** | Host tested; on-air checks pending |
 | NXDN | | | Opens the [NXDN radio default](#nxdn-radio-default). On radios with NXDN | Host tested |
 | P25 | | | Opens the [P25 radio default](#p25-radio-default). On radios with P25 | Host tested |
 | MDC-1200 | | | Opens the [MDC-1200 radio-wide ID](#mdc-1200-radio-wide-id). Only in builds with MDC-1200 | Host tested |
@@ -106,9 +109,9 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | SFR receive | Repeater, First copy, Dual-path RX | Repeater | Experimental. What a single frequency repeater user plays ([Standalone SFR](14-hotspot.md#standalone-sfr)). Repeater: only the repeater's copy. First copy: the talker's or the repeater's copy, whichever arrives first. Dual-path RX: both copies, with each damaged voice frame taken from the other copy. Dual-path RX is missing from builds without it | Works (Repeater). First copy and Dual-path RX depend on the radio: some hear only one copy at a time ([Radio reference](23-radios.md)) |
 | SFR CW ID | Off, 5, 10, 15, 30 min | Off | Experimental. How often a single frequency repeater channel sends its callsign in Morse ([Standalone SFR](14-hotspot.md#standalone-sfr)). The callsign is the radio name's first word (before a space, `-` or `/`), and only if it looks like one: 4 to 7 letters and digits, at least one of each. Otherwise nothing is sent. The ID goes out in FM on the channel once the repeater has carried traffic and has been quiet for 2 s, at most once per interval. Missing from builds without it | Works |
 
-### Privacy (key 4)
+### Privacy (key 9, 2)
 
-If the firmware was built without privacy, the Privacy row is dimmed and OK on it shows "Privacy: not in this build".
+If the firmware was built without privacy, Settings has no Privacy entry.
 
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
@@ -118,7 +121,7 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 
 <img src="../ux/screens/160x120i5/privacy.png" width="200" alt="Settings, Privacy">
 
-### Location (key 5)
+### Location (key 6)
 
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
@@ -130,7 +133,9 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Fixed position | Latitude, Longitude, Grid | Not set | A position you type in, for a radio without GPS or one that stays in place: degrees, or a Maidenhead grid square such as EN82mn ([how to type it](13-aprs.md#position)) | Works |
 | Save GPS position | Action | | Save the current GPS fix as the fixed-position fallback. Requires a fresh fix | GPS builds |
 | Send in DMR calls | On, Off | Off | Put your position into your DMR voice calls ([DMR](09-dmr.md#position-in-calls)) | Works |
+| Send in YSF calls | On, Off | Off | Put your position into your YSF voice calls (DN and V/D mode 1). A gateway may pass it on to APRS, where anyone can see it. Off again after every firmware update ([YSF](07-channels-zones-vfo.md#ysf-in-the-vfo)) | Untested on air |
 | Date & time | UTC date, UTC time | Not set | The clock satellite prediction uses. A GPS or computer fix sets it; type it here when neither has. See Date & time below | Satellite builds |
+| Fix beep | On, Off | Off | Play one tone when the GPS receiver gets its first fix after power-on. The tone waits until the radio is idle. Set **Tone volume** in **Settings > Sound** | Radios with GPS and sound |
 
 #### Date & time
 
@@ -160,7 +165,7 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 - Computer is offered on firmware with APRS, which reads the computer's GPS over USB ([APRS](13-aprs.md#position)).
 - The settings are saved and are back after the radio restarts.
 
-### Connections (key 6)
+### Connections (key 7)
 
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
@@ -173,9 +178,10 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 | USB network at start | On, Off | Off | The radio starts as a USB network adapter instead of a serial port ([USB network](15-usb-network.md#starting-in-network-mode)) | Works |
 | PC answers data | On, Off | Off | Control station mode: while the computer is connected in USB network mode, it answers the data sent to your radio instead of the radio ([USB network](15-usb-network.md#control-station-for-dispatch-software)) | Works |
 | USB address | By DMR ID, 192.168.10.x | By DMR ID | The addresses of the USB network link: from your DMR ID, or the fixed pair 192.168.10.1 (radio) and 192.168.10.2 (computer) | Works |
+| Bluetooth | On, Off | On | Uses the Bluetooth module, on radios with one ([Radios](23-radios.md)). Off makes the radio ignore a paired PTT button or hand mic; the module stays powered. Dimmed until a module answers | Works |
 | Data services | ARS server, IP gateway: a DMR ID or Off | Off | Opens a screen with the ARS presence server ([ARS](10-messages-and-signaling.md#registration-ars-and-location-lrrp)) and the gateway radio for other networks ([USB network](15-usb-network.md#other-networks-through-a-gateway-radio)). Type an ID and press **OK**; 0 is Off. Both are saved in the codeplug | Works |
 
-### Power saving (key 7)
+### Power saving (key 5)
 
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
@@ -183,7 +189,10 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 | Auto power off | Off, 30 min, 1 h, 2 h | Off | Switch off after this time without use ([Battery and power](16-battery-and-power.md#auto-power-off)) | Works |
 | Low battery warning | 5 to 30 %, steps of 5 | 15 % | Warn when the battery falls to this level ([Battery and power](16-battery-and-power.md)) | Works |
 
-### Keys (key 8)
+### Keys (key 4)
+
+**Talkaround** and **Repeater reverse** can each be assigned to a side or Home key's press or
+long press. See [Talkaround and Repeater Reverse](07-channels-zones-vfo.md#talkaround-and-repeater-reverse).
 
 **Tone burst** opens FM repeaters that need a 1750 Hz access tone. Assign it to a side key's press slot: tap for
 1 second, or hold for longer. It uses the whole key, so its long-press assignment does not run. During PTT the tone
@@ -205,9 +214,12 @@ For a repeater that always needs the tone, turn on **Tone burst** in the channel
 | Key repeat | 60 to 300 ms, steps of 20 | 120 ms | The repeat rate of **Up** and **Down** while held | Works |
 | Up/Down on Home | Channel, Zone, Talk target | Channel | What **Up** and **Down** change on Home. Talk target steps through the channel's contact and its listen list on DMR channels. On FM channels they change the channel | Works |
 | Hold Up/Down | Scan, Fast step, Nothing | Scan | What holding **Up** or **Down** does on Home. Scan: a tap steps once, a hold starts a [scan](12-scan.md) of the zone (in the VFO, the band), and a hold while scanning stops it. Fast step: the step repeats while you hold the key. Nothing: a hold does nothing. The channel knob, the menus and dual watch are not affected. A programmable arrow key with its own function keeps that function | Works |
-| One row per key, named as on the radio (SK1, SK2, ...) | Default, Nothing, Monitor, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Key lock, Home zone, Tone burst, Copy to VFO, VFO/Channel, Call back, TG name / number, Knob: zones, Selector toggle, Rooms, Satellite, Quick menu, OK | Default | What a press of the key does. Default is what the [key roles](23-radios.md#key-roles) say. Monitor opens the squelch while you hold the key on FM, and turns digital monitor on or off on DMR, NXDN and P25. Scan skip skips the channel that stopped the scan until the scan stops, as **Skip channel for now** does ([scanning](12-scan.md#while-scanning)); it does nothing when no scan is running. Monitor toggle does what **\***, **6** does: on FM it latches the squelch open or closes it again, on DMR, NXDN and P25 it turns digital monitor on or off ([FM](08-fm.md#monitor), [DMR](09-dmr.md#digital-monitor)); unlike Monitor, it needs no held key. Back follows the normal Back navigation, including any unsaved-edit confirmation. Holding a key assigned Back follows normal Home navigation. Key lock locks and unlocks the keys. Call back talks to the last call heard. Home zone goes to the codeplug's first zone: put your home zone first in the CPS. Copy to VFO copies the channel to the VFO and opens it ([the VFO](07-channels-zones-vfo.md#copy-a-channel-to-the-vfo)); in the VFO it says "Already in VFO". VFO/Channel goes between the channel and the VFO, as a **VFO/MR** key does ([the VFO](07-channels-zones-vfo.md#the-vfo)). TG name / number switches Home's talk line between the talkgroup's name first and its number first (Settings > Display > Talkgroup name first). The list offers both on radios with a VFO. Quick menu opens quick settings, as **\*** does. OK is the **OK** key: it opens the menu on Home and selects in a list | Works |
-| The key's name and "hold" (SK1 hold, ...) | Default, Nothing, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Emergency, Key lock, Home zone, Copy to VFO, VFO/Channel, Call back, TG name / number, Knob: zones, Selector toggle, Rooms, Satellite, OK | Default | What holding the key does. Emergency needs a 1.5 s hold. With Monitor as the press, the hold works on DMR channels; on FM holding the key keeps the squelch open (for an open squelch that stays, use **\***, **6**) | Works |
-| Knob | Channel, Volume, Zone | Channel | What the knob changes on Home. Shown on a radio with a channel knob, or with a key that does Selector toggle (set here, or its [default](23-radios.md#key-roles)). Volume only on a radio without a volume knob: the Volume key (on some radios, holding it) then lends the knob to the channels for 3 s. Zone shows ZONE in the status line | Works |
+| One row per key, named as on the radio (SK1, SK2, ...) | Default, Nothing, Monitor, Monitor (hold), Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Key lock, Home zone, Tone burst, Copy to VFO, VFO/Channel, Call back, TG name / number, Next talkgroup, Prev talkgroup, Knob: zones, Selector toggle, Rooms, Satellite, Quick menu, OK, Talkaround, Repeater reverse, Talkaround/Rev, Say again, Say status, DG-ID up, DG-ID down | Default | What a press of the key does. Default is what the [key roles](23-radios.md#key-roles) say. Monitor opens the squelch while you hold the key on FM, and turns digital monitor on or off on DMR, NXDN and P25. Monitor (hold) opens the squelch while you hold the key on FM, and on DMR, NXDN, P25 and M17 keeps digital monitor on only while you hold the key ([DMR](09-dmr.md#digital-monitor)); a call that started meanwhile plays to its end. If digital monitor was already on, the key does nothing. It can't go on a hold or on a home key. Scan skip skips the channel that stopped the scan until the scan stops, as **Skip channel for now** does ([scanning](12-scan.md#while-scanning)); it does nothing when no scan is running. Monitor toggle does what **\***, **6** does: on FM it latches the squelch open or closes it again, on DMR, NXDN and P25 it turns digital monitor on or off ([FM](08-fm.md#monitor), [DMR](09-dmr.md#digital-monitor)); unlike Monitor, it needs no held key. Back follows the normal Back navigation, including any unsaved-edit confirmation. Holding a key assigned Back follows normal Home navigation. Key lock locks and unlocks the keys. Call back talks to the last call heard; pressed again, it goes back to the channel's talk target ([DMR](09-dmr.md#call-back)). Next talkgroup and Prev talkgroup step the talk target through the channel's talkgroups ([DMR](09-dmr.md#stepping-through-talkgroups)). Home zone goes to the codeplug's first zone: put your home zone first in the CPS. Copy to VFO copies the channel to the VFO and opens it ([the VFO](07-channels-zones-vfo.md#copy-a-channel-to-the-vfo)); in the VFO it says "Already in VFO". VFO/Channel goes between the channel and the VFO, as a **VFO/MR** key does ([the VFO](07-channels-zones-vfo.md#the-vfo)). TG name / number switches Home's talk line between the talkgroup's name first and its number first (Settings > Display > Talkgroup name first). Say again speaks the last voice prompt again, or stops one that plays; Say status speaks the channel, the mode and the battery (builds with voice prompts). The list offers both on radios with a VFO. Quick menu opens quick settings, as **\*** does. OK is the **OK** key: it opens the menu on Home and selects in a list. DG-ID up and DG-ID down change the DG-ID of a YSF channel by one, from 99 to 00 and from 00 to 99, as quick settings tile **8** does ([YSF in the VFO](07-channels-zones-vfo.md#ysf-in-the-vfo)); on other channels they only show "DG-ID needs a YSF channel" (builds with YSF) | Works |
+| The key's name and "hold" (SK1 hold, ...) | Default, Nothing, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Emergency, Key lock, Home zone, Copy to VFO, VFO/Channel, Call back, TG name / number, Next talkgroup, Prev talkgroup, Knob: zones, Selector toggle, Rooms, Satellite, OK, Talkaround, Repeater reverse, Talkaround/Rev, Say again, Say status, DG-ID up, DG-ID down | Default | What holding the key does. Emergency needs a 1.5 s hold. With Monitor as the press, the hold works on DMR channels; on FM holding the key keeps the squelch open (for an open squelch that stays, use **\***, **6**) | Works |
+| Number keys | Search, Shortcuts | Search | What the number keys and **#** do on Home. Search: a digit starts Find. Shortcuts: each key does its own job ([The number keys as shortcuts](05-keys-and-navigation.md#the-number-keys-as-shortcuts)) | Not yet checked on a radio |
+| Key 1 to Key 9 | Scan, Power, Talkgroup, Zones, Channels, Contacts, Dual watch, Monitor, Satellite, Nothing | In that order | What each number key does. Shown only while Number keys is Shortcuts. Kept in the codeplug | Not yet checked on a radio |
+| Key 1 hold to Key 9 hold | As Key 1 to Key 9 | Nothing | What each number key does when held. Shown only while Number keys is Shortcuts | Not yet checked on a radio |
+| Knob | Channel, Volume, Zone, Talkgroup | Channel | What the knob changes on Home. Shown on a radio with a channel knob, or with a key that does Selector toggle (set here, or its [default](23-radios.md#key-roles)). Volume only on a radio without a volume knob: the Volume key (on some radios, holding it) then lends the knob to the channels for 3 s. Zone shows ZONE in the status line. Talkgroup steps the DMR talk target ([DMR](09-dmr.md#stepping-through-talkgroups)) and shows TG | Works |
 | Knob sticky | Off, On | Off | Shown only with a key that does Selector toggle. Off: Back on Home and power-on go back to the Knob job. On: the job the key picked stays, also over a power-off | Works |
 
 The list has a row pair for each key the menus don't need; [the radio's list](23-radios.md#key-roles) says which. On a
@@ -221,11 +233,11 @@ press and its hold set, Home has no **#** key: call back, the talk target, scan 
 have. The key settings are also in the codeplug, so a codeplug
 written to the radio can set them, and a change here is written to the codeplug.
 
-**Selector toggle** changes the knob's job on Home: each press goes to the next one (Channel, Volume, Zone; Volume only
-where the Knob row offers it) and shows "Knob: Channels", "Knob: Volume" or "Knob: Zones". On a radio with a knob,
-**Up** and **Down** keep changing the channel whatever the knob does. On a radio without a knob, while a key is set to
-it and Up/Down on Home is Channel, **Up** and **Down** do the knob's job, one step a press, so the selector is on its
-arrows. Holding them still does what **Hold Up/Down** says: with **Scan**, a hold starts or stops a scan whatever the
+**Selector toggle** changes the knob's job on Home: each press goes to the next one (Channel, Volume, Zone, Talkgroup; Volume only
+where the Knob row offers it) and shows "Knob: Channels", "Knob: Volume", "Knob: Zones" or "Knob: Talkgroups". With
+**Up/Down on Home** set to **Channel**, **Up** and **Down** change channels on a radio with a knob. On a radio without
+a knob, the arrows do the selector's job, one step per press. **Zone** and **Talk target** keep their own arrow jobs.
+Holding the arrows still does what **Hold Up/Down** says: with **Scan**, a hold starts or stops a scan whatever the
 knob's job. A key left at Default whose default is Selector toggle ([key roles](23-radios.md#key-roles)) counts as set to it. **Knob: zones** goes straight to Zone.
 
 **Satellite** opens Tools > Satellite, the pass list, from any screen; **Back** goes back to where you were. While
@@ -233,7 +245,7 @@ a satellite is tracked, the key goes back to its tracking screen. On a satellite
 stops tracking as **Back** does there ([Satellite](18-satellite.md#track-a-satellite)). Offered in builds with satellite
 tracking.
 
-### Key lock (key 9)
+### Key lock (key 9, 1)
 
 When the keys lock by themselves and what still works while they are locked ([Key lock](05-keys-and-navigation.md#key-lock)).
 
@@ -243,7 +255,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 | PTT when locked | On, Off | On | Whether **PTT** works while the keys are locked. Off: **PTT** does nothing until you unlock | Works |
 | Knob when locked | On, Off | On | On radios whose volume follows a knob the firmware reads only (the row is not shown on the others; see the [feature matrix](../feature-matrix.md)). Whether the volume knob works while the keys are locked. Off: turning it does nothing and shows the unlock hint, and when you unlock, the volume goes straight to where the knob is | Works |
 
-### My radio (key 0)
+### My radio (key 8)
 
 | Setting | What it does |
 |---|---|
@@ -267,7 +279,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 |---|---|
 | About | One line each: Firmware ("RadioFoundry"), Release (the release name, such as v26.11; not shown for a build between releases), Build (the commit it was built from), Date (the commit's date, or the build's for a build with local changes) and Radio (the radio model). Then the support info a bug report needs ([Support info](../spec/support-info.md)): Source (where the firmware was built: CI build for RadioFoundry's own builds, Build service, Pull request, a local build or a fork), Image (the start of the firmware's fingerprint, which shows whether it is one of our release images; it reads "checking" for a second or two after the page opens), and the radio's chips: MCU, Flash, Display, DMR chip, RF chip, Hardware and any hardware options. A photo of these lines, or the web site's **Download support info** on the Support page, goes with a bug report. Then RadioFoundry's license (MIT), its maintainers, where its contributors are listed, and the license of each other part: the third-party libraries and the AMBE+2 codec. The codec shows as "stock": it comes from your radio's own firmware and isn't part of RadioFoundry. The page is text in small print, with nothing cut short and no status bar. The status bar comes back during a call. **Up**, **Down** or the knob scroll a page longer than the screen |
 | Codeplug | Where the channels come from (built-in or from the CPS), the number of zones and channels |
-| Diagnostics | The diagnostics page (also **OK**, **6**, **7**) |
+| Diagnostics | The diagnostics page (also **OK**, **6**, **9**, **4**) |
 | Backlight tests | Only in builds with `CONFIG_BACKLIGHT_TEST` ([Build configuration](../build-config.md)): a bench tool for measuring the backlight, in English only. **OK** steps through the pages the radio supports. **Raw duty** (the radio's own duty setting, 0 to its maximum): the knob steps 1, **Up** / **Down** 50 (1 on a radio whose channel knob has end stops), digits type a value (it applies when it has as many digits as the maximum; **#** applies a shorter one, **Back** deletes a digit), **\*** changes the PWM rate, holding **OK** switches to full and back; it shows the duty and the rate, and under them the setting over the radio's maximum (`937/1800`) with the on and off time each period. **Brightness**: 0 to 100 % in steps of 10, kept as the Brightness setting (10 % for 0). **PWM rate**: the rates the radio has, at that brightness; the standard rate again on leaving. How to use them: [Backlight curve](../testing/backlight-curve.md) |
 | Factory reset | Restores the default preferences and keeps the AES counter and recovery state ([below](#factory-reset)) |
 | Crash log | What the last crash left, and sending it to the developers ([below](#crash-log)) |
@@ -467,6 +479,11 @@ values.
 
 ## Digital receive audio levels
 
+**P25 RX smooth (exp.)** under **Settings > Talk & listen** changes how the radio plays received P25 speech.
+It may make a hollow voice sound more natural. The [default depends on the radio](23-radios.md). A change applies
+to the next P25 call.
+To compare the two settings, listen to the same caller at the same volume.
+
 **Settings > Talk & listen** has **Digital AGC RX**, On by default: every digital mode uses the radio's own receive
 target ([which targets](../feature-matrix.md)), and the rows below it are dimmed and show it. Turn it Off to set
 separate **DMR RX AGC**, **P25 RX AGC**, **NXDN RX AGC**, **YSF RX AGC** and **M17 RX AGC** targets for the modes included in the
@@ -483,10 +500,9 @@ limits garbled or lost-frame audio; it cannot repair the sound.
 Enable **Settings > Display > RX audio levels** to see a compact row such as `AGC -37 > -25 dBFS`
 while receiving: input on the left, output on the right. These are averaged audio levels before volume,
 not RF signal strength. Pauses show dashes after one second. `AGC Off` means the AGC really is off: Digital AGC RX
-is off and that mode's RX AGC is Off. While you talk in a digital mode, the same setting shows `Mic -18 > -30 dBFS`
-in place of the time left: your microphone's level, then what goes into the voice encoder. `CLIP` after it means the
-microphone reached its limit in this transmission: lower **Mic input** (with **Mic input auto** On, the radio lowers it for you). To set levels between two radios, step the
-TX level on one until the other's `AGC` input figure reads what you want. The caller's ID tops the screen, or the callsign on YSF and M17. Small screens give this
+is off and that mode's RX AGC is Off. Use **Settings > Talk & listen > Mic test** to check the microphone level and
+clipping without transmitting. To set levels between two radios, step the TX level on one until the other's `AGC`
+input figure reads what you want. The caller's ID tops the screen, or the callsign on YSF and M17. Small screens give this
 row space by hiding optional alias or location details. P25/NXDN large-text and all dual-watch layouts retain their
 usual information. See [receive AGC](../spec/rx-agc.md) for the measurement and limits.
 

@@ -2,13 +2,13 @@
 // Copyright (c) 2026 David Behnke
 // The m17 section: M17 on the channel (docs/spec/m17.md 6, core/radio/radio_m17.h): the call heard, the settings in
 // force, what the board's provider gives M17, the engine's and the voice path's counters; then the Codec 2 benchmark's
-// keys (debuglink_m17_bench.c). "m17.built=0" without CONFIG_M17. And the txmic section: the raw mic of the latest
-// digital transmission, the mic level tester's meter, Mic input auto's loop, and where M17's bench probe lies
+// keys (debuglink_m17_bench.c). "m17.built=0" without CONFIG_M17. The txmic section shows the Mic test meter,
+// the optional Mic input auto loop, and the location of the M17 bench capture.
 #include "config.h"
 #include "debuglink/debuglink.h"
-#include "audio/tx_meter.h"
 #include "audio/mic_test.h"
 #include "audio/mic_auto.h"
+#include "board.h"
 #if CONFIG_MIC_TEST
 #include "radio/radio.h"
 #endif
@@ -46,7 +46,7 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 	// The settings in force (a stored channel's own while the engine runs, else the VFO's), then the VFO's
 	dl_text(t, "m17.run.can=%u\nm17.run.any=%u\nm17.run.dst=%s\n", m->run_can, (m->flags & RADIO_M17_ANY) != 0,
 		m->run_dst[0] != '\0' ? m->run_dst : "ALL");
-	radio_m17_settings(&s);
+	radio_m17_settings(&s, false);
 	dl_text(t, "m17.set.can=%u\nm17.set.any=%u\nm17.set.dst=%s\n", s.can, s.hear_any,
 		s.dest[0] != '\0' ? s.dest : "ALL");
 	radio_m17_stats(&c);
@@ -65,12 +65,13 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "m17.c2_frames=%u\nm17.c2_concealed=%u\nm17.c2_underruns=%u\nm17.c2_overflows=%u\nm17.tx_encoded=%u\n",
 		(unsigned)c.c2_frames, (unsigned)c.c2_concealed, (unsigned)c.c2_underruns, (unsigned)c.c2_overflows,
 		(unsigned)c.tx_encoded);
-	// Transmit levels: blocks the peak limit cut, blocks clipped before the leveler (lower Mic input, not the TX
-	// level), the latest transmission's loudest mic sample and the leveler's gain (65536 = unity), and its mic blocks
-	// the mic gate sent as silence (a beep the mic heard)
-	dl_text(t, "m17.tx_limited=%u\nm17.tx_clipped=%u\nm17.tx_mic_peak=%u\nm17.tx_gain_q16=%u\nm17.tx_mic_muted=%u\n",
-		(unsigned)c.tx_limited, (unsigned)c.tx_clipped, (unsigned)c.tx_mic_peak, (unsigned)c.tx_gain_q16,
-		(unsigned)c.tx_mic_muted);
+	// The leveler's cuts and gain (65536 = unity), and blocks the mic gate sent as silence
+	dl_text(t, "m17.tx_limited=%u\nm17.tx_gain_q16=%u\nm17.tx_mic_muted=%u\n",
+		(unsigned)c.tx_limited, (unsigned)c.tx_gain_q16, (unsigned)c.tx_mic_muted);
+#if CONFIG_M17_TX_CAPTURE
+	dl_text(t, "m17.tx_clipped=%u\nm17.tx_mic_peak=%u\n",
+		(unsigned)c.tx_clipped, (unsigned)c.tx_mic_peak);
+#endif
 	// The latest transmission's mic pace: blocks, their time and its gaps. 20000 us a block is 8 kHz;
 	// tx_mic_us_per_block above it is a mic sampled slower (a voice sent high, the engine short of frames: tx_filler)
 	dl_text(t, "m17.tx_mic_blocks=%u\nm17.tx_mic_span_us=%u\nm17.tx_mic_us_per_block=%u\n",
@@ -94,15 +95,6 @@ void debuglink_m17_reset(void)
 
 void debuglink_view_txmic(dl_text_t *t)
 {
-	// The raw mic of the latest digital transmission, any mode (audio/tx_meter.h): DC, the share below 150 Hz,
-	// high frequencies, and the joins of each block's halves
-	tx_meter_mic_t mm;
-	tx_meter_mic(&mm);
-	dl_text(t, "txmic.built=%u\n", CONFIG_RX_AGC != 0);	// the TX meter comes with the RX audio levels
-	dl_text(t, "txmic.blocks=%u\ntxmic.mean=%d\ntxmic.low_db10=%d\ntxmic.high_db10=%d\ntxmic.join_db10=%d\n",
-		(unsigned)mm.blocks, mm.mean, mm.low_db10, mm.high_db10, mm.join_db10);
-	// The mic level tester (audio/mic_test.h): its request state (MIC_TEST_*), whether mic blocks arrive, and the
-	// meter after the TX path's gain, dBFS; verdict is mic_verdict_t (dsp/mic_meter.h)
 	dl_text(t, "mictest.built=%u\n", CONFIG_MIC_TEST != 0);
 #if CONFIG_MIC_TEST
 	mic_test_view_t mv;
@@ -113,13 +105,16 @@ void debuglink_view_txmic(dl_text_t *t)
 		mv.gain_db, (unsigned)mv.clips, (unsigned)mv.blocks);
 #endif
 	// Mic input auto (audio/mic_auto.h): in force or not, the step in force, the latest speech average (dBFS, -96
-	// before any), and the clipped blocks and step changes since start-up
+	// before any), and the clipped blocks and step changes since start-up; whether the board reads its FM mic, and the
+	// FM readings fed (a board whose meter sees nothing in FM transmit leaves them at 0)
 	dl_text(t, "micauto.built=%u\n", CONFIG_MIC_AUTO != 0);
 #if CONFIG_MIC_AUTO
 	mic_auto_view_t av;
 	mic_auto_view(&av);
 	dl_text(t, "micauto.on=%u\nmicauto.step=%d\nmicauto.avg_db=%d\nmicauto.clips=%u\nmicauto.changes=%u\n",
 		av.on ? 1u : 0u, av.step, av.have_avg ? av.avg_db : -96, (unsigned)av.clips, (unsigned)av.changes);
+	dl_text(t, "micauto.fm=%u\nmicauto.fm_reads=%u\n", board.radio != NULL && board.radio->fm_mic_level != NULL,
+		(unsigned)av.fm_reads);
 #endif
 #if CONFIG_M17_TX_CAPTURE
 	// The bench probe (m17_voice.h): where to dump it from and how much

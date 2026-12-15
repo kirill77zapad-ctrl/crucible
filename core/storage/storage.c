@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The sector journal (storage.h, docs/spec/settings-store.md 4). Two erase units at map->journal_addr:
 //   J0  header: magic, target address, CRC-32 of the copy, header CRC, then a "done" byte (0xFF = pending)
 //   J1  the new content of the target sector
@@ -81,8 +82,24 @@ uint32_t storage_staging_size(void)
 	uint32_t a = m->staging_addr, n = m->staging_size;
 	bool clear = !overlaps(a, n, m->settings_addr, m->settings_size) && !overlaps(a, n, m->journal_addr, 2u * STORAGE_SECTOR) &&
 		     !overlaps(a, n, m->openfw_eeprom, 0x10000u) && !overlaps(a, n, m->openfw_flash, m->openfw_end - m->openfw_flash) &&
-		     !overlaps(a, n, m->native_addr, m->native_size) && !overlaps(a, n, m->calibration_addr, m->calibration_size);
+		     !overlaps(a, n, m->native_addr, m->native_size) && !overlaps(a, n, m->calibration_addr, m->calibration_size) &&
+		     !overlaps(a, n, m->voice_addr, m->voice_size);
 	return clear ? n - n % STORAGE_SECTOR : 0;
+}
+
+uint32_t storage_voice_size(void)
+{
+	const hal_flash_map_t *m = storage_map();
+	if (m == NULL || m->voice_size == 0u || m->voice_addr % STORAGE_SECTOR != 0 || m->voice_size % STORAGE_SECTOR != 0 ||
+	    m->voice_addr > board.flash->size || m->voice_size > board.flash->size - m->voice_addr) {
+		return 0;
+	}
+	uint32_t a = m->voice_addr, n = m->voice_size;
+	bool clear = !overlaps(a, n, m->settings_addr, m->settings_size) && !overlaps(a, n, m->journal_addr, 2u * STORAGE_SECTOR) &&
+		     !overlaps(a, n, m->openfw_eeprom, 0x10000u) && !overlaps(a, n, m->openfw_flash, m->openfw_end - m->openfw_flash) &&
+		     !overlaps(a, n, m->native_addr, m->native_size) && !overlaps(a, n, m->calibration_addr, m->calibration_size) &&
+		     !overlaps(a, n, m->staging_addr, m->staging_size) && !overlaps(a, n, m->satellite_addr, m->satellite_size);
+	return clear ? n : 0;
 }
 
 static bool fail(void)
@@ -536,6 +553,17 @@ void storage_buffer_release(void)
 	storage_lock();
 	buffer_taken = false;
 	storage_unlock();
+}
+
+bool storage_sync(void)
+{
+	if (board.flash == NULL || board.flash->sync == NULL) {
+		return true;
+	}
+	storage_lock();
+	bool ok = board.flash->sync();
+	storage_unlock();
+	return ok;
 }
 
 bool storage_write(uint32_t addr, const void *buf, uint32_t len)

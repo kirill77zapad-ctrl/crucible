@@ -64,6 +64,22 @@ enum {
 	RADIO_TRUNK_WHY_BLOCKED,	// P25: the system's WACN or system ID is blocked, never transmitted on
 };
 
+// Phase 2 (TDMA) voice channels on a trunked channel (radio_p25_view_t.p2, docs/spec/p25-phase2.md 7.2). On the
+// control channel, a wanted call skipped lately and why (SKIPPED); on a Phase 2 voice channel, following its slot and
+// what keeps it silent, if anything (FOLLOW)
+enum {
+	RADIO_P25_P2_NONE,
+	RADIO_P25_P2_NOT_BUILT,		// skipped: the build has no Phase 2 receiver (CONFIG_P25_PHASE2)
+	RADIO_P25_P2_MODEL,		// skipped: this radio model can't receive Phase 2
+	RADIO_P25_P2_NO_CODEC,		// skipped: nothing plays its voice (no DMR codec)
+	RADIO_P25_P2_FOLLOWING,		// on the slot
+	RADIO_P25_P2_ENCRYPTED,		// ... an encrypted call (not played)
+	RADIO_P25_P2_WEAK,		// ... too garbled to decode
+	RADIO_P25_P2_NO_SEED,		// ... scrambled, the system's identity not known yet
+};
+#define RADIO_P25_P2_SKIPPED(r)	((r) >= RADIO_P25_P2_NOT_BUILT && (r) <= RADIO_P25_P2_NO_CODEC)
+#define RADIO_P25_P2_FOLLOW(r)	((r) >= RADIO_P25_P2_FOLLOWING)
+
 // The radio view's part (radio_view_t.p25): the call heard now, or the last one
 typedef struct {
 	uint8_t flags;		// RADIO_P25_*
@@ -73,7 +89,8 @@ typedef struct {
 	uint8_t trunk;		// RADIO_P25_TRUNK_*
 	uint8_t treg, treq;	// a trunked channel's registration and voice request (P25_REG_*, P25_REQ_* of p25_follow.h)
 	uint8_t twhy;		// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
-	uint16_t tx_nac;	// the NAC sent (the quick NAC tile; DMon leaves it); in what was padding
+	uint8_t p2;		// RADIO_P25_P2_*: a Phase 2 (TDMA) call skipped lately on the control channel, or followed
+	uint16_t tx_nac;	// the NAC sent (the quick NAC tile; DMon leaves it); with p2, in what was padding
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
@@ -84,6 +101,7 @@ typedef struct {
 	uint32_t rx_calls, tx_calls, tx_filler;
 	uint32_t units, voice, voice_bad, voice_bits, lc_fail, es_fail;	// the call layer's (p25_call_stats_t)
 	uint32_t rx_chunks, tx_underruns, tx_syms;			// the session's
+	uint32_t tx_failed;						// ... transmissions the path ended early
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
 	// A trunked channel's: retunes the follower asked, the ones to a frequency the radio can't receive, units and
@@ -108,6 +126,15 @@ typedef struct {
 	p25_follow_view_t v;
 } radio_p25_trunk_view_t;
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
+// Phase 2: RADIO_P25_P2_NONE when this build and board follow Phase 2 voice channels, else why not (_NOT_BUILT,
+// _MODEL, _NO_CODEC); the receiver's counters so far, NULL without one (any task; a read may mix two moments)
+uint8_t radio_p25_p2_able(void);
+// ... that, else on a Phase 2 voice channel what keeps it silent (_FOLLOWING: nothing), else _NONE
+uint8_t radio_p25_p2_why(void);
+#if CONFIG_P25_PHASE2
+#include "p25/p25p2_rx.h"
+const p25p2_stats_t *radio_p25_p2_stats(void);
+#endif
 
 // Transmitting on a trunked channel (radio task; docs/spec/p25-trunking.md 7). The follower's transmit side is on
 bool radio_p25_trunk_tx(void);
@@ -131,14 +158,23 @@ void radio_p25_init(const hal_audio_t *audio);	// the PCM stream the voice plays
 // Start-up, after init: the stored radio default (settings_t p25_nac, p25_tg; ADR 009 4): the NAC sent and received,
 // the talk group PTT calls
 void radio_p25_seed(uint16_t nac, uint16_t tg);
+// The voice plays on the modem's PCM stream (a board with no PCM path of its own): the radio core opens the speaker
+// path for a call, as for NXDN on a modem that plays the voice
+bool radio_p25_modem_pcm(void);
+// The board's speaker path carries the call (view.p2: on a Phase 2 voice channel, a modem that plays the voice
+// itself, as for NXDN; else radio_p25_modem_pcm)
+bool radio_p25_speaker_path(uint8_t p2);
 // The board's air interface can receive P25 (any task): what the UI offers P25 on
 bool radio_p25_fits(void);
 // A channel read from the codeplug, as the radio runs it: a live P25 conventional channel (kind 2), and with
 // CONFIG_P25_TRUNK a trunked one (kind 3), becomes RADIO_MODE_P25 where the board runs P25 and its frequency allows a
 // digital mode. False: left as read (parked)
 bool radio_p25_take(channel_t *ch);
-void radio_p25_settings(radio_p25_settings_t *out);	// any task
-void radio_p25_set_settings(const radio_p25_settings_t *s);	// radio task (RREQ_P25_SET)
+uint32_t radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo);	// copied VFO target, or 0 for defaults
+void radio_p25_default_settings(radio_p25_settings_t *out);
+void radio_p25_set_settings(const radio_p25_settings_t *s, bool save_vfo);	// radio task (RREQ_P25_SET)
+void radio_p25_memory_settings(const channel_t *ch, uint16_t number, uint32_t own_id, radio_p25_settings_t *out);
+void radio_p25_use_vfo_memory(radio_p25_settings_t *memory, uint32_t target);
 // The engine's configuration for channel ch, stored at number (0: the VFO, or none): the one place P25 parameters come
 // from. A live P25 channel's tag and record give them, else the settings. own_id: the radio's DMR ID, the last resort
 // for our unit ID (after the settings' and the channel's, then the radio-wide P25 one)
@@ -160,6 +196,10 @@ void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id);
 // Digital monitor (the radio core's hear all latch): every NAC and every talk group, everyone and unit call play;
 // what PTT sends stays the channel's. A conventional channel takes it at the next begin or apply (p25.md)
 void radio_p25_monitor(bool on);
+#if CONFIG_MODE_SEARCH
+// From the next begin: calls are received and shown, their voice isn't played
+void radio_p25_mute(bool on);
+#endif
 // Every tick: the voice stream, the view and the counters. True when the view changed
 bool radio_p25_poll(radio_p25_view_t *v);
 

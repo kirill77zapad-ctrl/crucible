@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Full-rate vocoder decoder (7200 x 4400 bit/s, as P25 Phase 1 voice carries it): the 88 information bits of a frame to
 // 160 samples of speech. The front end of the MBE core (mbe.h): it dequantizes the frame into mbe_params_t and keeps the
 // inter-frame prediction; the core does the synthesis and the concealment.
@@ -7,6 +8,7 @@
 #ifndef IMBE_H
 #define IMBE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "mbe.h"
 
@@ -29,12 +31,15 @@ enum { IMBE_FRAME_INVALID = -1, IMBE_FRAME_OK = 0, IMBE_FRAME_SILENCE = 1 };
 // what the quantizer predicts the next frame's amplitudes from (lg[0] = 0): 118 B
 typedef mbe_pred_t imbe_state_t;
 
-// the decoder's: that, and its view of the channel: 132 B
+// The decoder's prediction and view of the channel
 typedef struct {
 	imbe_state_t q;
 	uint32_t err_rate;		// the running rate of corrected bits, Q24
 	uint32_t energy;		// the running energy of the frames (sum of the squared model amplitudes)
 	int32_t amp_max;		// what the sum of a frame's amplitudes may be
+#if CONFIG_P25_RX_SMOOTHING
+	bool phase_regen;		// reconstruct the voiced phases from the spectral envelope
+#endif
 } imbe_dec_state_t;
 
 typedef struct {

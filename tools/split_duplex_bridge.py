@@ -12,7 +12,7 @@ serial port won't do, since MMDVMHost always sets RTS on its modem UART and no p
 
 MMDVMHost's [Modem] keys: Protocol=udp, ModemAddress and ModemPort are the bridge's --modem (127.0.0.1:3334),
 LocalAddress and LocalPort are MMDVMHost's own, the bridge's --host (127.0.0.1:3335). The bridge takes datagrams
-only from --host. An MMDVMHost older than its UDP modem (2020) can't use the bridge.
+only from --host. An MMDVMHost older than its UDP modem (February 2021) can't use the bridge.
 
 Start-up (8.1): both radios are set up and take their roles, the clocks are synced and the first epoch goes to the
 RX half; until then MMDVMHost gets no answer, and only then does systemd hear READY=1, because MMDVMHost gives up
@@ -56,7 +56,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import split_duplex_host as sdh  # noqa: E402  (the frames, ClockSync, EpochRelay, VirtualStatus, the AT mask)
 
-SEND_CWID = 0x0A
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench"))
+from mmdvm_cmd import SEND_CWID  # noqa: E402
 TIME_EVERY_US = 1_000_000
 STATUS_EVERY_US = 100_000       # GET_STATUS to both (8.2: every 60-250 ms)
 BUSY_EVERY_US = 250_000         # the RX half's STATUS block: inbound busy for the AT relay

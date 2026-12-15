@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The desktop tools on the Tools page (tools/crucible_site.py tools_page): one table each, pinned to a GitHub release of
+# its own (never a firmware release). The site build names these files, sizes and SHA-256 sums only; with GitHub it
+# checks them against the release's assets and fails on a difference. It never downloads or runs a tool.
+
+[[tool]]
+id = "debug-recorder"
+name = "Debug Recorder"
+version = "0.1.1"
+tag = "debug-recorder-v0.1.1"
+readme = "tools/debug-recorder/README.md"
+status = "In this version, the capture log no longer covers the live values when you scroll down. We tested it with a simulated radio only, not with a real radio yet."
+source = { file = "debug-recorder-v0.1.1-source.tar.gz", size = 7701545, sha256 = "88ab74f2a33a84930a578b3eda0a8173077ecde9abd32284e815b563bb7d242c" }
+sums = { file = "debug-recorder-v0.1.1-SHA256SUMS", size = 426, sha256 = "a6259a0d2be10709f21481031ecc6ad80739ca2533a45bd519921377b7346695" }
+
+[[tool.download]]
+system = "Windows"
+file = "debug-recorder-v0.1.1-windows-amd64.zip"
+size = 5135457
+sha256 = "27b6299f7121327243e2c9d7afe9be28782a7c52caebe2cdeca3e8393c9b3feb"
+arch = "64-bit PC (x64)"
+needs = "Windows 10 or 11 and the Microsoft Edge WebView2 Runtime"
+tested = "Not yet tested on a Windows computer."
+
+[[tool.download]]
+system = "macOS"
+file = "debug-recorder-v0.1.1-macos-universal.dmg"
+size = 10234369
+sha256 = "2d3942680e69b2f6328427bec1c06988b327d8a770e1ed556073c78cfedb49c6"
+arch = "Apple silicon and Intel (universal)"
+needs = "macOS 13 Ventura or later"
+tested = "Started with a simulated radio on a Mac with Apple silicon, also as Intel code under Rosetta. Not yet tried on an Intel Mac."
+
+[[tool.download]]
+system = "Linux"
+file = "debug-recorder-v0.1.1-linux-x86_64.AppImage"
+size = 5630456
+sha256 = "e429f2b16bdf2f57db4cec3dda145cfbea921add070bb674e2ac149f8f93219b"
+arch = "64-bit PC (x86_64)"
+needs = "GTK 4.10 or later and WebKitGTK 6.0, as in Debian 13 or Ubuntu 24.04"
+tested = "Started with a simulated radio on Debian 13 and Ubuntu 24.04."

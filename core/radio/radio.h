@@ -9,9 +9,13 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "config.h"
+#if CONFIG_DMR_ROAMING
+#include "radio/roam.h"
+#endif
 // No satellite squelch in force: the radio's own (radio_view_t.sq_force, radio_satellite_tracking_view_t.squelch)
 #define RADIO_SAT_SQUELCH_NONE	0xFFu
 
@@ -94,6 +98,8 @@ typedef enum {
 	TXDENY_NOT_DMR, TXDENY_DATA_ENCRYPTED,
 	TXDENY_AES_MIGRATION,	// AES: legacy settings require owner recovery and restart
 	TXDENY_ENCRYPTED,	// a P25 channel marked encrypted, which this firmware can't send (p25-codeplug.md 2.4)
+	TXDENY_MODEM_FAULT,	// the DMR modem chip stopped answering and is being restarted
+	TXDENY_MODEM_VERSION,	// air modes: the modem's software version is unsupported (board_t.modem_version_unsupported)
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
@@ -156,6 +162,10 @@ typedef struct {
 	uint8_t beep_level;	// 0 = silent .. 100: the loudest a beep gets (it follows the volume up to this)
 	bool key_beep;		// radio_req_beep(BEEP_KEY) sounds
 	bool talk_permit;	// digital modes: the talk permit tone when the voice goes on air (channels without no_beep)
+	// Voice prompts (CONFIG_VOICE_PROMPTS, docs/spec/voice-prompts.md 10): the level, 0 off .. 3, and Callsigns
+	// Phonetic (false: Letters)
+	uint8_t voice_level;
+	bool voice_phonetic;
 	uint8_t tones_off;	// Settings > Sound tones off, bit n for radio_tone_rows[n] (radio_keys.h); a key of the
 				// codeplug's settings area holds over it (docs/spec/codeplug-settings.md 5.2)
 	// Signaling tones (sigtone.h), by sig_event_t: where each sounds in DMR and FM (sig_out_t), 0 = the radio's own
@@ -253,7 +263,7 @@ typedef struct {
 	uint32_t src, dst;
 	bool group;		// group call, else private
 	bool to_us;		// private call to our ID
-	bool encrypted;		// privacy service option, PI or a PI header
+	bool encrypted;		// privacy service option or a PI header
 	bool emergency;		// the emergency service option
 	bool pi_header;		// a PI header was heard (an MI-based scheme: we can't decrypt it)
 	char src_name[CODEPLUG_NAME_LEN + 1];	// codeplug contact, else the DMR ID database's text cut short, "" if unknown
@@ -311,12 +321,11 @@ typedef struct {
 	radio_dmr_call_t last;
 	uint32_t last_ms;	// hal_millis() of its last burst, 0 = none yet
 	uint32_t underruns;	// TX voice frames sent as silence (diagnostics)
+	bool tx_released;	// a DMR transmission whose PTT is up, running on to its superframe boundary
 } radio_dmr_view_t;
 #endif
 
 #if CONFIG_DMR_ROAMING
-#define RADIO_ROAM_SITES	16	// = ROAM_SITES_MAX (radio/roam.h)
-
 // Why roaming can't start a search now (docs/spec/dmr-roaming.md 4.3)
 typedef enum {
 	RROAM_BLOCK_NONE, RROAM_BLOCK_MODE, RROAM_BLOCK_HOTSPOT, RROAM_BLOCK_SCAN, RROAM_BLOCK_TX, RROAM_BLOCK_CALL,
@@ -347,15 +356,15 @@ typedef struct {
 // ... and the rest, for the debug link: radio_with_roam_detail, one copy (the view itself is copied by every task)
 typedef struct {
 	uint32_t searches, stays, aborts, probes, triggers;
-	uint16_t site_number[RADIO_ROAM_SITES];	// codeplug channel numbers
-	int16_t site_rssi[RADIO_ROAM_SITES];	// last measurement (the current site: its average), 0 = none
+	uint16_t site_number[ROAM_SITES_MAX];	// codeplug channel numbers
+	int16_t site_rssi[ROAM_SITES_MAX];	// last measurement (the current site: its average), 0 = none
 	// The survey (docs/spec/dmr-roaming.md 4.8 - 4.10)
 	uint32_t win_next_ms;	// ms until the next window, 0 = not known
 	uint32_t surveys, visits, cuts, beacons, confirms;
-	int16_t site_surv[RADIO_ROAM_SITES];	// the survey's average, 0 = none / not heard
-	uint16_t site_age_s[RADIO_ROAM_SITES];	// s since the survey measured it, 0xFFFF = never
-	uint32_t site_phase_ms[RADIO_ROAM_SITES];	// its last beacon's start in the interval (ms), UINT32_MAX = unknown
-	uint16_t site_fresh16;	// bit i: site i's survey data is fresh
+	int16_t site_surv[ROAM_SITES_MAX];	// the survey's average, 0 = none / not heard
+	uint16_t site_age_s[ROAM_SITES_MAX];	// s since the survey measured it, 0xFFFF = never
+	uint32_t site_phase_ms[ROAM_SITES_MAX];	// its last beacon's start in the interval (ms), UINT32_MAX = unknown
+	uint32_t site_fresh;	// bit i: site i's survey data is fresh
 } radio_roam_detail_t;
 #endif
 
@@ -550,6 +559,7 @@ typedef struct {
 
 #define RADIO_LED_GREEN		0x01u	// radio_view_t.leds
 #define RADIO_LED_RED		0x02u
+#define RADIO_LED_BLUE		0x04u	// CAP_LED_RGB
 
 // A scan's empty stops of one kind (scan.h scan_time_t): the averages and the longest
 typedef struct {
@@ -571,6 +581,7 @@ typedef struct {
 	uint8_t leds;		// RADIO_LED_* bits: what the radio core drives its LEDs to (board.power->led)
 	bool vfo;		// tuning a frequency by hand rather than a channel
 	uint8_t vfo_index;	// which VFO: 0, or 1 the second (dual watch gives each channel its own)
+	uint8_t vfo_profile;	// the selected VFO's copied channel mode + 1, even while viewing memory; 0 if none
 	uint16_t zone_index;
 	uint16_t zone_pos;	// position in the zone, 0-based
 	uint16_t zone_size;
@@ -579,7 +590,15 @@ typedef struct {
 	channel_t ch;		// what the radio is set to now (VFO: the VFO settings, with ch.name "VFO")
 	uint8_t power;		// effective board power level index
 	bool temporary;		// a temporary change (P7) is in effect on this channel
-	uint8_t temp;		// which settings are temporary changes: RADIO_TEMP_* bits (temporary == (temp != 0))
+	uint8_t temp;		// which settings are eligible to be saved as temporary changes: RADIO_TEMP_* bits
+#if CONFIG_REPEATER_OPERATION
+	uint8_t repeater_operation;	// RADIO_REPEATER_*; ch holds the effective frequencies and tones
+	uint8_t repeater_reply;		// last result (RADIO_REPEATER_* or REFUSED)
+	uint8_t repeater_reply_seq;	// advances for each result that can be shown to the user
+#endif
+	uint8_t split;		// talkaround or reverse for now (RADIO_SPLIT_*, radio-features.md 6.3): ch has the
+				// frequencies and tones in effect, the channel keeps its own; temporary is set with it
+	bool split_ok;		// a duplex channel: radio_req_split can change split
 	uint8_t squelch;	// 0 = open .. 9 = tight
 	uint8_t sq_force;	// the FM squelch level in force when it is not squelch: a satellite session's (the pass
 				// squelch, or the wait for AOS), RADIO_SAT_SQUELCH_NONE otherwise. The screens show it
@@ -617,6 +636,12 @@ typedef struct {
 	uint8_t tone_search;		// tone_search_phase_t (radio/tone_search.h): Tools > Tone search
 	subtone_t tone_search_found;	// TONE_SEARCH_FOUND: the tone or code heard
 #endif
+#if CONFIG_MODE_SEARCH
+	uint8_t mode_search;		// mode_search_phase_t (radio/mode_search.h): Tools > Mode search
+	uint8_t mode_search_mode;	// mode_search_mode_t: MODE_SEARCH_RUN the mode tried, MODE_SEARCH_FOUND the one heard
+	uint8_t mode_search_ts;		// MODE_SEARCH_FOUND, DMR: the timeslot heard, 0 unknown
+	uint16_t mode_search_id;	// MODE_SEARCH_FOUND: the color code, DG-ID, RAN, NAC or CAN heard
+#endif
 	bool sat_pass;		// a tracked satellite is up, AOS to LOS, on the channel tracking set up (satellite.md 4):
 				// the screen stays lit (radio_view_wakes). False without CONFIG_SATELLITE_TLE
 	bool sat_session;	// a satellite session runs on the channel on view (satellite.md, Mode and power): the
@@ -636,6 +661,15 @@ typedef struct {
 	uint16_t scan_quiet;	// ... of them, left early: clearly empty before the dwell (radio-features.md 2, early exit)
 	uint16_t scan_prio_pos;	// the zone's priority channel being watched: its position, 0xFFFF none (radio-features.md 2)
 	uint16_t scan_peeks;	// ... looks at it from a hold elsewhere
+#if CONFIG_SCAN
+	struct {
+		uint16_t number, pos;	// channel record and position in this scan's zone; number 0 before reception
+		uint32_t caller_id;	// 0 if unavailable or the mode identifies callers by callsign
+		uint8_t mode;
+		char channel[CODEPLUG_NAME_LEN + 1];
+		char caller[CODEPLUG_NAME_LEN + 1];
+	} scan_heard;
+#endif
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
 				// at it during the wait after a call on the other (shown, not played)
@@ -655,6 +689,7 @@ typedef struct {
 	bool vox_keyed;		// TX keyed by VOX
 	bool vox_on;		// VOX listens on this channel (the settings' vox, the channel, an FM channel)
 	bool rx_sleeping;	// battery save: the receiver is off for now
+	bool am_fault;		// the air band refused by the board (with am, below)
 	// Battery
 	uint8_t battery;	// radio_batt_t
 	uint8_t battery_pct;	// board.power->battery_pct(), 0 if unknown
@@ -666,9 +701,11 @@ typedef struct {
 	uint8_t volume_step;	// the stored step (0..RADIO_VOLUME_MAX); in force when volume_src is RVOL_SOFT
 	int8_t volume_override;	// the debug link's step in force over the knob (RVOL_OVERRIDE), -1 = none
 	int8_t volume_knob;	// where the volume knob is, 0..100 %, even when it isn't setting the volume; -1 = not read
+	int8_t volume_b;	// a second knob's position 0..100 % (side B, hal_power_t.volume_b), -1 = none
 	// Air band (CONFIG_AM_RX; docs/spec/airband-and-broadcast.md 3): the receiver demodulates AM on this channel or
 	// VFO frequency (an FM channel in 108-137 MHz on a radio that can); receive only. noise then holds the AM
-	// squelch's value from the RSSI (radio/radio_am.h)
+	// squelch's value from the RSSI (radio/radio_am.h). am_fault (above, in a padding hole): the frequency is in the
+	// air band but the board refused AM (no AM receiver on this unit, or not calibrated), so it is received in FM
 	bool am;
 	// Broadcast FM (CONFIG_BCAST_FM; airband-and-broadcast.md 4): an FM channel or the VFO in the broadcast
 	// receiver's range plays on that receiver; receive only. noise and rssi_dbm then come from it (radio_bcast.h).
@@ -682,6 +719,7 @@ typedef struct {
 #if CONFIG_DMR_ROAMING
 	radio_roam_view_t roam;
 #endif
+	bool tx_released;	// FM: PTT is up and the sub-audio tail runs
 #if CONFIG_P25
 	radio_p25_view_t p25;	// P25 conventional (docs/spec/p25.md 7): the call heard, the engine's transmit state
 #endif
@@ -724,6 +762,18 @@ typedef struct {
 #define RADIO_TEMP_CC		0x40u	// DMR color code (radio_req_dmr_color_code)
 #define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN <-> YSF (radio_req_mode)
 
+#if CONFIG_REPEATER_OPERATION
+enum {
+	RADIO_REPEATER_NORMAL, RADIO_REPEATER_TALKAROUND, RADIO_REPEATER_REVERSE, RADIO_REPEATER_REFUSED
+};
+#endif
+
+// view.split: on a duplex channel, a transmit and receive frequency other than the channel's, for now
+#define RADIO_SPLIT_OFF		0u	// the channel's own: through the repeater
+#define RADIO_SPLIT_TALKAROUND	1u	// transmit on the receive frequency, the FM TX tone the RX tone
+#define RADIO_SPLIT_REVERSE	2u	// the two frequencies and FM tones swapped
+#define RADIO_SPLIT_COUNT	3u
+
 // Which tone radio_req_tone sets
 #define RADIO_TONE_TX		0x01u
 #define RADIO_TONE_RX		0x02u
@@ -748,6 +798,20 @@ bool radio_get_satellite_pass_summary(uint8_t record_index, satellite_record_bri
 bool radio_get_satellite_oldest_tle_epoch(uint32_t *epoch);
 uint32_t radio_get_satellite_generation(void);
 #endif
+
+// The view as the screen shows it. After PTT release a DMR call still runs to the end of its superframe, up to about
+// half a second, and FM can send a roger beep and a sub-audio tail. The screen follows the key, so the radio does not
+// look stuck in TX; the LED still shows the RF
+static inline void radio_view_for_screen(radio_view_t *v)
+{
+#if CONFIG_DMR
+	if (v->state == RS_TX && v->ch.mode == RADIO_MODE_DMR && v->dmr.tx_released)
+		v->state = RS_IDLE;
+#endif
+	if (v->state == RS_TX && (v->tx_released || v->roger))
+		v->state = RS_IDLE;
+}
+
 // Just the view's state, for a caller short of stack (the view is some 0.7 KB)
 radio_state_t radio_get_state(void);
 // Just the view's zone index and position and the zone's size (0 while none is loaded), likewise. False while the
@@ -813,12 +877,14 @@ void radio_req_satellite_squelch(uint8_t value);	// the Pass squelch setting (se
 typedef enum {
 	VFO_COPY_OK,
 	VFO_COPY_NO_VFO,	// the build has no VFO
-	VFO_COPY_NO_MODE,	// the channel's mode has no VFO in this build (CONFIG_VFO_FM / CONFIG_VFO_DMR)
+	VFO_COPY_NO_MODE,	// the firmware or board cannot run this mode
 	VFO_COPY_OUT_OF_BAND,	// a frequency outside the board's bands: the VFO can't hold it
 	VFO_COPY_ALREADY,	// already in the VFO (the VFO is not a channel)
+	VFO_COPY_CHANNEL_TYPE,	// the VFO cannot represent this kind of channel
+	VFO_COPY_NO_RATE,	// the board cannot run the channel's NXDN rate
 } radio_vfo_copy_t;
 // Whether the VFO can take ch (the channel on view); implemented in radio_sm.c, safe to call from any task
-radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo);
+radio_vfo_copy_t radio_vfo_copy_check(const radio_view_t *v);
 // The check on the shared view, then the request when it passes (the debug link); returns the check's answer
 radio_vfo_copy_t radio_req_vfo_copy_checked(void);
 // The VFO's step (Up / Down, VFO scan), kept in the settings: 1 kHz .. 1 MHz; RADIO_AM_STEP_833 (8333) is the exact
@@ -835,6 +901,12 @@ void radio_req_monitor_held_up(void);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
 void radio_req_clear_temporary(void);		// BACK on Home: revert temporary changes
+#if CONFIG_REPEATER_OPERATION
+void radio_req_repeater_operation(uint8_t operation);	// temporary, for a saved repeater channel
+#endif
+// Talkaround, reverse or the channel's own frequencies (RADIO_SPLIT_*), a temporary change on a duplex channel
+// (view.split_ok). Refused while transmitting
+void radio_req_split(uint8_t split);
 void radio_req_retune(void);			// tune again now, or after the transmission (the reference trim changed)
 void radio_req_reload(void);			// the settings' preferences changed (squelch, master power, DMR ID)
 // FM bandwidth and sub-audio. On a channel these are temporary changes (P7); in the VFO they change the VFO itself.
@@ -850,6 +922,13 @@ typedef enum {
 } radio_tone_search_t;
 void radio_req_tone_search(radio_tone_search_t cmd);
 #endif
+#if CONFIG_MODE_SEARCH
+// Tools > Mode search (radio/mode_search.h). Start a search on the VFO's frequency (refused on a memory channel, while
+// transmitting, scanning, monitoring, on a hotspot or a satellite, in an AM or broadcast band), end it, or keep the
+// mode found on the VFO (DMR: the color code and timeslot too)
+typedef enum { RADIO_MODE_SEARCH_CANCEL, RADIO_MODE_SEARCH_START, RADIO_MODE_SEARCH_USE } radio_mode_search_t;
+void radio_req_mode_search(radio_mode_search_t cmd);
+#endif
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN) or YSF
 // (CONFIG_YSF). On a channel a temporary change; in the VFO its own, kept with it (a saved P25, NXDN or YSF VFO comes back in its default
@@ -857,9 +936,15 @@ void radio_req_tone_search(radio_tone_search_t cmd);
 // band, and for a mode the build, the board or the VFO doesn't have
 void radio_req_mode(uint8_t mode);
 #endif
+// An air settings request with no field mask applies the supplied settings in RAM.
+// For a saved edit, select the bytes of each changed field to preserve other queued edits.
+#define RADIO_AIR_FIELD(type, field) \
+	((uint16_t)(((1u << sizeof(((type *)0)->field)) - 1u) << offsetof(type, field)))
+#define RADIO_AIR_SELECTED	(1u << 16)	// follow the selected dual-watch pane
+#define RADIO_AIR_TEMPORARY	(1u << 17)	// a masked change to the active settings only
 #if CONFIG_P25
 // The P25 settings (RAM only, radio_p25.h): copied now, in force from the radio task's next turn
-void radio_req_p25_settings(const radio_p25_settings_t *s);
+void radio_req_p25_settings(const radio_p25_settings_t *s, uint32_t target, uint32_t edit);
 #if CONFIG_P25_PARROT
 bool radio_req_p25_parrot(uint8_t command, bool agc, int8_t target_dbfs);
 bool radio_req_codec_diagnostic(uint8_t command, bool agc, int8_t target_dbfs, uint8_t mode, bool dc);
@@ -868,18 +953,18 @@ uint8_t radio_p25_parrot_state(void);
 #endif
 #if CONFIG_NXDN
 // The NXDN settings (RAM only, radio_nxdn.h): the same
-void radio_req_nxdn_settings(const radio_nxdn_settings_t *s);
+void radio_req_nxdn_settings(const radio_nxdn_settings_t *s, uint32_t target, uint32_t edit);
 #endif
 #if CONFIG_YSF
 // The YSF settings (RAM only, radio_ysf.h): the same
-void radio_req_ysf_settings(const radio_ysf_settings_t *s);
+void radio_req_ysf_settings(const radio_ysf_settings_t *s, uint32_t target, uint32_t edit);
 // A room command to the node (docs/spec/ysf.md 9; YSF_WX_*: arg the room ID for CONNECT, the first entry for ALL,
 // text for SEARCH). Sent as a short transmission on a YSF channel, refused as PTT would be (view.tx_deny says why)
 void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 #endif
 #if CONFIG_M17
 // The M17 settings (RAM only, radio_m17.h): the same
-void radio_req_m17_settings(const radio_m17_settings_t *s);
+void radio_req_m17_settings(const radio_m17_settings_t *s, uint32_t target, uint32_t edit);
 #endif
 // A channel whose monitor key toggles digital monitor (the hear all latch) on its release instead of opening the
 // squelch while held: DMR, conventional NXDN and P25, and M17 (every CAN; ADR 009 3.3). The radio core and the UI
@@ -931,7 +1016,9 @@ void radio_req_dmr_privacy(uint8_t type, uint16_t key);
 // and zone position pos. Stop stays where the scan is, cancel goes back to where it started. Nuisance leaves the
 // current stop out until the scan ends and moves on. Any channel, zone or VFO change, PTT, or hotspot mode stops it
 // (dual watch: PTT doesn't, and a change starts from the selected channel; radio_req_dual)
-typedef enum { RSCAN_STOP, RSCAN_ZONE, RSCAN_VFO, RSCAN_DUAL, RSCAN_CANCEL, RSCAN_NUISANCE, RSCAN_TOGGLE } radio_scan_cmd_t;
+typedef enum {
+	RSCAN_STOP, RSCAN_ZONE, RSCAN_VFO, RSCAN_DUAL, RSCAN_CANCEL, RSCAN_NUISANCE, RSCAN_TOGGLE, RSCAN_LAST_HEARD
+} radio_scan_cmd_t;
 void radio_req_scan(uint8_t cmd);		// radio_scan_cmd_t; TOGGLE: stop if scanning, else zone (or VFO in the VFO)
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos
@@ -962,6 +1049,12 @@ void radio_req_t3_poll(uint32_t dst);
 // The digits ("0-9*#", up to 16; "" none) the next call through a dialing gateway sends (dmr-trunking.md 7.6;
 // CONFIG_DMR_TRUNK_GW, else ignored). The system in use only: a new start drops them
 void radio_req_t3_dial(const char *digits);
+// A voice prompt (CONFIG_VOICE_PROMPTS, docs/spec/voice-prompts.md 10), built and played in the radio task: Say again
+// (repeats the last sentence; stops one that plays), Say status (channel, mode, battery), or one clip by its key hash
+// (the debug link). Never while transmitting. No pack, or nothing to say: an error beep. Ignored in other builds
+// RADIO_SAY_TEXT: the sentence the UI wrote in voice_text.h's slot, arg2 its seq
+typedef enum { RADIO_SAY_AGAIN, RADIO_SAY_STATUS, RADIO_SAY_KEY, RADIO_SAY_TEXT } radio_say_t;
+void radio_req_say(uint8_t what, uint32_t hash);
 // A beep (radio/beep.h beep_t) at the settings' level: key beeps only when key_beep is set (CONFIG_BEEP)
 void radio_req_beep(uint8_t beep);
 // The same delay_ms later (0 = now): a speaker test can start on a radio whose cable mutes the speaker, after the

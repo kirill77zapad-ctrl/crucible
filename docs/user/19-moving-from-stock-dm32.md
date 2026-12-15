@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Moving from Stock DM-32UV Firmware
 
@@ -71,12 +72,17 @@ python3 dm32_migrate.py restore --workdir ~/RadioFoundry-DM32-migration/20261011
 or a `.yaml`. `dm32_migrate.py import --from FILE` only converts and checks, with no radio needed. Files from Baofeng's
 own CPS aren't supported here. Read the radio with qdmr and save the codeplug from there.
 
-The web installer brings these over by itself at the end of an install from the stock firmware. Without qdmr, the [Codeplug Editor](04-programming.md#the-codeplug-editor) and the Tools page convert the stock codeplug straight from a
-data flash read: the web installer's backup `.zip` taken on the stock firmware, or the `data-memory.bin` or
-`original-channels.bin` in it. They bring over channels with their TX contact, contacts, RX group lists, zones, your
-DMR ID and the boot text. Power, bandwidth, tones, time slot and color code come with each channel. Squelch, TX
-timeout and scan lists stay at RadioFoundry's defaults, and channels past the first 84 are not read yet
-([the format](../spec/dm32-stock-codeplug.md)). qdmr 0.15 doesn't read the stock TX contacts, so this is the way to keep them.
+The web installer automatically converts the first 84 stock channel slots at the end of a stock firmware install.
+For longer codeplugs, open the installer's stock backup (`.zip`), `data-memory.bin` or `original-channels.bin` in
+the [Codeplug Editor](04-programming.md#the-codeplug-editor) or on the Tools page. These file conversions read later
+channel slots and report unavailable slots, unresolved references and the 1,024-channel destination limit. Compare the
+result with the stock codeplug before writing it to a radio.
+
+Converted channels keep power, bandwidth, tones, time slot, color code and receive-only settings. The converters
+resolve TX contacts from the original contact slots. Channels with unresolved TX contacts, stock encryption or
+unusable transmit settings are imported as receive-only. Contacts past slot 170 and zones past slot 28 still
+need separate conversion support. Squelch, TX timeout and scan lists use RadioFoundry's defaults.
+[Stock codeplug details](../spec/dm32-stock-codeplug.md)
 
 ### From a web installer backup
 

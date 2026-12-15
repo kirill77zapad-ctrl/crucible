@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 //
 // Safe writes to the board's data flash
 // (docs/spec/settings-store.md 4): a sector rewrite goes through a journal (a copy of the new sector and a header
@@ -72,6 +73,8 @@ bool storage_sector_write(uint32_t addr, const uint8_t *data);
 // Write any range: each sector it touches is read into the shared buffer, merged and rewritten as above. False if
 // the shared buffer is taken (a CPS write in progress) or the flash fails. buf NULL erases the range (all 0xFF)
 bool storage_write(uint32_t addr, const void *buf, uint32_t len);
+// Finish writes the flash keeps pending (hal_flash_t.sync); true when there was nothing to finish
+bool storage_sync(void);
 
 // The shared sector buffer (STORAGE_SECTOR bytes): NULL while someone else has it
 uint8_t *storage_buffer_acquire(void);
@@ -88,6 +91,9 @@ const hal_flash_map_t *storage_map(void);
 // The staging area's size in whole sectors when the board has a usable one (on the flash, clear of the settings, the
 // journal, both open-firmware images, the native area and the calibration window), else 0
 uint32_t storage_staging_size(void);
+// The voice prompt area's size (hal_flash_map_t voice_addr, docs/spec/voice-prompts.md 7) when the board has a usable
+// one (whole sectors, on the flash, clear of every other area), else 0: the pack reader trusts nothing else
+uint32_t storage_voice_size(void);
 
 // --- The native codeplug area (docs/spec/codeplug-native.md 4) ---
 // Its header sector starts with this magic (bytes 4F 44 52 4E, little endian). Nothing writes the area yet; the magic is what

@@ -14,8 +14,9 @@ call stack options, the tone, the settings), `core/ui/ui_svc_emergency.c` (the U
 
 `CONFIG_DMR_EMERGENCY` (default: follows `CONFIG_DMR`). It brings in the packet data core
 (`CONFIG_DMR_DATA_CORE`), because the alarm is a CSBK sent by the data service. Off: `dmr_emergency.h` is inline
-no-ops, the UI's emergency key says "Emergency is not set up on this radio" (the weak `ui_svc_emergency`), a heard
-emergency call is still marked (`call.emergency`, the call screen's warning color) but raises no alert.
+no-ops and the UI's emergency key says "Emergency is not set up on this radio" (the weak `ui_svc_emergency`).
+The call stack still records the service option in `call.emergency`. The UI displays ordinary call status without
+the emergency label, warning color, or alert.
 
 ## 2. The emergency alarm (CSBK)
 

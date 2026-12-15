@@ -2,8 +2,9 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The translation lookup (core/ui/i18n.c) on the tables tools/i18n.py builds from the marks in core/ and
 // core/ui/lang/*.po (a key to its translation, else its English; tr_en), the language list and its stored values, and
-// the fonts' Latin-1 glyphs with their plain-letter fallback (fonts.c). Built three times: with Spanish, without
-// (CONFIG_LANG_ES=0: listed, not built, a mark is its English), and with Spanish the default
+// the fonts' Latin-1 glyphs with their plain-letter fallback (fonts.c). Built four times: with Spanish, without
+// (CONFIG_LANG_ES=0: listed, not built, a mark is its English), without but with the letters (CONFIG_FONT_LATIN1), and
+// with Spanish the default
 #include <stdio.h>
 #include <string.h>
 #include "ui/i18n.h"
@@ -95,10 +96,10 @@ int main(void)
 	CHECK(tr(lit) == lit && tr_en(lit) == lit);
 #endif
 
-	// Latin-1: the 8x16 font has the letters when a language is built, else they fall back to the plain letter; the
+	// Latin-1: the 8x16 font has the letters when a language or CONFIG_FONT_LATIN1 is built, else they fall back to the plain letter; the
 	// 5x8 font never has them
 	CHECK(same_glyph(&font_5x8, 0xF1, 'n') && same_glyph(&font_5x8, 0xC9, 'E') && same_glyph(&font_5x8, 0xBF, '?'));
-#if CONFIG_LANG_ANY
+#if FONT_LATIN1
 	CHECK(!same_glyph(&font_8x16, 0xF1, 'n') && font_8x16.latin1);
 	CHECK(!same_glyph(&font_aa_8x16, 0xE1, 'a'));
 #else

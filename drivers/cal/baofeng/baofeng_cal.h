@@ -37,9 +37,9 @@ uint32_t bf_cal_power_point_hz(uint8_t band, uint8_t point);
 // The factory byte (x 16 = DAC) of a PA row at a point; false without calibration or for an unknown band, row or point
 bool bf_cal_power_factory(uint8_t band, uint8_t row, uint8_t point, uint8_t *v);
 // A board's own PA row bytes laid over the factory's for a band (power tuning, hal_pa_tune.h): rows x points, row-major,
-// 0 where the factory byte applies. NULL: the factory rows. The table is read at each use, so it must stay in place;
-// the factory calibration itself is never changed
-void bf_cal_power_own(uint8_t band, const uint8_t *rows);
+// 0 where the factory byte applies. Install the rows provider during board initialization, or NULL for factory only.
+// Read the returned table immediately. It stays valid while the radio task is running. Factory calibration is read only.
+void bf_cal_power_own(const uint8_t *(*rows)(uint8_t band));
 
 // The drive an uncalibrated radio gets at every level (11.3, about 2 W)
 #define BF_CAL_FALLBACK_DAC	1408u

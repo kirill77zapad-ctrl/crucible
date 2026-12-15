@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // What layout a codeplug image or SPI flash dump holds (docs/spec/codeplug-stock-tyt.md 2): the open-firmware layout
 // (open-firmware-cps.md 7), a stock TYT-family codeplug, a stock DM-32UV one (dm32-stock-codeplug.md 3), nothing
 // (blank), or something else. Decided from the
@@ -83,7 +84,7 @@ const NAMES = {
 export const formatName = (f) => NAMES[f] || f;
 
 // {layout: "openfw" | "blank" | "tyt-uv380" | "tyt-md380" | "tyt-uv380-rdt" | DM32_STOCK | "unknown", good, bad}
-export function classify(bytes) {
+export function classify(bytes, { dm32Continuation = false } = {}) {
 	if (bytes.length === RDT_UV380) return { layout: "tyt-uv380-rdt", good: 0, bad: 0 };
 	const ev = bytes.length === RDT_MD380 ? { good: 0, bad: 0 } : openfwEvidence(bytes);
 	const sb = stockBytes(bytes);
@@ -92,7 +93,7 @@ export function classify(bytes) {
 			const st = stockEvidence(sb, format);
 			if (st.good && st.bad * 4 <= st.good) return { layout: format, ...st };
 		}
-		const st = dm32Evidence(bytes);
+		const st = dm32Evidence(bytes, { continuation: dm32Continuation });
 		return st.good && st.bad * 4 <= st.good ? { layout: DM32_STOCK, ...st } : null;
 	};
 	if (ev.good && ev.bad * 4 <= ev.good) {

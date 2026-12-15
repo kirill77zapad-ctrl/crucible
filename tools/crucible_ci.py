@@ -16,6 +16,10 @@ Other tools/ci.sh options pass through. The checks and arm runs go through uv wi
 HIL steps need them) unless --no-uv; put the Arm toolchain on PATH first. The run fails unless every run passes AND
 each board selected has a "ci: ok <board> <config>:" line: a run whose toolchain is missing skips its boards and still
 says "all checks passed". Logs: build/crucible-ci/<run>.log. CRUCIBLE.md "CI" says when to run what.
+
+The runs share one tree, so none may write a file another reads. The board registry the image builds read
+(tools/rfoundry/rfoundry/registry.json) is brought up to date once, before the runs start (`make registry`), and no run
+backdates or rewrites it: tools/ci.sh checks a variant's registry in its own build tree (u197).
 """
 import os
 import re
@@ -26,6 +30,8 @@ import tomllib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSKY_PLATFORM = 'hrc7000'
 LOGS = 'build/crucible-ci'
+SHARED_REGISTRY = 'tools/rfoundry/rfoundry/registry.json'
+PREPARE = ['make', '-s', 'registry']	# before the runs: no run then regenerates the shared registry beside another
 
 
 def radios(root=ROOT):
@@ -102,6 +108,26 @@ def plan(boards, steps, rest, all_boards, platform_of, no_uv=False):
     return runs
 
 
+def shared_registry_writes(ci_text):
+    """The command lines of tools/ci.sh that name the shared registry, or make its `registry` goal without a
+    REGISTRY_JSON= of their own: a run that backdates or rewrites it fails the image builds of the run beside it
+    (rfoundry.boards warns on a stale copy, ci.sh fails on the warning)."""
+    hits = []
+    for n, line in enumerate(ci_text.splitlines(), 1):
+        code = re.split(r'(?:^|\s)#', line, maxsplit=1)[0]
+        make_registry = re.search(r'\bmake\b.*\sregistry(\s|$)', code) and 'REGISTRY_JSON=' not in code
+        if SHARED_REGISTRY in code or make_registry:
+            hits.append('%d: %s' % (n, line.strip()))
+    return hits
+
+
+def registry_stale(root=ROOT):
+    """rfoundry.boards' stale warning, as every image build's codec_auto.py would print it, or ''."""
+    r = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, "tools/rfoundry"); '
+                        'from rfoundry import boards'], cwd=root, capture_output=True, text=True)
+    return '\n'.join(x for x in (r.stderr or '').splitlines() if 'warning:' in x or 'Error' in x)
+
+
 def missing_ok(log_text, boards):
     """The boards with no "ci: ok <board> <config>:" line in the log."""
     return [b for b in boards if not re.search(r'^ci: ok +' + re.escape(b) + r' \S+:', log_text, re.MULTILINE)]
@@ -114,11 +140,21 @@ def run(argv):
     except ValueError as e:
         print('crucible ci: ' + str(e), file=sys.stderr)
         return 2
+    print('crucible ci: prepare: ' + ' '.join(PREPARE))
     for name, cmd, _, _ in runs:
         print(f'crucible ci: {name}: ' + ' '.join(cmd))
     if dry:
         return 0
     os.makedirs(os.path.join(ROOT, LOGS), exist_ok=True)
+    if subprocess.run(PREPARE, cwd=ROOT).returncode != 0:
+        print('crucible ci: FAILED: ' + ' '.join(PREPARE), file=sys.stderr)
+        return 1
+    # without a Python 3.11 the make only prints a note, and every image build would then fail on the stale warning
+    stale = registry_stale()
+    if stale:
+        print('crucible ci: FAILED: the board registry is still stale after ' + ' '.join(PREPARE) +
+              ' (a Python 3.11 for tools/rfoundry_python.sh?):\n' + stale, file=sys.stderr)
+        return 1
     procs = []
     for name, cmd, extra, want in runs:
         log = open(os.path.join(ROOT, LOGS, name + '.log'), 'w')
@@ -171,7 +207,16 @@ def self_test():
     log = 'ci: ok    c1 default: 1 bytes\nci: skip  c2: no csky-elf-gcc\n'
     assert missing_ok(log, ['c1', 'c2']) == ['c2']
     assert all(platform(b) for b in radios())
-    print('crucible ci: plan, arguments and ok-line checks passed')
+    # u197: the runs share one tree; tools/ci.sh's commands must not touch the registry the image builds read
+    assert shared_registry_writes('# ' + SHARED_REGISTRY + '\n\tfoo  # ' + SHARED_REGISTRY + '\n') == []
+    assert shared_registry_writes('\ttouch -t 200001010000 ' + SHARED_REGISTRY + '\n') != []
+    assert shared_registry_writes('\tmake -s BOARD="$b" VARIANT="$v" registry > x.log\n') != []
+    assert shared_registry_writes('\tmake -s BOARD="$b" REGISTRY_JSON="$OUT/r.json" registry > x.log\n') == []
+    assert shared_registry_writes('\tmake -s registry\n') != []
+    with open(os.path.join(ROOT, 'tools', 'ci.sh')) as f:
+        hits = shared_registry_writes(f.read())
+    assert not hits, 'tools/ci.sh names the shared registry, which a parallel run reads:\n  ' + '\n  '.join(hits)
+    print('crucible ci: plan, arguments, ok-line and shared registry checks passed')
     return 0
 
 

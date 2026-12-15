@@ -1,8 +1,11 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 evilgenius79 (changes)
 // The DMR parts of the debug link: the GET_VIEW sections dmr, dmr_call, dmr_stats, and dmr_tx_audio (the AMBE
-// encoder input leveling and the mic gate's muted-block count), the diagnostics lines and their counter reset. Kept apart from debuglink_view.c so DMR work can extend it on its own: add keys
-// freely (new keys don't bump DL_VIEW_VERSION), keep the existing ones.
+// audio diagnostics), the diagnostic lines and their counter reset. Kept apart from debuglink_view.c so DMR
+// work can extend it on its own: add keys freely (new keys don't bump DL_VIEW_VERSION), keep the existing ones.
+#include <string.h>
 #include "config.h"
 #include "board.h"
 #include "debuglink/debuglink.h"
@@ -32,7 +35,7 @@ static const char *phase_key(uint8_t p)
 static const char *tx_error_key(uint8_t e)
 {
 	static const char *const names[] = { "ok", "no_modem", "busy", "no_repeater", "rejected", "timeout",
-					     "stalled" };
+					     "stalled", "ceased", "crypt", "modem_fault" };
 	return e < sizeof(names) / sizeof(names[0]) ? names[e] : "?";
 }
 
@@ -67,12 +70,16 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 	case 0:
 		dl_text(t, "dmr.built=1\n");
 		dl_text(t, "dmr.active=%u\ndmr.codec=%u\ndmr.killed=%u\n", d->active, d->codec, d->killed);
+		// The modem plays and records the voice itself (CAP_MODEM_VOICE): no frames reach the voice layer
+		dl_text(t, "dmr.modem_voice=%u\n", board_modem_voice() ? 1u : 0u);
 		// The vocoder's TX state: here, as dmr_stats (the counters) fills most of a reply
 		{
 			ambe_voice_stats_t a;
 			ambeVoiceGetStats(&a);
-			dl_text(t, "voice.tx_mic_peak=%u\nvoice.tx_test=%u\n", (unsigned)a.tx_mic_peak,
-				ambeVoiceTestSignal() ? 1u : 0u);
+#if CONFIG_AUDIO_PROBE
+			dl_text(t, "voice.tx_mic_peak=%u\n", (unsigned)a.tx_mic_peak);
+#endif
+			dl_text(t, "voice.tx_test=%u\n", ambeVoiceTestSignal() ? 1u : 0u);
 			dl_text(t, "voice.tx_enc_peak=%u\n", (unsigned)a.tx_enc_peak);
 			// The configured mic gain and the limiter's lowest gain in the latest transmission, if available.
 			dl_text(t, "voice.mic_pcm_db=%d\n", radio_mic_pcm_db());
@@ -96,6 +103,7 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		char alias[DMR_TA_TEXT_MAX + 1];
 		dmr_call_tx_alias(alias);
 		dl_text(t, "dmr.tx_alias=%s\n", alias);
+		dl_text(t, "dmr.tx_released=%u\n", (unsigned)d->tx_released);
 		dl_text(t, "dmr.rmo=%u\ndmr.repeater_up=%u\n", d->rmo, d->repeater_up);
 		// The channel's SFR role (sfrRole_t; sfr.md 4) and whether its repeater role has the modem
 		uint8_t sfr_rx, sfr_cwid;
@@ -121,21 +129,15 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		if (board.dmr != NULL && board.dmr->health != NULL) {
 			// Modem interrupts the driver found lost and recovered from; the first one's controller words
 			dmr_modem_health_t h;
+			memset(&h, 0, sizeof h);
 			board.dmr->health(&h);
 			dl_text(t, "dmr.modem_stalls=%u\ndmr.modem_stuck=%u\n", (unsigned)h.stalls, (unsigned)h.stuck);
+			dl_text(t, "dmr.modem_fault=%u\ndmr.modem_recovers=%u\n", h.fault ? 1u : 0u, (unsigned)h.recovers);
 			if (h.first_ms != 0) {
 				dl_text(t, "dmr.modem_lost_ms=%u\ndmr.modem_lost_regs=%x,%x,%x,%x\n", (unsigned)h.first_ms,
 					(unsigned)h.first_regs[0], (unsigned)h.first_regs[1], (unsigned)h.first_regs[2],
 					(unsigned)h.first_regs[3]);
 			}
-		}
-		// The mic content of the latest transmission: here, not in dmr_stats, which is near the reply size
-		{
-			ambe_voice_stats_t a;
-			ambeVoiceGetStats(&a);
-			dl_text(t, "voice.tx_mic_level_db=%u\nvoice.tx_mic_spread_db=%u\nvoice.tx_mic_zc=%u\n"
-				"voice.tx_mic_blocks=%u\n", (unsigned)a.tx_mic_level_db, (unsigned)a.tx_mic_spread_db,
-				(unsigned)a.tx_mic_zc, (unsigned)a.tx_mic_blocks);
 		}
 		break;
 	case 1:
@@ -216,10 +218,20 @@ void debuglink_view_dmr_tx_audio(dl_text_t *t)
 	dl_text(t, "voice.tx_profile=%s\nvoice.tx_target_rms=%u\n",
 		a.tx_profile == AMBE_TX_YSF ? "ysf" : a.tx_profile == AMBE_TX_NXDN ? "nxdn" : "dmr",
 		(unsigned)a.tx_target_rms);
+#if CONFIG_AUDIO_PROBE
+	// The mic content of the latest transmission. Here, not in dmr: that section is at a reply's size
+	dl_text(t, "voice.tx_mic_level_db=%u\nvoice.tx_mic_spread_db=%u\nvoice.tx_mic_zc=%u\nvoice.tx_mic_blocks=%u\n",
+		(unsigned)a.tx_mic_level_db, (unsigned)a.tx_mic_spread_db, (unsigned)a.tx_mic_zc, (unsigned)a.tx_mic_blocks);
+#endif
 #if CONFIG_TX_MIC_LIMITER
 	dl_text(t, "voice.tx_target_dmr=%u\nvoice.tx_target_ysf=%u\nvoice.tx_target_nxdn=%u\n",
 		ambeVoiceTxTarget(AMBE_TX_DMR), ambeVoiceTxTarget(AMBE_TX_YSF), ambeVoiceTxTarget(AMBE_TX_NXDN));
 #endif
+
+	// The call and stats sections can fill a reply; the audio section has room for this RX diagnostic.
+	dmr_call_stats_t c;
+	dmr_call_get_stats(&c);
+	dl_text(t, "call.rx_index_jumps=%u\ncall.rx_gap_end=%u\n", (unsigned)c.rx_index_jumps, (unsigned)c.rx_gap_ends);
 }
 
 bool debuglink_dmr_diag_line(uint8_t i, char *buf, uint8_t len)

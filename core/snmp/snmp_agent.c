@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The SNMP agent's firmware glue (see snmp_agent.h)
 #include "config.h"
 #if CONFIG_SNMP	// the whole file
@@ -8,6 +9,7 @@
 #include "board.h"
 #include "hal_time.h"
 #include "radio/radio.h"
+#include "app/temp.h"
 #include "settings/settings.h"
 #include "codeplug/codeplug.h"
 #include "hostlink/hostlink.h"
@@ -148,6 +150,23 @@ static void fill(uint32_t now)
 	data.lastDst = v->dmr.last.dst;
 	data.lastGroup = v->dmr.last.group;
 	data.lastMs = v->dmr.last_ms;
+#if RFOUNDRY_TEMP
+	data.tempCount = 0;
+	for (uint8_t i = 0; i < SNMP_TEMP_MAX; i++) {
+		temp_reading_t r;
+
+		if (!temp_read(board.temp, i, &r)) {
+			break;
+		}
+		data.temp[i].kind = r.kind;
+		data.temp[i].hasMv = r.has_mv;
+		data.temp[i].mv = r.mv;
+		data.temp[i].hasDc = r.has_dc;
+		data.temp[i].dc = r.dc;
+		data.tempCount = (uint8_t)(i + 1u);
+	}
+	data.fan = (board.temp == NULL || board.temp->fan_on == NULL) ? 0 : board.temp->fan_on() ? 1 : 2;
+#endif
 
 	dmrDataStats_t ds;
 
@@ -259,7 +278,7 @@ static void udp_in(bool from_air, uint32_t src, uint16_t src_port, uint32_t dst,
 	}
 	if (from_air) {
 		counts.rf_requests++;
-		if ((cfg.flags & SNMP_CFG_RF_OFF) || rf_req.full || (len <= 0) || (len > SNMP_RF_REQ_MAX)) {
+		if (!snmpRfAnswers(&cfg) || rf_req.full || (len <= 0) || (len > SNMP_RF_REQ_MAX)) {
 			counts.rf_dropped++;
 			return;
 		}
@@ -310,6 +329,11 @@ static void rf_poll(uint32_t now)
 	}
 	if (rf_req.full) {
 		__sync_synchronize();
+		if (!snmpRfAnswers(&cfg)) {	// turned off since it arrived: not answered
+			counts.rf_dropped++;
+			rf_req.full = 0;
+			return;
+		}
 		bool gap = (last_rf_answer != 0) && ((now - last_rf_answer) < SNMP_RF_ANSWER_GAP_MS);
 		int n = gap ? 0 : process(true, rf_req.data, rf_req.len, rf_out.data + 8, SNMP_RF_MAX);
 

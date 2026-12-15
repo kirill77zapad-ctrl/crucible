@@ -24,6 +24,7 @@ import urllib.request
 import pytest
 
 from rfoundry_hil import DebugLink, DebugLinkError, skip
+from rfoundry_debug import VIEW_SECTIONS
 
 INDIVIDUAL_NET = 0x0C000000      # 12.0.0.0/8, IPGW_INDIVIDUAL_NET
 FEND, FESC, TFEND, TFESC = 0xC0, 0xDB, 0xDC, 0xDD
@@ -101,7 +102,13 @@ def test_http_status(net):
     v = json.loads(body)
     assert v["section"] == "net" and v["tcp.accepted"] >= 3, v
     names = json.loads(_get(ip, "/api/view")[2])["sections"]
-    assert "core" in names and "net" in names
+    assert names == VIEW_SECTIONS
+    for section in ("power", "40"):
+        st, ct, body = _get(ip, f"/api/view?section={section}")
+        assert st == 200 and ct == "application/json" and json.loads(body)["section"] == "power"
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        _get(ip, f"/api/view?section={len(VIEW_SECTIONS)}")
+    assert exc.value.code == 404
     # The screen as a BMP of the frame buffer's size, at the panel's own depth (core/net/http.c): a palette after the
     # 54 header octets for 1 and 4 bpp, the three RGB565 masks for 16; rows padded to 4 octets
     st, ct, body = _get(ip, "/api/screen.bmp", timeout=20)

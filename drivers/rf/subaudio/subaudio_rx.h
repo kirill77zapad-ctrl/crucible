@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Software CTCSS and DCS detection on a low-rate ADC stream, for radios whose RF chip has no sub-audio decoder (e.g.
 // docs/spec/hardware-md380.md 6.4). No hardware, no RTOS and no blocking: feed one sample per call from a DMA
 // interrupt or a task and read the verdict.
@@ -27,7 +28,7 @@ typedef struct {
 	float fs;			// sample rate, Hz
 	float min_amp;			// smallest tone amplitude (or DCS swing / 2) accepted, in sample counts
 	bool invert;			// the signal path inverts the waveform (matters for DCS only)
-
+	bool primed;			// the DC tracker has its first sample
 	float dc;			// DC tracker: the tone path's high-pass, the DCS slicer's center
 
 	// CTCSS: two staggered windows, each with the tone bin and two guard bins
@@ -43,7 +44,7 @@ typedef struct {
 
 	// DCS
 	float hi, lo, bit_phase, bit_step;
-	bool primed, last_bit, bit_sampled;
+	bool last_bit, bit_sampled;
 	uint32_t reg, target;
 	uint16_t since_match;
 	uint8_t words;

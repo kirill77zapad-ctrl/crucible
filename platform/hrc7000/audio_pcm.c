@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Open25-DM32 Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 PCM audio (audio_pcm.h): mic samples from the modem's PCM buffer, speaker samples to its prompt FIFO
 // (docs/spec/hardware-dm32.md 9; modem-hrc7000.md 3, 8.1, 8.4).
 //
@@ -28,6 +29,12 @@
 // measured on the same mic PCM. The first call turns the PCM interrupt on without the stream (the meter), and the
 // interrupt turns it off again once nobody has asked for METER_IDLE_BLOCKS halves. The stream and the meter share
 // AUDIO_CONTROL b4 and the interrupt: each turns them off only when the other isn't using them.
+//
+// FM mic level for Mic input auto (CONFIG_MIC_AUTO, hrc_audio_pcm_fm_mic, hal_radio_t.fm_mic_level): the same meter
+// also sums each half's power and speech-band detail and keeps the largest raw sample, so the radio task can feed the loop in FM
+// transmit, where no voice stream runs. The codec ADC is the FM transmit input (modem-hrc7000.md 8.4), so these are
+// the samples the modulator sends, in the PCM path's own scale.
+#include <stdint.h>
 #include <string.h>
 #include "config.h"
 #include "audio_pcm.h"
@@ -41,6 +48,10 @@
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
 #endif
+#if CONFIG_MIC_AUTO
+#include "audio/mic_auto.h"
+#endif
+#define PCM_METER	(CONFIG_VOX || CONFIG_MIC_AUTO)	// the meter runs the interrupt without the stream
 
 #define AUDIO_TASK_PRIORITY	5	// above the radio task: a late block is an audible gap
 #define AUDIO_TASK_STACK	1536	// words: the vocoder in the callback
@@ -64,6 +75,7 @@ static void *block_ctx;
 static volatile bool running;
 static volatile bool spk_routed;		// the last speaker_pcm() state
 static volatile bool fifo_held;	// another user (the board's AFSK) owns the FIFO: speaker PCM waits
+static volatile uint16_t spk_gain = 32768u;	// Q15, hrc_audio_pcm_spk_gain
 // underruns: pushes that emptied the queue while loud audio played and the FIFO still had room (it ran dry next)
 static volatile uint32_t blocks, overruns, underruns;
 static volatile bool spk_primed;		// SPK_PRIME_BLOCKS were queued since the last spk_drop: the pushes go on
@@ -71,21 +83,33 @@ static bool spk_loud[SPK_BLOCKS];	// the queued block has a sample other than 0 
 static volatile uint32_t loud_pushed;	// hrc_micros() when the last chunk of a loud block went to the FIFO
 static volatile bool loud_recent;	// loud_pushed is set and less than FIFO_PLAY_MS old when last looked at
 static volatile uint8_t spk_gen;	// bumped by spk_drop: a block the task filled meanwhile is not queued
+// hrc_audio_pcm_on_sound: sound(false) after this many silent chunks (4 ms each) follow a loud one: the FIFO holds two
+#define SOUND_END_CHUNKS	3u
+static void (*sound_cb)(bool on);
+static bool pushed_loud;		// a loud chunk went to the FIFO since the last sound(false)
+static uint8_t quiet_chunks;		// silent chunks pushed since the last loud one
 static volatile bool fifo_settling;	// a room observation is waiting for its write; lifecycle changes cancel it
 static uint8_t fifo_gen;
 static uint32_t fifo_ready_at, fifo_poll_at;	// timer context: earliest write, next space check
 static volatile bool tx_gated;		// the DMR engine transmits: no ring play, no pushes
 static bool ring_want;			// the board's ring play (hrc_audio_pcm_ring), applied when not gated
+static bool ring_tones;			// APRS AFSK's tones play (hrc_audio_pcm_ring_tones): ring play on whatever ring_want
 static uint32_t gate_at;		// hrc_micros() at the last close
 // Gate closings; of those, with loud audio still queued or playing; checks that found ring play on while gated
 static volatile uint32_t gates, loud_at_gate, ring_on_air;
 static bool isr_registered;
 
-#if CONFIG_VOX
-#define METER_IDLE_BLOCKS	100u	// halves (1 s) without a mic_level() call: the meter stops
-static miclevel_t meter;
+#if PCM_METER
+#define METER_IDLE_BLOCKS	100u	// halves (1 s) without a mic_level() or fm_mic() call: the meter stops
 static volatile bool meter_on;
-static volatile uint8_t meter_idle;	// halves since the last mic_level() call
+static volatile uint8_t meter_idle;	// halves since the last mic_level() or fm_mic() call
+#endif
+#if CONFIG_VOX
+static miclevel_t meter;
+#endif
+#if CONFIG_MIC_AUTO
+static uint64_t fm_power, fm_detail;	// sums of each half's measurements since the last fm_mic() (ISR writes)
+static uint16_t fm_halves, fm_peak;	// halves in that sum, the largest raw sample magnitude
 #endif
 
 static volatile int16_t *const pcm_mic = (volatile int16_t *)C7_PCM_MIC_ADDR;
@@ -93,9 +117,21 @@ static volatile int16_t *const pcm_mic = (volatile int16_t *)C7_PCM_MIC_ADDR;
 static void isr_pcm_wr(void)
 {
 	hrc7000_wr(modem, C7_INTERP_CLEAR, C7_INT_PCM_WR);
-#if CONFIG_VOX
+#if PCM_METER
 	if (meter_on) {
+#if CONFIG_VOX
 		miclevel_block(&meter, pcm_mic, HALF);
+#endif
+#if CONFIG_MIC_AUTO
+		if (fm_halves < UINT16_MAX) {
+			// The buffer holds still until the next interrupt, 10 ms on: read in place, no copy on this stack
+			hal_mic_level_t level = mic_auto_measure((const int16_t *)(uintptr_t)pcm_mic, HALF);
+			fm_power += level.power;
+			fm_detail += level.detail;
+			if (level.peak > fm_peak) fm_peak = level.peak;
+			fm_halves++;
+		}
+#endif
 		if (++meter_idle >= METER_IDLE_BLOCKS) {
 			meter_on = false;	// nobody reads it (VOX off): the stream's use alone decides now
 			if (!running) {
@@ -175,6 +211,18 @@ static uint32_t fifo_feed(void)
 	if (spk_loud[spk_tail]) {
 		loud_pushed = hrc_micros();
 		loud_recent = true;
+		quiet_chunks = 0;
+		if (!pushed_loud) {
+			pushed_loud = true;
+			if (sound_cb != NULL) {
+				sound_cb(true);
+			}
+		}
+	} else if (pushed_loud && ++quiet_chunks >= SOUND_END_CHUNKS) {
+		pushed_loud = false;
+		if (sound_cb != NULL) {
+			sound_cb(false);
+		}
 	}
 	spk_pos = (uint8_t)(spk_pos + C7_PROMPT_CHUNK);
 	if (spk_pos >= AUDIO_BLOCK_SAMPLES) {
@@ -222,8 +270,16 @@ static void audio_task(void *arg)
 		uint8_t gen = spk_gen;
 		cb(mic, q, block_ctx);
 		bool loud = false;
-		for (uint32_t i = 0; i < AUDIO_BLOCK_SAMPLES && !loud; i++) {
-			loud = q[i] != 0;
+		uint32_t g = spk_gain;
+		for (uint32_t i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			if (q[i] != 0) {
+				loud = true;	// before the gain: a quiet beep still counts as sound for the gate
+				if (g < 32768u) {
+					q[i] = (int16_t)(((int32_t)q[i] * (int32_t)g) >> 15);
+				}
+			} else if (loud && g >= 32768u) {
+				break;
+			}
 		}
 		// A gate edge emptied the queue during cb(): this block is stale. Otherwise publish if space is ready now.
 		s = hrc_irq_save();
@@ -245,6 +301,16 @@ void hrc_audio_pcm_attach(hrc7000_t *m, void (*speaker_pcm)(bool on))
 	hrc7000_set_crit(m, hrc_irq_save, hrc_irq_restore);
 }
 
+void hrc_audio_pcm_on_sound(void (*sound)(bool on))
+{
+	sound_cb = sound;
+}
+
+void hrc_audio_pcm_spk_gain(uint16_t q15)
+{
+	spk_gain = q15;
+}
+
 void hrc_audio_pcm_hold(bool on)
 {
 	uint32_t s = hrc_irq_save();
@@ -262,13 +328,14 @@ static void spk_drop(void)
 	spk_head = spk_tail = 0;
 	spk_pos = 0;
 	spk_primed = false;
+	pushed_loud = false;
 	spk_gen++;
 	fifo_settling = false;
 }
 
 static void ring_apply(void)
 {
-	bool on = ring_want && !tx_gated;
+	bool on = (ring_want || ring_tones) && !tx_gated;
 	hrc7000_audio_bits(modem, on ? C7_AUDIO_RING_PLAY : 0, on ? 0 : C7_AUDIO_RING_PLAY);
 }
 
@@ -280,6 +347,16 @@ void hrc_audio_pcm_ring(hrc7000_t *m, bool want)
 	uint32_t s = hrc_irq_save();	// the AUDIO_CONTROL shadow is shared with the audio task
 	modem = m;
 	ring_want = want;
+	gate_check();
+	ring_apply();
+	hrc_irq_restore(s);
+}
+
+void hrc_audio_pcm_ring_tones(hrc7000_t *m, bool on)
+{
+	uint32_t s = hrc_irq_save();
+	modem = m;
+	ring_tones = on;
 	gate_check();
 	ring_apply();
 	hrc_irq_restore(s);
@@ -381,8 +458,13 @@ static void isr_register(void)
 	hrc_irq_restore(s);
 }
 
+// Boards attach the modem before the first beep, RF chips found or not. Should one attach late or never, a beep (the TX
+// deny tone, a key tone) would fault on the NULL modem: start refuses and stop does nothing instead
 bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 {
+	if (modem == NULL) {
+		return false;
+	}
 	if (task == NULL) {
 		isr_register();
 		if (xTaskCreate(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task) != pdPASS) {
@@ -411,12 +493,15 @@ bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 // the next start drops any remaining queue contents.
 void hrc_audio_pcm_stop(void)
 {
+	if (modem == NULL) {
+		return;
+	}
 	uint32_t s = hrc_irq_save();	// the meter's interrupt decides on the same state
 	running = false;
 	fifo_settling = false;
 	hrc_timer_stop(TIMER_PCM);
 	block_cb = NULL;
-#if CONFIG_VOX
+#if PCM_METER
 	bool keep = meter_on;
 #else
 	bool keep = false;
@@ -459,6 +544,30 @@ void hrc_audio_pcm_reset_stats(void)
 	blocks = overruns = underruns = 0;
 }
 
+#if PCM_METER
+// The meter on (task level): the interrupt without the stream, every reading started again
+static void meter_start(void)
+{
+	isr_register();
+	uint32_t s = hrc_irq_save();
+#if CONFIG_VOX
+	miclevel_reset(&meter);
+#endif
+#if CONFIG_MIC_AUTO
+	fm_power = fm_detail = 0;
+	fm_halves = fm_peak = 0;
+#endif
+	meter_idle = 0;
+	meter_on = true;
+	if (!running) {
+		hrc7000_wr(modem, C7_INTERP_CLEAR, C7_INT_PCM_WR);	// a stale flag would count as a block at once
+	}
+	hrc_irq_enable(IRQ_PCM_WR, true);
+	hrc7000_audio_bits(modem, C7_AUDIO_PCM_MIC, 0);
+	hrc_irq_restore(s);
+}
+#endif
+
 #if CONFIG_VOX
 // hal_power_t.mic_level. Task level (the radio task's VOX poll, the debug link). The first call after the meter
 // stopped turns it on and returns 0: the level needs a block
@@ -471,17 +580,7 @@ uint8_t hrc_audio_pcm_mic_level(void)
 	if (meter_on) {
 		return meter.level;
 	}
-	isr_register();
-	uint32_t s = hrc_irq_save();
-	miclevel_reset(&meter);
-	meter_idle = 0;
-	meter_on = true;
-	if (!running) {
-		hrc7000_wr(modem, C7_INTERP_CLEAR, C7_INT_PCM_WR);	// a stale flag would count as a block at once
-	}
-	hrc_irq_enable(IRQ_PCM_WR, true);
-	hrc7000_audio_bits(modem, C7_AUDIO_PCM_MIC, 0);
-	hrc_irq_restore(s);
+	meter_start();
 	return 0;
 }
 
@@ -491,6 +590,35 @@ void hrc_audio_pcm_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, b
 	*peak = meter.peak;
 	*halves = meter.blocks;
 	*on = meter_on;
+}
+#endif
+
+#if CONFIG_MIC_AUTO
+// hal_radio_t.fm_mic_level. Task level (the radio task in FM transmit). The first call after the meter stopped turns
+// it on and returns 0. Later calls return the samples and measurements since the call before and reset the sums.
+unsigned hrc_audio_pcm_fm_mic(hal_mic_level_t *level)
+{
+	if (modem == NULL) {
+		return 0;
+	}
+	meter_idle = 0;
+	if (!meter_on) {
+		meter_start();
+		return 0;
+	}
+	uint32_t s = hrc_irq_save();
+	uint64_t power = fm_power, detail = fm_detail;
+	uint16_t n = fm_halves, pk = fm_peak;
+	fm_power = fm_detail = 0;
+	fm_halves = fm_peak = 0;
+	hrc_irq_restore(s);
+	if (n == 0) {
+		return 0;
+	}
+	level->power = (uint32_t)(power / n);
+	level->detail = (uint32_t)(detail / n);
+	level->peak = pk;
+	return (unsigned)n * HALF;
 }
 #endif
 

@@ -42,7 +42,7 @@ typedef struct {
 	uint8_t name_at;	// where the station's name starts in title (0: none): a title too long breaks there
 	uint32_t until_ms;
 	uint32_t id;		// the station it is about (0 = none)
-	uint16_t msg;		// UI_BANNER_MESSAGE: the message's index in the inbox
+	uint16_t msg;		// UI_BANNER_MESSAGE: the message's inbox ID (sms_inbox_find)
 	char title[UI_BANNER_TEXT];
 	char text[UI_BANNER_TEXT];
 } ui_banner_t;
@@ -129,6 +129,9 @@ typedef struct {
 	uint8_t usb_net;	// UI_USB_NET_*: the status strip's USB network word and link arrows
 	uint8_t gps;		// UI_GPS_*: the status strip's GPS icon
 	bool hints;		// the hint row is shown (Settings > Display)
+#if CONFIG_SCAN
+	bool scan_last_caller;	// show the last heard channel while a zone scan searches
+#endif
 	bool large_text;	// Home shows only the channel and the talk target (Settings > Display)
 	bool privacy;		// the next DMR transmission is encrypted
 	bool hear_all;		// hear all latched (quick tile 5 on DMR); follows the radio view where the radio has it
@@ -143,13 +146,16 @@ typedef struct {
 	bool vibrate;		// vibrate for messages, calls to us, emergencies (Settings > Sound, CONFIG_VIBRATE)
 	uint8_t updown;		// what Up / Down change on Home: 0 channel, 1 zone, 2 talk target (Settings > Keys)
 	uint8_t hold_updown;	// what holding them does there: SETTINGS_HOLD_UPDOWN_* (Settings > Keys > Hold Up/Down)
-	uint8_t knob;		// what the encoder does on Home now: UI_KNOB_CHANNEL / _VOLUME / _ZONE (Selector toggle)
+	uint8_t knob;		// what the encoder does on Home now: UI_KNOB_CHANNEL / _VOLUME / _ZONE / _TALKGROUP
+	bool call_back_key;	// a key sends Call back (the DMR call screen's hint offers it, ADR 010 D3)
 	uint8_t knob_home;	// ... and its default job, Settings > Keys > Knob, which Back and power on go back to
 	bool knob_sticky;	// Settings > Keys > Knob sticky: the job the key chose stays (and is saved) instead
 	bool knob_channels;	// Knob is Volume and VOL gave the encoder the channels, until a pause or Back
 	uint8_t low_batt_pct;	// warn at this battery percent, 0 = never (Settings > Power saving)
 	uint8_t volume;		// speaker volume step 0..RADIO_VOLUME_MAX of a radio without a knob (the volume screen, Settings > Sound)
 	int8_t volbar;		// the knob was turned: its step in the bar over the screen (ui_draw_volume_bar), -1 = none
+	int8_t volbar_b;	// with a second knob (side B's): its step, both bars stacked (ui_draw_volume_bar); -1 = one bar
+	uint8_t volbar_side;	// ... the side whose knob moved, marked: 0 A, 1 B
 	bool knob_lock;		// the volume knob does nothing while the keys are locked (Knob when locked Off)
 	uint16_t auto_off_min;	// switch off after this long without use, 0 = never (Settings > Power saving)
 	uint16_t unread;	// unread messages
@@ -159,6 +165,8 @@ typedef struct {
 	ui_dual_t dual;
 #endif
 } ui_state_t;
+
+const char *ui_split_word(uint8_t split);	// RPT, DIR or RVS (RADIO_SPLIT_*), the strip's word and the key's toast
 
 // Quick settings tiles. The position of each depends on the mode (information-architecture.md 5; Crucible's table:
 // docs/crucible/adr/009-quick-menu-and-identity.md 3): ui_quick_kind(). QT_VOX and QT_PRIVACY are in no table now;
@@ -259,6 +267,9 @@ typedef struct {
 	char value[44];		// may hold text alternates (font.h); an empty last alternate leaves the value out
 	char num;		// key shown before the label ('1'..'9', '0'), 0 = none
 	uint8_t flags;
+#if MENU_GRID_ICONS
+	uint8_t icon;		// MENU_ICON_* (ui_grid.h): a menu's entry
+#endif
 } ui_item_t;
 
 typedef void (*ui_item_fn)(uint16_t i, ui_item_t *it);
@@ -325,14 +336,24 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 void ui_draw_volume(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_VOLUME_BAR
 // The knob's volume (s->volbar) over whatever screen is drawn: the label, the same bar as the volume screen and the
-// step, in the hint row's place, or the status strip's (top) on a screen that uses the bottom row for itself
+// step, in the hint row's place, or the status strip's (top) on a screen that uses the bottom row for itself. With a
+// second knob's step (s->volbar_b, a radio with a knob per side, whichever knob turns) both, "Vol A"
+// over "Vol B", the side whose knob moved marked: two rows in the smallest font at the bottom of the screen (the hint
+// row and the space above it), or from the top
 void ui_draw_volume_bar(const ui_state_t *s, bool top);
+// Where the two bars start at the bottom: Home's dual watch lays out its last line above it while they show
+int ui_volume_bars_y(void);
 #endif
 // Diagnostics: raw key bits, encoder total, radio readings and the board's own lines
 void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8_t first_line);
 // The first board line of the page after the one starting at first_line (wraps to 0)
 uint8_t ui_diag_next_page(uint8_t first_line);
 
+#if CONFIG_HEARD_LIST
+// Home's list of the last stations heard: each new radio view
+void ui_heard_update(const radio_view_t *v, uint32_t now);
+void ui_heard_clear(void);	// at start-up: nobody heard yet
+#endif
 // Quick settings tile at position 0..8: false if it can't be used here. label and value get short texts
 bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,
 	char *value, size_t value_len);

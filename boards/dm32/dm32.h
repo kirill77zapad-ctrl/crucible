@@ -51,6 +51,10 @@ void dm32_bcast_audio(bool on);	// the broadcast receiver's audio path (CONFIG_B
 // Who keeps the speaker amplifier on: 0x01 receive audio, 0x02 speaker PCM, 0x04 the broadcast receiver, 0x40 the
 // TX tone's sidetone (radio_dm32.c amp())
 uint8_t dm32_amp_users(void);
+#if CONFIG_DMR && CONFIG_AIR	// HRC_BASEBAND and board.baseband exist only with DMR (dmr_glue.h, board_fields.h)
+extern const hal_baseband_t dm32_copy;	// radio_dm32.c: the receive copy with its measured inverse (board.baseband)
+#endif
+uint16_t dm32_battery_now_mv(void);	// the battery now, unaveraged (Tools > Diagnostics)
 
 // --- Diagnostics (diag_dm32.c) ---
 typedef struct {
@@ -60,6 +64,16 @@ typedef struct {
 	char rf_setup;			// the RF section (hardware-dm32.md 8.10): A classic, B newer, - neither locked
 } dm32_radio_diag_t;
 void dm32_radio_diag(dm32_radio_diag_t *d);
+// The FM squelch value's inputs for the debug link's board keys (view_dm32.c, hardware-dm32.md 8.4): cached, no bus
+// traffic. on: BOARD_FD6818_FM_SQL_RSSI; floor_dbm / learned: VHF, UHF; credit: the dB the last FM poll took off
+typedef struct {
+	uint8_t noise_raw;	// FD6818 0x65 bits 7:0, the last status poll
+	bool on;
+	bool learned[2];
+	int16_t floor_dbm[2];
+	uint8_t credit;
+} dm32_fm_sql_view_t;
+void dm32_fm_sql_view(dm32_fm_sql_view_t *v);
 bool dm32_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len);
 char dm32_rf_setup(void);	// the RF section start-up found, as rf_setup: no bus traffic
 bool dm32_diag_line(uint8_t i, char *buf, uint8_t len);

@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # 热点模式
 
@@ -104,4 +105,4 @@ Slot2=1
 
 ## 两台电台组成双工中继
 
-实验性：两台电台各自接在一台电脑的不同端口上，组成一个全双工中继。一台接收，另一台发射。两者的镜像都需要支持分离双工。[功能矩阵](../feature-matrix.md)显示哪些电台提供该功能。电脑运行 `tools/split_duplex_host.py`。时隙编号仍在台架上检查。详情见 [docs/spec/split-duplex.md](../spec/split-duplex.md)。
+实验性：两台电台各自接在一台电脑的不同端口上，组成一个全双工中继。一台接收，另一台发射。两者的镜像都需要支持分离双工。[功能矩阵](../feature-matrix.md)显示哪些电台提供该功能。电脑运行 `tools/split_duplex_host.py`。如果主机丢失了语音超帧的一部分，发射机会保留最后一个完整的链路控制消息，而不会跨越间隙拼接片段。时隙编号仍在台架上检查。详情见 [docs/spec/split-duplex.md](../spec/split-duplex.md)。

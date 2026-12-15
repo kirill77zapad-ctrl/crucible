@@ -20,11 +20,12 @@
 // image header, and the stub feeds the IWDG. 4: CONFIG, the board record and HELLO's echo (the shared engine). 5: the
 // SPI flash's security registers (SREAD, SWRITE). 6: a reply packet waits 10 s for the host, not 1 s, and a reply the
 // host stopped taking drops the replies after it until the host sends again (f4stub_tx.h). 7: ESCAPE, replies with no
-// 0xFF byte on the wire for the Mac's tty (f4stub_tx.h)
-#define F4STUB_VERSION			7u
+// 0xFF byte on the wire for the Mac's tty (f4stub_tx.h). 8: opt-in verification of the top of 1 MiB flash.
+#define F4STUB_VERSION			8u
 #define F4STUB_VERSION_FEEDS_IWDG	3u	// the first version that feeds the IWDG
 
 #define F4STUB_FLAG_FEEDS_IWDG		0x00000001u	// feeds the IWDG in every loop that can take time
+#define F4STUB_FLAG_CHECK_FLASH_1M	0x00000002u	// host already read a valid, distinct upper descriptor
 
 // The stub's RESET marks itself as asked for in RadioFoundry's restart-cause words (docs/spec/crash-log.md 1.3: crash_boot_t.soft
 // in the backup SRAM, after the crash record), so the next start doesn't take it for the watchdog. RadioFoundry checks the

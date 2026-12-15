@@ -415,9 +415,6 @@ static void testLevel(void)
 	m17_voice_stats(&s0);
 	CHECK(s0.tx_clipped == 0 && s0.tx_mic_peak < M17_VOICE_CLIP, "quiet speech is not clipped: %u %u", s0.tx_clipped,
 	      s0.tx_mic_peak);
-	tx_meter_view_t m0, m1;
-	tx_meter_view(&m0);
-	CHECK(m0.valid && m0.clipped == 0, "the call screen's TX line: speech, no clip: %d %u", m0.valid, m0.clipped);
 	unsigned hot_blocks = 0;
 	for (size_t i = 0; i < blocks * M17_VOICE_SAMPLES; i++) {
 		int32_t v = pcm[i] * 256;	// the 1/8 copy 48 dB up: 30 dB over the original
@@ -439,13 +436,6 @@ static void testLevel(void)
 	      s1.tx_clipped - s0.tx_clipped, hot_blocks);
 	CHECK(s1.tx_mic_peak >= 32767 && s1.tx_gain_q16 < TX_LEVEL_UNITY, "the peak and the leveler's cut: %u %u",
 	      s1.tx_mic_peak, s1.tx_gain_q16);
-	// The TX line: CLIP, the mic far above the encoder's input, and that input near the -30 dBFS target
-	tx_meter_view(&m1);
-	printf("tx meter: mic %d dBFS > encoder %d dBFS, clipped %u\n", m1.mic_dbfs, m1.enc_dbfs, m1.clipped);
-	CHECK(m1.valid && m1.clipped == (hot_blocks > 255 ? 255 : hot_blocks), "the TX line counts the clips: %u of %u",
-	      m1.clipped, hot_blocks);
-	CHECK(m1.mic_dbfs > m1.enc_dbfs + 6 && m1.enc_dbfs >= -36 && m1.enc_dbfs <= -24, "the TX line's levels: %d > %d",
-	      m1.mic_dbfs, m1.enc_dbfs);
 	free(pcm);
 }
 
@@ -500,53 +490,6 @@ static void testDcOffset(void)
 #endif
 	free(pcm);
 }
-
-#if CONFIG_RX_AGC
-// The raw mic's statistics (audio/tx_meter.h): a tone (not a divisor of 8 kHz, so the joins see every phase) with DC shows its mean, little below 150 Hz and continuous
-// joins; the same tone with each block's halves swapped shows the joins; hum shows a low share near 0 dB
-static void mic_run(int kind, tx_meter_mic_t *out)
-{
-	int16_t b[M17_VOICE_SAMPLES], o[M17_VOICE_SAMPLES];
-	long k = 0;
-
-	tx_meter_begin();
-	for (int blk = 0; blk < 100; blk++) {
-		for (int i = 0; i < M17_VOICE_SAMPLES; i++, k++) {
-			double t = (double)k / 8000.0;
-			b[i] = kind == 2 ? (int16_t)lrint(3000.0 * sin(2 * M_PI * 50.0 * t))
-					 : (int16_t)lrint(500.0 + 3000.0 * sin(2 * M_PI * 1013.0 * t + 0.3));
-		}
-		const int16_t *in = b;
-		if (kind == 1) {
-			for (int i = 0; i < M17_VOICE_SAMPLES / 2; i++) {
-				o[i] = b[i + M17_VOICE_SAMPLES / 2];
-				o[i + M17_VOICE_SAMPLES / 2] = b[i];
-			}
-			in = o;
-		}
-		tx_meter_block(in, in, M17_VOICE_SAMPLES);
-	}
-	tx_meter_mic(out);
-}
-
-static void testMicStats(void)
-{
-	tx_meter_mic_t t, sw, hum;
-
-	mic_run(0, &t);
-	mic_run(1, &sw);
-	mic_run(2, &hum);
-	printf("tx mic: tone mean %d low %d high %d join %d; halves swapped join %d; hum low %d\n", t.mean, t.low_db10,
-	       t.high_db10, t.join_db10, sw.join_db10, hum.low_db10);
-	CHECK(t.blocks == 100 && t.mean >= 495 && t.mean <= 505, "the mic's mean: %d", t.mean);
-	CHECK(t.low_db10 < -150 && t.join_db10 > -10 && t.join_db10 < 10, "a 1 kHz tone: low %d, joins %d", t.low_db10,
-	      t.join_db10);
-	CHECK(t.high_db10 > -30 && t.high_db10 < -15, "a 1 kHz tone's differences: %d (2 - 2 cos(0.8): -2.4 dB)",
-	      t.high_db10);
-	CHECK(sw.join_db10 > 20, "halves out of order show at the joins: %d", sw.join_db10);
-	CHECK(hum.low_db10 > -20, "hum shows below 150 Hz: %d", hum.low_db10);
-}
-#endif
 
 #if CONFIG_M17_TX_CAPTURE
 // The bench probe (m17.md 7.4): frames 25..88 of each transmission, the encoder's input and output and the frames the
@@ -771,9 +714,6 @@ int main(void)
 	testMicPace();
 #if CONFIG_M17_TX_CAPTURE
 	testCapture();
-#endif
-#if CONFIG_RX_AGC
-	testMicStats();
 #endif
 	testLevelCost();
 #if CONFIG_RX_AGC

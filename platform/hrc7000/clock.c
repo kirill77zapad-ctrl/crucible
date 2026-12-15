@@ -33,11 +33,15 @@ _Static_assert(HRC_CPU_HZ == PLL_OUT_HZ, "a board that reclocks runs at the PLL 
 #define DIV_FIELD	0xFu		// CLK_MGR_DIV: bit 0 CPU:AHB, bits 3:1 AHB:APB (1 = APB is half the AHB clock)
 #define LOCK_SETTLE	800u		// spins: over 100 us at 24 MHz, the user guide's wait before the lock flag is read
 
-// What the loader left, for hrc_clock_restore_loader(). Written once at start-up, before anything else runs
+#if HRC_LOADER_CPU_HZ != HRC_CPU_HZ
+// What the loader left, for hrc_clock_restore_loader(). Written once at start-up, before anything else runs. Only a
+// board whose loader runs another clock (HRC_LOADER_CPU_HZ) has the restore: elsewhere these RAM functions would
+// still be linked, since all of .ramfunc is one input section the linker can't collect piecemeal
 static struct {
 	uint32_t pll, div, usb_sdio;
 	bool changed;	// the PLL was reprogrammed from the loader's rate: restore has something to undo
 } loader;
+#endif
 
 static HRC_RAMFUNC void spin(uint32_t n)
 {
@@ -56,6 +60,7 @@ static HRC_RAMFUNC bool wait_bit(uint32_t bit)
 	return false;
 }
 
+#if HRC_LOADER_CPU_HZ != HRC_CPU_HZ
 // The SoC clock (CPU, AHB, APB) to the oscillator (src_osc) or to the PLL; waits for the switch
 static HRC_RAMFUNC bool soc_clock(bool src_osc)
 {
@@ -93,6 +98,7 @@ HRC_RAMFUNC void hrc_clock_restore_loader(void)
 	}
 	loader.changed = false;
 }
+#endif
 
 HRC_RAMFUNC void hrc_clock_init(void)
 {
@@ -102,10 +108,12 @@ HRC_RAMFUNC void hrc_clock_init(void)
 	WDT_LOCK = 0;
 
 	bool on_osc = (CLK_MGR_CTRL & 0x0Cu) == 0x0Cu;
+#if HRC_LOADER_CPU_HZ != HRC_CPU_HZ
 	loader.pll = CLK_MGR_PLL;
 	loader.div = CLK_MGR_DIV;
 	loader.usb_sdio = CLK_MGR_USB_SDIO;
 	loader.changed = false;
+#endif
 	if (on_osc) {
 		SYS_SOFT_RSTN = 0x180;	// CPU and system out of reset (1.1 step 1)
 	}

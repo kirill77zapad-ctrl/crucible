@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """FM microphone gain against deviation, measured off air by the SDR bench (radio-features.md 3.6). Manual and opt-in:
 --manual -s --allow-rf, a person at the radio.
 
@@ -23,7 +24,7 @@ the test prints a table: bandwidth, step, offset (dB), the modem's GCR_ADCL afte
 
 Pass: every over has a keyed segment of at least 1 s, and the debug link reads back the step that was set. The
 deviation numbers are for tuning the board's FM levels (nominal peak 2.5 kHz at 12.5 kHz, 5 kHz at 25 kHz), so they
-are printed, not checked. Skipped when the board has no mic gain hook (set.mic_gain_board=0). The step and the VFO
+are printed, not checked. Skipped when the board has no FM mic gain hook. The step and the VFO
 are put back afterwards.
 """
 import re
@@ -92,7 +93,7 @@ def test_mic_gain_deviation(fm_vfo, sdr_bench, pytestconfig):
     if "set.mic_gain" not in f:
         skip("not_built", "firmware without the mic gain view keys")
     if f.get("set.mic_gain_board") != "1":
-        skip("no_hw", "this board has no mic gain in its audio path (hal_radio_t.mic_gain): FM isn't changed")
+        skip("no_hw", "this board has no FM mic gain control")
     steps = [int(s) for s in pytestconfig.getoption("--mic-gain-steps").split(",") if s.strip()]
     assert steps and all(0 <= s <= 10 for s in steps), f"--mic-gain-steps out of 0-10: {steps}"
     window = pytestconfig.getoption("--mic-gain-window")

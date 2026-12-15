@@ -16,6 +16,8 @@ import { concat } from "../static/js/flasher/bytes.js";
 import { decode, encode, empty, newChannel, newContact } from "../static/js/codeplug/model.js";
 import { setKind, syncModes } from "../static/js/codeplug/channelmodes.js";
 import { CpsSerial, keepIdentity } from "../static/js/codeplug/transport.js";
+import { mergeParts } from "../static/js/editor/writeparts.js";
+import { readSlots, MARKER } from "../static/js/codeplug/keys.js";
 import { radioTargets, targetFor, powerOn } from "../static/js/codeplug/targets.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
@@ -254,6 +256,39 @@ for (const sim of sims) {
 			if (!same) assert.fail(`${sim.key}: flash at 0x${a.toString(16)} changed outside the codeplug`);
 		}
 		assert.equal(radioReads(sim, second)[m.channels.find((c) => c.name === "Repeater 2").number].name, "Repeater 2");
+	});
+
+	test(`${sim.key}: one part written leaves the others as the radio has them (Write to Radio's boxes)`, async () => {
+		const slots = (n) => [MARKER, n, 0, 0, 0, 0, 0, 0, 0, 0];
+		const what = (img) => {
+			const m = decode(img);
+			return { other: m.channels.map((c) => c.name).join(), identity: `${m.general.radioName} ${m.general.dmrId}`, radio: m.general.arsServer, keys: readSlots(img.bytes)[1] };
+		};
+		for (const args of [[], ["--features", "FM,DMR,P25,NXDN,YSF"]]) {	// the second: an older radio, over the CPS
+			const m = everyRadio();
+			Object.assign(m.general, { arsServer: 100, keySlots: slots(1) });
+			const s0 = radio(sim, { args });
+			const c0 = await connect(sim, s0);
+			await writeAs(c0.tr, m, await c0.tr.read({ iddb: false }));
+			let flash = await s0.close();
+			Object.assign(m.general, { radioName: "Q1NEW", dmrId: 3105678, arsServer: 200, keySlots: slots(4) });
+			m.channels[0].name = "New";
+			const file = encode(m);
+			for (const part of ["keys", "radio", "identity", "other"]) {
+				const s = radio(sim, { flash, args });
+				const { tr } = await connect(sim, s);
+				const have = await tr.read({ iddb: false });
+				const want = mergeParts(file, have, { other: false, identity: false, radio: false, keys: false, [part]: true });
+				const res = await tr.write(want, have);
+				await tr.verify(want, res.plan);
+				await tr.finish();
+				flash = await s.close();
+				const again = radio(sim, { flash, args });
+				const back = await (await connect(sim, again)).tr.read({ iddb: false });
+				await again.close();
+				assert.deepEqual(what(back), { ...what(have), [part]: what(file)[part] }, `${part} ${args}`);
+			}
+		}
 	});
 
 	test(`${sim.key}: a cable pulled during a write leaves a radio that reads, and the write done again succeeds`, async () => {

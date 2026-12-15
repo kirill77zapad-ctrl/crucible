@@ -30,6 +30,9 @@ function noTxNote(f) {
 // A NAC field: its value when set, else dflt; a value the field can't hold reads as dflt too
 const nacField = (f, dflt) => ((f & NAC_SET) && !(f & 0x7000) ? f & 0x0FFF : dflt);
 const nacOut = (v, dflt) => (v === dflt ? 0 : NAC_SET | (v & 0x0FFF));
+export const txNacDefault = (rx) => (rx === NAC_ANY ? NAC_DEFAULT : rx);
+export const nacText = (v) => hex(v, 3);
+export const nacAllowed = (v, tx) => v !== NAC_REPEAT_ANY && (!tx || v !== NAC_ANY);
 
 // A talk group is 16 bits: a group contact above that calls talk group 1 (2)
 function tgRange(c, problem) {
@@ -46,10 +49,10 @@ export const ENC_REQUIRED = 0x01;
 export function decodeConv(b) {
 	const sq = u8(b, 0) & 3;
 	let rx = nacField(u16(b, 1), NAC_DEFAULT);
-	if (rx === NAC_REPEAT_ANY) rx = NAC_DEFAULT;
-	const txDflt = rx === NAC_ANY ? NAC_DEFAULT : rx;
+	if (!nacAllowed(rx, false)) rx = NAC_DEFAULT;
+	const txDflt = txNacDefault(rx);
 	let tx = nacField(u16(b, 3), txDflt);
-	if (tx === NAC_ANY || tx === NAC_REPEAT_ANY) tx = txDflt;
+	if (!nacAllowed(tx, true)) tx = txDflt;
 	// encrypted: in the params only when set, never written (encodeConv keeps byte 5 as read)
 	return { squelch: sq === 1 ? 1 : 0, rxNac: rx, txNac: tx, ...(u8(b, 5) & ENC_REQUIRED ? { encrypted: true } : {}) };
 }
@@ -58,7 +61,7 @@ export function encodeConv(p, prev = null) {
 	const v = grow(prev, 5);
 	v[0] = (v[0] & ~3) | (p.squelch === 1 ? 1 : 0);
 	put16(v, 1, nacOut(p.rxNac, NAC_DEFAULT));
-	put16(v, 3, nacOut(p.txNac, p.rxNac === NAC_ANY ? NAC_DEFAULT : p.rxNac));
+	put16(v, 3, nacOut(p.txNac, txNacDefault(p.rxNac)));
 	return v;
 }
 
@@ -68,7 +71,6 @@ export function decodeUnit(b) {
 	return { unitId: id >= 1 && id <= UNIT_MAX ? id : 0 };
 }
 
-const nacText = (v) => v.toString(16).toUpperCase().padStart(3, "0");
 const nacFieldDef = (key, label) => ({ key, label, type: "hex", min: 0, max: 0xFFF, digits: 3, format: nacText });
 
 export const p25Kind = {
@@ -87,12 +89,12 @@ export const p25Kind = {
 		{ key: "squelch", label: "editor.p25.squelch", type: "select", options: () => [[0, "editor.p25.squelch0"], [1, "editor.p25.squelch1"]] },
 		// blank: the default NAC; the TX NAC's, the RX NAC
 		{ ...nacFieldDef("rxNac", "editor.p25.rx_nac"), blank: NAC_DEFAULT, help: "editor.p25.nac_any" },
-		{ ...nacFieldDef("txNac", "editor.p25.tx_nac"), blank: (p) => (p.rxNac === NAC_ANY ? NAC_DEFAULT : p.rxNac) },
+		{ ...nacFieldDef("txNac", "editor.p25.tx_nac"), blank: (p) => txNacDefault(p.rxNac) },
 	],
 	validate(c, p, problem) {
 		tgRange(c, problem);
-		if (p.rxNac === NAC_REPEAT_ANY) problem.err("rxNac", "p25_nac_repeat");
-		if (p.txNac === NAC_ANY || p.txNac === NAC_REPEAT_ANY) problem.err("txNac", "p25_nac_any_tx");
+		if (!nacAllowed(p.rxNac, false)) problem.err("rxNac", "p25_nac_repeat");
+		if (!nacAllowed(p.txNac, true)) problem.err("txNac", "p25_nac_any_tx");
 		if (p.encrypted) problem.warn("mode", "p25_encrypted");
 	},
 	settings: {

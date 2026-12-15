@@ -1,0 +1,141 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 David Behnke */
+:root {
+	--bg: #f4f5f7; --card: #fff; --ink: #1b1f24; --muted: #5a6370; --line: #d8dce2;
+	--accent: #1f5fae; --accent-ink: #fff; --ok: #1d7a3e; --warn: #a15c00; --bad: #b3261e;
+	color-scheme: light dark;
+	font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+	:root { --bg: #15181c; --card: #1e2227; --ink: #e6e8eb; --muted: #9aa3ad; --line: #343a42; --accent: #5b9bea; --accent-ink: #0d1013; --ok: #5cc483; --warn: #e3a64a; --bad: #f2867d; }
+}
+* { box-sizing: border-box; }
+/* An app shell: the band stays, the work area below it scrolls, so the capture panel can take exactly the height left */
+body { margin: 0; background: var(--bg); color: var(--ink); height: 100vh; display: flex; flex-direction: column; }
+.band { flex: none; }
+.band { padding: 10px 20px 8px; border-bottom: 1px solid var(--line); background: var(--card); }
+h1 { margin: 0 0 2px; font-size: 20px; letter-spacing: 0.01em; }
+.band .sub { font-size: 13px; margin: 2px 0 0; }
+h2 { margin: 0 0 10px; font-size: 16px; }
+.sub, .muted { color: var(--muted); margin: 4px 0; }
+.brand { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.brand .logo { flex: none; display: block; }
+.brand h1 { margin: 0; }
+.sim { margin: 0 0 0 auto; color: var(--warn); font-weight: 600; font-size: 13px; }
+/* The working screen: the controls on the left, the radio status and the capture log on the right, so the stop
+   button, the markers and the log share the first view even at the window's minimum size. The details follow. */
+main { flex: 1; min-height: 0; overflow-y: auto; container-type: size; padding: 12px 20px 20px; display: grid; gap: 12px;
+	grid-template-columns: minmax(0, 1fr); align-content: start; }
+/* A sticky box stops at its parent's edge, not its grid row's: the capture panel's parent holds only this row, so the
+   panel scrolls away with it instead of covering the review and the live values */
+.work { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: start; min-width: 0; }
+.controls { display: grid; gap: 12px; min-width: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+.row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.row.wrap, .card:not(#export-card) > .row { flex-wrap: wrap; }
+.marks-row .mark { flex: 1 1 auto; }
+button { white-space: nowrap; }
+select, input, button { font: inherit; color: inherit; }
+select, input[type=text] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); min-width: 0; }
+#port, #mark-text { flex: 1; }
+button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+button.stop { background: var(--bad); border-color: var(--bad); }
+[hidden] { display: none !important; }
+button:disabled { opacity: 0.45; cursor: default; }
+button:focus-visible, select:focus-visible, input:focus-visible, pre:focus-visible, .log:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.mark { font-weight: 600; overflow-wrap: anywhere; }
+.marks li { overflow-wrap: anywhere; }
+.status-line { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
+.conn-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#conn-card.on #port-row { display: none; }
+#conn-card.on .status-line { margin: 0; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.dot.off { background: var(--muted); }
+.dot.ok { background: var(--ok); }
+.dot.warn { background: var(--warn); }
+.dot.bad { background: var(--bad); }
+/* Elapsed takes the width its clock needs; the counts share the rest, and wrap under it when text is large */
+.counters { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 2px; }
+.counters div { display: flex; flex-direction: column; flex: 1 1 auto; min-width: max-content; }
+.big { font-size: 20px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.label { color: var(--muted); font-size: 12px; }
+.hint { margin: 0 0 4px; }
+.marks:empty { display: none; }
+.marks { margin: 6px 0 0; padding-left: 20px; max-height: 66px; overflow: auto; font-variant-numeric: tabular-nums; }
+.live { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; table-layout: fixed; }
+.live td, #live-errors, #radio-id, #rec-text { overflow-wrap: anywhere; }
+.live td { padding: 3px 8px; border-bottom: 1px solid var(--line); }
+.live td:first-child { color: var(--muted); width: 50%; }
+.live td.missing { color: var(--muted); font-style: italic; }
+.summary { max-height: 320px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; font-size: 12.5px; white-space: pre-wrap; }
+.allowed { font-size: 12.5px; color: var(--muted); }
+.allowed code { color: var(--ink); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.err { color: var(--bad); }
+
+/* The radio status line and the capture log */
+/* The capture panel fills the work area's height below the band (its top and bottom padding left out), so the
+   newest log line is in view from the start */
+.capture { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 0;
+	height: calc(100cqh - 32px); min-height: 280px; container-type: inline-size; }
+.radio-status { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 2px;
+	padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+	font-variant-numeric: tabular-nums; min-height: 40px; }
+.rs-state { font-weight: 700; font-size: 16px; }
+.rs-detail:empty, .rs-why:empty { display: none; }
+.rs-detail { overflow-wrap: anywhere; }
+.rs-why { flex-basis: 100%; font-size: 13px; margin: 0; }
+.radio-status[data-state="unknown"] .rs-state { color: var(--muted); }
+.radio-status[data-state="receiving"] .rs-state { color: var(--ok); }
+.radio-status[data-state="transmitting"] .rs-state { color: var(--bad); }
+.radio-status[data-state="scanning"] .rs-state { color: var(--accent); }
+.log-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.log-head h2 { margin: 0; }
+.log-note { margin: 0; font-size: 12.5px; }
+.log { flex: 1; min-height: 120px; margin: 0; padding: 4px 0; list-style: none; overflow-y: scroll; overflow-anchor: none;
+	border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 12.5px; font-variant-numeric: tabular-nums;
+	scrollbar-gutter: stable; scrollbar-color: var(--muted) transparent; }
+.log li { display: grid; grid-template-columns: auto auto 4.6em minmax(0, 1fr); column-gap: 8px; padding: 2px 8px; border-bottom: 1px solid var(--line); }
+.log li:last-child { border-bottom: 0; }
+.log time, .log .el { color: var(--muted); }
+.log .kind { color: var(--muted); font-weight: 600; }
+.log .text { overflow-wrap: anywhere; }
+.log li[data-kind="marker"] .kind, .log li[data-kind="marker"] .text { color: var(--ink); font-weight: 700; }
+.log li[data-kind="status"] .kind, .log li[data-kind="start"] .kind, .log li[data-kind="stop"] .kind { color: var(--warn); }
+.log:not(:empty) + .log-empty { display: none; }
+.log-empty { margin: 0; font-size: 13px; }
+
+/* Narrow windows keep two columns down to the window's minimum; below that, one column with the log after the
+   controls */
+@media (max-width: 700px) {
+	main { container-type: normal; }
+	.work { grid-template-columns: 1fr; }
+	.capture { position: static; height: 420px; }
+}
+/* The window's narrower sizes: equal columns and tighter controls, so the markers stay in the first view */
+@media (min-width: 701px) and (max-width: 860px) {
+	.work { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+	.controls, .work { gap: 8px; }
+	.card { padding: 8px 12px; }
+	h2 { margin-bottom: 6px; }
+	.row { gap: 6px; margin: 4px 0; }
+	select, input[type=text], button { padding: 4px 8px; }
+	.counters .big { font-size: 18px; }
+	.marks-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.marks-row .mark { white-space: normal; }
+	/* the heading says what the markers are for; the longer hint goes to keep them in the first view */
+	#mark-hint { display: none; }
+	#rec-text { margin: 4px 0 0; }
+	#rec-text, .conn-words { font-size: 13.5px; line-height: 1.35; }
+	h2 { font-size: 15px; }
+	.band { padding: 8px 16px 6px; }
+	main { padding: 8px 16px 16px; gap: 8px; }
+}
+/* A narrow log: time and kind on one line, the text across the full row under them */
+@container (max-width: 480px) {
+	.log li { grid-template-columns: auto auto minmax(0, 1fr); }
+	.log .el { display: none; }
+	.log .text { grid-column: 1 / -1; }
+}

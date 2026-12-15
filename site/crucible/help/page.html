@@ -1,0 +1,148 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<!-- The recovery and support page: tools/crucible_site.py help_page fills {{...}} (the radios from crucible.toml
+     [radios] and site/crucible/radios/<id>/recovery.toml) and puts it in Crucible's shell. It reads without
+     JavaScript, on any browser, and asks for no terms: it writes nothing to a radio. The words follow ASD-STE100
+     (the build lints them as the documentation). The detail stays on the documentation pages it links. -->
+<main id="main" class="hx">
+<section class="wrap section page-head">
+	<h1>Recovery and support</h1>
+	<p class="lead">Find your problem, do the steps, or ask a person. This page operates on a phone and in each browser. It sends nothing and writes nothing to a radio.</p>
+</section>
+
+<section class="wrap section hx-first" aria-label="Before you do a step">
+	<div class="notice hx-stop" role="note">
+		<p><b>STOP: If the installer writes to the radio now, wait.</b> Do not disconnect the cable. Do not set the radio to off. Do not close the installer.</p>
+		<p>If a message starts with <b>STOP</b>, do the step that the message gives first.</p>
+	</div>
+</section>
+
+<nav class="wrap section hx-index" aria-labelledby="index-title">
+	<h2 id="index-title">What is the problem?</h2>
+	<ul class="hx-symptoms">
+		<li><a href="#does-not-start"><b>My radio does not start</b><span>The install stopped, the screen stays dark or white, or the radio starts again and again.</span></a></li>
+		<li><a href="#update-stopped"><b>The update stopped</b><span>The site showed a STOP message, or the update did not complete.</span></a></li>
+		<li><a href="#not-found"><b>The site does not find the radio</b><span>The radio is not in the list, or the site shows <code>Access denied</code>.</span></a></li>
+		<li><a href="#manufacturer"><b>I want the manufacturer’s firmware again</b><span>Return the radio to the firmware that it had before.</span></a></li>
+		<li><a href="#no-voice"><b>DMR, NXDN or YSF has no voice</b><span>FM operates, but digital calls are silent.</span></a></li>
+		<li><a href="#ask"><b>I want a person to help</b><span>Ask in the community or open an issue. Learn what to send.</span></a></li>
+	</ul>
+</nav>
+
+<section class="wrap section hx-first" aria-label="If you came from the installer">
+	<div class="notice calm hx-calm">
+		<p>The installer does not change the update mode of the radio. Thus an install that stopped can usually start again in update mode. Each radio has limits: read the part for your radio in <a href="#radios">Recovery by radio</a>.</p>
+		<p>Did you open this page from the installer? The installer is still open in its own tab, at the same step. Close this tab to return to it.</p>
+	</div>
+</section>
+
+<section class="wrap section hx-case" id="does-not-start" aria-labelledby="does-not-start-title">
+	<h2 id="does-not-start-title">My radio does not start</h2>
+	<p>This occurs most after an install or an update that stopped before it was complete.</p>
+	<div class="notice hx-stop" role="note">
+		<p><b>STOP</b> if the radio became hot, if it has a smell of smoke, or if the battery is swollen. Disconnect the power. Do not try a repair. <a href="#ask">Ask a person</a>.</p>
+	</div>
+	<ol class="hx-do">
+		<li>Charge the battery for one hour, or use a battery that you know is good. On a mobile radio, examine the power supply.</li>
+		<li>Look at the screen and the LED. On some radios, a dark screen or a white screen with a red LED is update mode. Find your radio in <a href="#radios">Recovery by radio</a>.</li>
+		<li>Put the radio in update mode with the steps for your radio.</li>
+		<li>On a computer with Chrome or Edge, open <b>Troubleshooting</b> in the installer. Select your radio.</li>
+		<li>Select the problem. Then do the steps that the installer shows. On most radios, <b>Reinstall</b> uses no files.</li>
+		<li>If the radio does not go into update mode, use a different USB port or cable. Then try again.</li>
+	</ol>
+	<p>The detail is in <a href="../docs/update.html#if-the-install-stops">If the install stops</a>. If the radio restarts by itself, read <a href="../docs/problems.html#after-a-crash">After a crash</a>.</p>
+	<p class="hx-go"><a class="btn btn-primary" href="../update.html#help" data-flow>Open <b>Troubleshooting</b></a> <span class="small muted">Chrome or Edge on a computer. If the installer is open in a different tab, use that tab.</span></p>
+</section>
+
+<section class="wrap section hx-case" id="update-stopped" aria-labelledby="update-stopped-title">
+	<h2 id="update-stopped-title">The update stopped</h2>
+	<p>An update keeps your channels, settings, calibration and voice codec. If the update stops, the site shows a message that starts with <b>STOP</b>.</p>
+	<div class="table-wrap"><table>
+		<thead><tr><th scope="col">Message</th><th scope="col">What to do</th></tr></thead>
+		<tbody>
+			<tr><td>The radio does not have RadioFoundry or {{name}}</td><td>Use <b>Install</b> on the front page, not <b>Update</b>.</td></tr>
+			<tr><td>No version is available for your radio</td><td>Wait for a new release, or ask in the community.</td></tr>
+			<tr><td>The update stopped</td><td>Put the radio in update mode. Then do the update again.</td></tr>
+			<tr><td>This is not the radio you selected</td><td>Disconnect the cable. Select the radio that the message names, or connect the correct radio.</td></tr>
+			<tr><td>The radio has no voice codec</td><td>FM operates. Read <a href="#no-voice">DMR, NXDN or YSF has no voice</a>.</td></tr>
+		</tbody>
+	</table></div>
+	<p>If the radio does not start after the update, do the steps in <a href="#does-not-start">My radio does not start</a>. The detail is in <a href="../docs/update.html#if-the-update-stops">If the update stops</a>.</p>
+</section>
+
+<section class="wrap section hx-case" id="not-found" aria-labelledby="not-found-title">
+	<h2 id="not-found-title">The site does not find the radio</h2>
+	<ol class="hx-do">
+		<li>Use Chrome or Edge on a computer with Windows, macOS or Linux. A phone, Safari and Firefox cannot connect to a radio.</li>
+		<li>Use the programming cable of the radio. A cable that only charges cannot send data.</li>
+		<li>Push the cable fully into the radio. Then try a different USB port on the computer.</li>
+		<li>Close the CPS and each other program or tab that can use the radio.</li>
+		<li>Set the radio to on. If the installer tells you to use update mode, use the steps for your radio.</li>
+	</ol>
+	<p>On Windows, if the site shows <code>Access denied</code> in update mode, read <a href="../docs/update.html#windows-the-update-mode-driver">Windows: the update mode driver</a>. Two radios use the same cable. If the site names a different radio, read the part for your radio in <a href="#radios">Recovery by radio</a>.</p>
+</section>
+
+<section class="wrap section hx-case" id="manufacturer" aria-labelledby="manufacturer-title">
+	<h2 id="manufacturer-title">I want the manufacturer’s firmware again</h2>
+	<p>The steps are different for each radio. Use only the steps for your radio. If your radio shows <b>Not confirmed</b>, do not try a different radio’s steps. Ask a person first.</p>
+	<p>After the return, write your channel file with the CPS of the manufacturer. The detail is in <a href="../docs/update.html#return-to-the-manufacturers-firmware">Return to the manufacturer’s firmware</a> and <a href="../docs/update.html#restore-a-backup">Restore a backup</a>.</p>
+	<p class="hx-go"><a class="btn btn-quiet" href="#radios">See the steps for your radio</a></p>
+</section>
+
+<section class="wrap section hx-case" id="no-voice" aria-labelledby="no-voice-title">
+	<h2 id="no-voice-title">DMR, NXDN or YSF has no voice</h2>
+	<p>On most radios, these modes use the AMBE voice codec of the radio. The {{name}} images do not contain the codec. FM, P25 and M17 do not use it.</p>
+	<ul>
+		<li>After an install: do the install again with the firmware file of the manufacturer. The installer gets the codec from the file.</li>
+		<li>After an update: the update does not change the codec. <a href="#ask">Report the problem</a>.</li>
+		<li>Each radio gets the codec in a different way. Read the part for your radio in <a href="#radios">Recovery by radio</a>.</li>
+	</ul>
+	<p>The detail is in <a href="../docs/update.html#the-voice-codec">The voice codec</a> and <a href="../docs/problems.html#no-voice-on-dmr-nxdn-or-ysf">No voice on DMR, NXDN or YSF</a>.</p>
+</section>
+
+<section class="wrap section hx-case" id="ask" aria-labelledby="ask-title">
+	<h2 id="ask-title">Ask a person</h2>
+	<p>Ask about {{name}} in the {{name}} community. Do not ask RadioFoundry about {{name}}.</p>
+	<div class="hx-ways">
+		<a class="hx-way" href="{{community}}"><b>Crucible Community on Discord</b><span>For licensed amateur radio operators. Click <b>Apply to Join</b>. Other members can read what you write.</span></a>
+		<a class="hx-way" href="{{issues_new}}"><b>Open an issue on GitHub</b><span>For a problem with the firmware or the site. Each person on the internet can read an issue and its files.</span></a>
+	</div>
+	<h3 id="ask-send">What to send</h3>
+	<ol class="hx-do">
+		<li>The radio model. For an AnyTone radio, also the version screen: <b>GD_Ver</b> or <b>AT_Ver</b>.</li>
+		<li>The release and the build from <b>Settings &gt; Advanced &gt; About</b>, if the radio starts.</li>
+		<li>What you did, what you expected and what the radio did.</li>
+		<li>A photo of the screen, or of <b>Settings &gt; Advanced &gt; Crash log</b> after a crash.</li>
+		<li>The report file of the site, or a Debug Recorder file, if you have one.</li>
+	</ol>
+	<h3 id="ask-files">The files and what they contain</h3>
+	<div class="table-wrap"><table class="hx-files">
+		<thead><tr><th scope="col">File</th><th scope="col">How you get it</th><th scope="col">What it contains</th></tr></thead>
+		<tbody>
+			<tr><th scope="row">Site report<br><code>rfoundry-bug-report-*.zip</code></th><td data-label="How you get it"><b>Report a Problem</b> in the installer or on the <b>Codeplug</b> page. The site saves it on your computer.</td><td data-label="What it contains"><code>report.json</code>: your words, the browser, system, languages, time zone and screen size, the radio and step, the errors and the steps of the page. It can show the names of your files. It also contains each file that you select in the dialog.</td></tr>
+			<tr><th scope="row">Debug Recorder file<br><code>.zip</code></th><td data-label="How you get it">The <a href="../tools/index.html#debug-recorder">Debug Recorder</a> app, with the radio on the cable. You save the file.</td><td data-label="What it contains"><code>summary.txt</code>, <code>recording.jsonl</code> and <code>manifest.json</code>: the radio, the firmware, times, radio state and your markers. No frequencies, DMR IDs, names or channels.</td></tr>
+			<tr><th scope="row">Backup<br><code>&lt;model&gt;_Backup_&lt;date&gt;.zip</code></th><td data-label="How you get it"><b>Make a backup</b>, or the install.</td><td data-label="What it contains">The firmware, the voice codec, the calibration, the channels, contacts and settings. It can contain the firmware file of the manufacturer.</td></tr>
+		</tbody>
+	</table></div>
+	<div class="notice hx-check">
+		<p><b>Before you share a file in public, examine it.</b></p>
+		<ul>
+			<li>Do not attach a backup, a firmware file or <code>internal-flash.bin</code> in public. They contain the voice codec of the manufacturer, and a backup contains your channels and contacts.</li>
+			<li>The <b>Report a Problem</b> dialog can select these files at first. Clear each file before you save a report for a public issue.</li>
+			<li>Open <code>report.json</code> and <code>summary.txt</code> in a text editor. Remove your callsign, DMR ID, email address and other personal data.</li>
+			<li>Read the markers that you wrote in the Debug Recorder.</li>
+			<li>If a person in the project asks for a private file, ask them for a private way to send it.</li>
+		</ul>
+	</div>
+	<p>Nothing on this site sends a file by itself. You decide what to attach. The detail is in <a href="../docs/support.html">Support</a>.</p>
+</section>
+
+<section class="wrap section hx-radios" id="radios" aria-labelledby="radios-title">
+	<h2 id="radios-title">Recovery by radio</h2>
+	<p>Each part comes from the records of the project for that radio. A step on this page is not a promise: {{name}} testers have not recorded each step on each radio. Where the steps are <b>Not confirmed</b>, ask a person before you try.</p>
+	<ul class="hx-jump" aria-label="Radios">
+{{radio_links}}
+	</ul>
+{{radios}}
+</section>
+</main>

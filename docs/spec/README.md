@@ -21,6 +21,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [position.md](position.md) | The radio's position: sources, settings, who reads it |
 | [satellite.md](satellite.md) | PC-managed orbital data, satellite passes and Doppler frequency compensation |
 | [clock.md](clock.md) | UTC clock for satellite prediction: sources, real-time clock writes |
+| [voice-prompts.md](voice-prompts.md) | Voice prompts: keys, the IMA ADPCM codec, the voice pack format, its reader and tool |
 | [ui.md](ui.md) | The user interface as built: screens, keys, the drawing layer ([docs/ux](../ux/) has the design) |
 
 ## DMR
@@ -46,6 +47,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [modem-hrc7000.md](modem-hrc7000.md) | HR_C7000 as a DMR modem |
 | [pa-keyup.md](pa-keyup.md) | DMR PA key-up per burst from the power cal table |
 | [rx2-link.md](rx2-link.md) | The link to a second receiver on another SoC: frames, messages, timing |
+| [rf-wx4818n.md](rf-wx4818n.md) | WX4818N-class RF transceiver: bus format, probe, registers, superhet plan |
 
 ## Host link and network
 
@@ -55,6 +57,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [cps-protocol.md](cps-protocol.md) | The host port's protocols and how they share it; the CPS protocol |
 | [cps-fast.md](cps-fast.md) | The fast codeplug protocol: block sums, LZ4, staged commit |
 | [iddb-compact.md](iddb-compact.md) | The compact DMR ID database (format C): dictionary, pages, compatibility |
+| [nxdn-iddb.md](nxdn-iddb.md) | The NXDN ID directory: callsigns by NXDN unit ID after the DMR ID database, its check, writes and room |
 | [mmdvm-protocol.md](mmdvm-protocol.md) | The MMDVM modem protocol (hotspot mode) |
 | [hotspot-air.md](hotspot-air.md) | The hotspot's raw air modes: what every mode the host codes itself shares (queues, keying, who holds the radio) |
 | [hotspot-m17.md](hotspot-m17.md) | The hotspot as an M17 modem: what M17 adds to the MMDVM protocol |
@@ -76,12 +79,15 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [codeplug-settings.md](codeplug-settings.md) | The codeplug settings area: keyed settings the open-firmware layout has no field for (ARS server, IP gateway) |
 | [channel-modes.md](channel-modes.md) | Channel modes: how a channel, system, target or key of any digital mode is stored beside the open-firmware record |
 | [dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) | DMR Tier III systems and trunked channels in the codeplug |
+| [p25-phase2.md](p25-phase2.md) | P25 Phase 2 (TDMA) outbound receive: bursts, codes, scrambling, MAC PDUs, the engine |
 | [p25-codeplug.md](p25-codeplug.md) | P25 conventional and trunked channels and systems in the codeplug |
 | [ham-trunking.md](ham-trunking.md) | The recommended ham Tier III and P25 trunked systems, and their templates |
 | [nxdn-codeplug.md](nxdn-codeplug.md) | NXDN conventional channels in the codeplug |
 | [ysf-codeplug.md](ysf-codeplug.md) | YSF (C4FM) channels in the codeplug |
 | [settings-store.md](settings-store.md) | Settings store and safe flash writes |
 | [nand-sectors.md](nand-sectors.md) | NOR-like 4 KB sectors over NAND, for the settings store on NAND radios |
+| [nand-blocks.md](nand-blocks.md) | A large block-mapped device over NAND, for the ID database: copies in address order, 2 bytes of RAM per 128 KB |
+| [spi-nand-lut.md](spi-nand-lut.md) | The factory block map over an SPI NAND, for reading factory data |
 
 ## Codecs
 

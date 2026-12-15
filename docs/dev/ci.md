@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Continuous Integration
 
@@ -20,6 +21,7 @@ so one set serves the self-hosted Gitea runner and GitHub.
 | `beep-reel.yml` | `ubuntu-24.04` | a pull request that changes the beeps (`core/radio/beep.c`, `beep.h`, the reel) | makes the beep reel with the base's beeps and with the pull request's, and uploads both videos and the changed beeps |
 | `manual.yml` | `ubuntu-24.04` | docs changes pushed to `main`, `v*` tags | the user manual PDF ([manual-pdf.md](manual-pdf.md)) |
 | `release.yml` | `ubuntu-24.04`, and for rfoundry the hosted macOS / Windows runners | `v*` tags; pull requests that change rfoundry or this workflow (no release gate; `pr-tests.yml` runs the firmware packaging) | release images and rfoundry ([release.md](release.md)) |
+| `discord-release-notify.yml` | `ubuntu-24.04` | every push to upstream GitHub `main` that changes `ci.yml`'s source paths; by hand on `main` | posts a release notification with merged PRs and a `?version=<sha>` flasher link to Discord `#firmware-releases` (`DISCORD_FIRMWARE_RELEASES_WEBHOOK_URL`) |
 
 On GitHub, `ci.yml` and `nightly.yml` run only when the repository variable `RFOUNDRY_CI_GITHUB` is `true` (on a
 private copy, hosted runners use paid minutes). On Gitea they always run.
@@ -260,8 +262,10 @@ The `python` step also checks the HIL tests without a radio:
 support claims with the records is not checked yet.
 
 `--board` takes board ids, `--platform` platform ids and `--toolchain` toolchain ids (each a comma separated list).
+Given twice, each adds to its list: `--board <a> --board <b>` is `--board <a>,<b>`.
 `--board` excludes the other two; `--platform` and `--toolchain` together select the boards that match both. An
-unknown id fails with exit status 2, so a typo in a workflow never passes with nothing built.
+unknown id fails with exit status 2, so a typo in a workflow never passes with nothing built. The ids are checked
+before a downstream build narrows the list to the boards it ships.
 
 `tools/install-arm-toolchain.sh` installs the pinned Arm toolchain on Linux x86_64 the way CI does, trimmed to the
 Cortex-M4 multilib (215 MB instead of 1 GB; `FULL=1` for all of it).

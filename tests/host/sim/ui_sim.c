@@ -9,7 +9,7 @@
 //
 // Script tokens (separated by spaces):
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
-//   powerkey zone+ zone- scankey skipkey monkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
+//   powerkey zone+ zone- scankey skipkey monkey splitkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
 //   p1 p2               the MD-9600 and DB25-D maps' P1 / P2 themselves, through their home key functions (board.home_keys)
 //   vol                 the DB25-D map's VOL key itself, through the key map Settings > Keys builds (keyassign_build)
 //   mp5 mp6 mp7         the DB25-D map's mic P5-P7 themselves, the same way (P6 and P7 are home keys)
@@ -17,6 +17,7 @@
 //   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
+//   monholddown ... monholdup  a side key set to Monitor (hold), held (digital monitor on while held)
 //   datatx / dataend    DMR data goes out without PTT (ARS, SMS, IP): the view says TX; it ends
 //   aprstx / aprsend    an APRS RF beacon keys the transmitter / returns to the selected channel
 //   dtmf:<digits>       during TX: the radio core has sent these DTMF digits (the TX screen's DTMF line)
@@ -49,13 +50,17 @@
 //   ysfend                      the YSF call heard ends
 //   dstarrx:<my>,<ur>[,<suffix>[,<rpt1>[,<msg>[,<lat_e7>,<lon_e7>]]]]  a D-STAR call (CONFIG_DSTAR builds; _ = space):
 //                       rpt1 "-" for a direct call; dstarend ends it
-//   chkind:<n>,p25|nxdn|ysf|m17|dstar[,<name>]  a stored digital channel, with an optional name (_ = space)
+//   chkind:<n>,p25|nxdn|ysf|m17|dstar|aes[,<name>]  a stored tagged channel (0 = current), with an optional name (_ = space)
 //   sattrack:<i>        a satellite session for record i on the channel on view, the screen left as it is
+//   satpos:<az>,<el>    the satellite's current azimuth and elevation in whole degrees
+//   satnow:<status>,<aos s>,<el tenths>   the tracked satellite's status (satellite_tracking_status_t), seconds to its
+//                       pass and signed elevation; satmax:<deg> the pass's maximum; satclipped: it runs past the forecast
 //   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
-//   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
-//                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
-//                       tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side on; why
-//                       a PTT the radio just refused, for that reason (RADIO_TRUNK_WHY_*, 11 blocked)
+//   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
+//                       builds), its follower in state 1 finding the system, 2 on the control channel, 3 following
+//                       talk group tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side
+//                       on; why a PTT the radio just refused, for that reason (RADIO_TRUNK_WHY_*, 11 blocked); p2 the
+//                       Phase 2 state (RADIO_P25_P2_*): 1 a wanted call just skipped, 3 skipped for want of a codec
 //   rx:<src>,<dst>,g|p[,name]   a DMR call starts (g = group, p = private to us); rxend ends it
 //   call:<src>,<dst>,g|p        a 2 s call, then 1 s of quiet
 //   msg:<src>,<text>    a text message arrives (_ = space); alert:<src>; emergency:<src>; privcall:<src>
@@ -76,10 +81,15 @@
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
+//   numkeys:shortcuts|search   Settings > Keys > Number keys; numkey:<k>,<fn> what the key k (1 to 9) does,
+//                       numhold:<k>,<fn> held, a
+//                       UI_HOME_FN_*
 //   scandelay:<ms>      the scan's wait after a signal is ms, as the debug link sets it (any value in range)
 //   scanhold:<s>        the scan's hold in time mode is s seconds, as the debug link sets it (any value in range)
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
 //   battery-mv:<mv>     the battery reads mv (Tools > Diagnostics shows it)
+//   battery-load:<pct>  the board's own reading (board.power->battery_pct) is pct, as a transmitter's load pulls it
+//                       down; the radio core's (radio_view_t.battery_pct), taken away from a transmission, stays
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
@@ -123,6 +133,7 @@
 #include "hal_time.h"
 #include "ui/gfx.h"
 #include "ui/ui_screens.h"
+#include "ui/ui_grid.h"
 #include "ui/ui_app.h"
 #include "ui/ui_svc.h"
 #include "radio/sigtone.h"
@@ -133,17 +144,19 @@
 #include "hotspot/hotspot.h"
 #include "stubentry/stub_entry.h"
 #include "ui/ui_svc_aprs.h"
+#include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
 #include "radio/scan.h"
 #include "radio/tone_search.h"
+#include "radio/mode_search.h"
 #include "radio/digital_agc.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
 #endif
+static char sim_names[UI_NAME_COUNT][17];	// the codeplug's names (UI_NAME_*), below
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"
-static char sim_names[UI_NAME_COUNT][17];	// the codeplug's names (UI_NAME_*), below
 #endif
 
 #define TICK_MS		50
@@ -219,6 +232,34 @@ int sim_layout_issues(char out[][160], int max)
 	return n;
 }
 
+// A color that means something, drawn as another: a 16-color display's palette was full
+static const char *missed;
+static char missed_where[48];
+
+const char *sim_color_missed(void)
+{
+	const char *m = missed;
+	missed = NULL;
+	return m;
+}
+
+const char *sim_color_missed_on(void) { return missed_where; }
+
+void gfx_miss_trace(color_t c)
+{
+	const struct { color_t c; const char *name; } keep[] = {
+		{ ui_col.warn, "warn" }, { ui_col.tx, "tx" }, { ui_col.rx, "rx" }, { ui_col.priv, "priv" },
+		{ ui_col.fg, "fg" }, { ui_col.dim, "dim" }, { ui_col.focus, "focus" },
+	};
+	for (unsigned i = 0; i < sizeof keep / sizeof keep[0] && missed == NULL; i++)
+		if (keep[i].c == c) {
+			missed = keep[i].name;
+			ui_app_status_t st;
+			ui_app_status(&st);
+			snprintf(missed_where, sizeof missed_where, "%s", st.screen);
+		}
+}
+
 bool sim_text_has_color(const char *text, uint16_t color)
 {
 	for (int i = 0; i < live_n; i++) {
@@ -230,6 +271,14 @@ bool sim_text_has_color(const char *text, uint16_t color)
 					return true;
 	}
 	return false;
+}
+
+const char *sim_text_between(int y0, int y1)
+{
+	for (int i = 0; i < live_n; i++)
+		if (live[i].y0 >= y0 && live[i].y0 < y1)
+			return live[i].s;
+	return NULL;
 }
 
 bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h)
@@ -363,6 +412,8 @@ const sim_geom_t sim_geoms[] = {
 	// safe area only (boards/dm32/board.mk GFX_FB_SAFE_AREA)
 	{ "240x320i10x5", 240, 320, 4, 10, 5, true, true, true },
 	{ "240x320", 240, 320, 16, 0, 0, true, false, false },	// 240x320 class at full resolution, standard text size
+	{ "320x240", 320, 240, 4, 0, 0, true, true, false },	// GD-88: landscape, 16 colors, the larger text as its build
+	{ "220x176", 220, 176, 4, 0, 0, true, true, false },	// GD-88 with the 220x176 panel: the same build, found at start-up
 };
 const int sim_geom_count = sizeof sim_geoms / sizeof sim_geoms[0];
 
@@ -518,7 +569,8 @@ static hal_display_t disp = { .width = 160, .height = 120, .bpp = 16, .init = d_
 			      .backlight_raw = d_backlight_raw_get, .backlight_rates = 3, .backlight_rate_std = 1,
 			      .set_backlight_rate = d_backlight_rate };
 static uint8_t battery = 84;
-static uint8_t p_battery(void) { return battery; }
+static int16_t battery_load = -1;	// the board's reading under load, -1 = none (battery-load:<pct>)
+static uint8_t p_battery(void) { return battery_load >= 0 ? (uint8_t)battery_load : battery; }
 static uint16_t p_supply(void) { return 13800; }	// the sim's view carries the reading (supply:<mv>)
 static hal_power_t power = { .battery_pct = p_battery };
 
@@ -556,7 +608,9 @@ static const hal_radio_t fm_rx_radio = { .fm_rx_level_max_db = 12, .fm_rx_level_
 // A board with a mic input step (the "micin" token), for Mic input auto's rows; "miclearn" gives it a learned step of
 // +2 and a speech level of -27 dBFS (ui_svc_stub.c's stand-in), "micfixed" turns Mic input auto off
 static void r_mic_input(int8_t steps) { (void)steps; }
-static const hal_radio_t mic_in_radio = { .mic_input = r_mic_input, .mic_input_db = 1 };
+static void r_fm_mic_gain(int8_t db) { (void)db; }
+static const hal_radio_t mic_in_radio = { .mic_input = r_mic_input, .mic_input_db = 1,
+					.fm_mic_gain = r_fm_mic_gain };
 void ui_svc_mic_auto_learn(int8_t step, int8_t avg_db);
 
 // The support info on About (docs/spec/support-info.md): an STM32F4, a small image to hash, a DMR and an RF chip
@@ -613,7 +667,7 @@ uint32_t sim_now(void) { return now_ms; }
 // Stand-ins for firmware pieces core/ui calls
 static bool hotspot_on, hotspot_cool;
 #if CONFIG_HOTSPOT_AIR
-static bool hotspot_m17, hotspot_nxdn, hotspot_ysf;
+static bool hotspot_m17, hotspot_nxdn, hotspot_ysf, hotspot_dstar;
 #endif
 static bool hs_rx;
 static char hs_src[16], hs_dst[16];	// hscall: "" keeps each mode's own
@@ -636,6 +690,8 @@ static struct {
 	bool no_pos;		// "aprs:nopos": no position of our own (no GPS fix, no fixed position)
 	aprs_cfg_t cfg;
 	uint32_t sent;
+	aprs_msg_t out[APRS_SENT_MAX];	// the messages sent, newest first
+	uint8_t n_out;
 } aprs_sim;
 static void aprs_sim_reset(void)
 {
@@ -730,6 +786,14 @@ bool ui_svc_aprs_msg(uint8_t i, aprs_msg_t *out, bool read)
 		aprs_sim.message_read = true;
 	return true;
 }
+uint8_t ui_svc_aprs_sent_count(void) { return aprs_sim.n_out; }
+bool ui_svc_aprs_sent(uint8_t i, aprs_msg_t *out)
+{
+	if (i >= aprs_sim.n_out)
+		return false;
+	*out = aprs_sim.out[i];
+	return true;
+}
 bool ui_svc_aprs_msg_delete(uint8_t i)
 {
 	if (i != 0 || !aprs_sim.message)
@@ -775,6 +839,12 @@ void hotspot_get_view(hotspot_view_t *v)
 		v->air_code = 0;
 		strcpy(v->air_src, "JA1YSF");
 		strcpy(v->air_dst, "ALL");
+	} else if (hotspot_dstar) {
+		v->air = v->air_call = true;
+		v->air_name = "D-STAR";
+		v->air_code_name = NULL;	// no access code in D-STAR's header: the power alone
+		strcpy(v->air_src, "JA1DST");
+		strcpy(v->air_dst, "CQCQCQ");
 	}
 	if (v->air && hs_src[0] != '\0') {
 		snprintf(v->air_src, sizeof v->air_src, "%.*s", (int)sizeof v->air_src - 1, hs_src);
@@ -973,6 +1043,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	    (id == UI_SET_YSF_NARROW && value != 0 && value != 1))
 		return false;	// ui_svc_storage.c's ysf_vfo_set: DN, VW, V/D mode 1; Wide, Narrow
 	if (id == UI_SET_SAT_SQUELCH && (value < 0 || value > (int32_t)SETTINGS_SAT_SQUELCH_NORMAL))
+		return false;
+	if (ui_home_fn_slot(id) >= 0 && !ui_home_fn_built(value))
 		return false;
 #if CONFIG_NXDN
 	if (id >= UI_SET_NXDN_RATE && id <= UI_SET_NXDN_TG)
@@ -1232,6 +1304,8 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 #endif
 
 #if CONFIG_M17
+#include "m17/m17.h"
+
 // A stored M17 channel's block (m17_codeplug.c): CAN 0, BROADCAST, unless the editor saved one
 bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 {
@@ -1242,7 +1316,8 @@ bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 		*out = sim_air(number)->m17;
 	return true;
 }
-// m17_codeplug.c's checks: A-Z, 0-9, '-' and '/' (a destination also '.' and space), nine at most
+// m17_codeplug.c's checks: A-Z, 0-9, '-' and '/' (a destination also '.', space, '#' and '@'), nine at most; a
+// destination is also one the address code takes (m17_addr_dest: a callsign, a # address, @ALL or ALL)
 static bool sim_m17_text(const char *s, bool dest)
 {
 	size_t n = strlen(s);
@@ -1252,13 +1327,18 @@ static bool sim_m17_text(const char *s, bool dest)
 	for (size_t i = 0; i < n; i++) {
 		char c = s[i];
 		if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '/' ||
-		      (dest && (c == '.' || c == ' '))))
+		      (dest && (c == '.' || c == ' ' || c == '#' || c == '@'))))
 			return false;
 	}
 	return true;
 }
 bool m17_callsign_ok(const char *s) { return sim_m17_text(s, false); }
-bool m17_dest_ok(const char *s) { return sim_m17_text(s, true); }
+bool m17_dest_ok(const char *s)
+{
+	uint64_t a;
+
+	return sim_m17_text(s, true) && m17_addr_dest(s, strlen(s), &a);
+}
 #endif
 
 #if CONFIG_DSTAR
@@ -1661,10 +1741,12 @@ bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
 	return true;
 }
 
+static bool no_listen_list;	// "nolist": the channels' RX group list is not there (only their own talkgroup)
+
 bool codeplug_listen_list(uint16_t index, listen_list_t *out)
 {
 	static const uint16_t l1[] = { 1, 2, 3, 4, 5 };	// USA, World, N.Amer, Mass, TAC 310
-	if (index != 1)
+	if (index != 1 || no_listen_list)
 		return false;
 	memset(out, 0, sizeof *out);
 	strcpy(out->name, "County");
@@ -1863,6 +1945,9 @@ static void load_channel(void)
 	view.channel_number = codeplug_zone_at(&z, view.zone_pos);
 	codeplug_channel(view.channel_number, &ch_saved);
 	view.ch = ch_saved;
+#if CONFIG_REPEATER_OPERATION
+	view.repeater_operation = RADIO_REPEATER_NORMAL;
+#endif
 	view.power = ui_default_power();
 	view.temp = 0;
 #if CONFIG_YSF
@@ -1872,6 +1957,8 @@ static void load_channel(void)
 	}
 #endif
 	view.temporary = false;
+	view.split = RADIO_SPLIT_OFF;
+	view.split_ok = !ch_saved.rx_only && ch_saved.tx_hz != 0 && ch_saved.tx_hz != ch_saved.rx_hz;
 	view.squelch = 5;
 	temp_target = 0;
 	view.dmr.hear_all_latch = false;	// the latch ends with the channel, as in the radio core
@@ -1887,6 +1974,21 @@ static void load_channel(void)
 	reply_until = 0;
 	default_target();
 	changed();
+}
+
+void sim_lock_on_back(bool on)
+{
+	board.lock_on_back = on;
+}
+
+void sim_no_key_lock(bool on)
+{
+	board.no_key_lock = on;
+}
+
+void sim_star_space(bool on)
+{
+	board.text_star_space = on;
 }
 
 void sim_worst(bool on)
@@ -1911,7 +2013,8 @@ void radio_req_channel_step(int8_t dir)
 {
 	retune();
 	view.vfo = false;
-	view.zone_pos = (uint16_t)((view.zone_pos + view.zone_size + dir) % view.zone_size);
+	if (view.zone_size != 0)	// an empty zone has nowhere to step
+		view.zone_pos = (uint16_t)((view.zone_pos + view.zone_size + dir) % view.zone_size);
 	load_channel();
 }
 void radio_req_zone_pos(uint16_t pos) { retune(); view.vfo = false; view.zone_pos = pos; load_channel(); }
@@ -1956,6 +2059,8 @@ static void sim_vfo(bool on)
 		view.channel_number = 0;
 		view.temp = 0;		// the VFO has no temporary changes
 		view.temporary = false;
+		view.split = RADIO_SPLIT_OFF;
+		view.split_ok = false;
 		temp_target = 0;
 		default_target();
 		changed();
@@ -1964,13 +2069,14 @@ static void sim_vfo(bool on)
 	}
 }
 // board_tx_band on this file's writable board (board.h's inline one reads the const declaration)
-static int sim_tx_band(uint32_t hz)
+static int sim_band(uint32_t hz, bool tx)
 {
 	for (uint8_t i = 0; i < board.band_count; i++)
-		if (hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz && board.bands[i].tx)
+		if (hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz && (!tx || board.bands[i].tx))
 			return i;
 	return -1;
 }
+static int sim_tx_band(uint32_t hz) { return sim_band(hz, true); }
 // As the radio core (vfo_set_hz): a split keeps its offset within one transmit band, else it is simplex
 static void sim_vfo_rx(uint32_t hz)
 {
@@ -2009,12 +2115,24 @@ void radio_req_vfo_tx(uint32_t hz)
 // Copy to VFO as the radio core does (core/radio/radio_sm.c vfo_copy): what is in effect now is the VFO's own
 uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
+	const channel_t *ch = &v->ch;
+	if (!CONFIG_VFO_FM && !CONFIG_VFO_DMR)
+		return VFO_COPY_NO_VFO;
 	if (v->vfo)
 		return VFO_COPY_ALREADY;
-	if (v->ch.mode == RADIO_MODE_DMR ? !CONFIG_VFO_DMR : !CONFIG_VFO_FM)
-		return VFO_COPY_NO_MODE;
-	if (v->ch.rx_hz < 136000000 || v->ch.rx_hz > 480000000 || (v->ch.rx_hz > 174000000 && v->ch.rx_hz < 400000000))
+	if (codeplug_kind_trunked(ch->kind))
+		return VFO_COPY_CHANNEL_TYPE;
+	if (sim_band(ch->rx_hz, false) < 0 || (ch->tx_hz && sim_band(ch->tx_hz, false) < 0))
 		return VFO_COPY_OUT_OF_BAND;
+	bool plain = ch->kind == CODEPLUG_KIND_NONE;
+	bool available = ch->mode == RADIO_MODE_FM ? plain && CONFIG_VFO_FM :
+		ch->mode == RADIO_MODE_DMR ? (plain || ch->kind == CODEPLUG_KIND_DMR_AES) && CONFIG_VFO_DMR :
+		ch->mode == RADIO_MODE_P25 ? (plain || ch->kind == CODEPLUG_KIND_P25) && CONFIG_P25 :
+		ch->mode == RADIO_MODE_NXDN ? (plain || ch->kind == CODEPLUG_KIND_NXDN) && CONFIG_NXDN :
+		ch->mode == RADIO_MODE_YSF ? (plain || ch->kind == CODEPLUG_KIND_YSF) && CONFIG_YSF :
+		ch->mode == RADIO_MODE_M17 ? (plain || ch->kind == CODEPLUG_KIND_M17) && CONFIG_M17 : false;
+	if (!available)
+		return VFO_COPY_NO_MODE;
 	if (view.scan == 3) {	// dual watch: a VFO the other channel isn't on
 		const ui_dual_ref_t *o = &sim_dual[!sim_sel];
 		uint8_t idx = view.vfo_index;
@@ -2022,7 +2140,8 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 	}
 	retune();
 	vfo_rx_hz = v->ch.rx_hz;
-	vfo_tx_hz = v->ch.tx_hz ? v->ch.tx_hz : v->ch.rx_hz;
+	bool simplex = ch->dmo && (ch->mode == RADIO_MODE_FM || ch->mode == RADIO_MODE_DMR);
+	vfo_tx_hz = ch->tx_hz && !simplex ? ch->tx_hz : ch->rx_hz;
 	vfo_bw = v->ch.bw;
 	vfo_mode = v->ch.mode;
 	if (v->ch.mode == RADIO_MODE_DMR) {
@@ -2030,7 +2149,7 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 		vfo_ts = v->ch.timeslot;
 		vfo_talk = v->dmr.target_id;
 		vfo_talk_private = v->dmr.target_private;
-	} else {
+	} else if (v->ch.mode == RADIO_MODE_FM) {
 		vfo_rx_tone = v->ch.rx_tone;
 		vfo_tx_tone = v->ch.tx_tone;
 	}
@@ -2052,6 +2171,14 @@ void radio_req_monitor(bool down)
 		view.monitor = down;
 	}
 	changed();
+}
+void radio_req_monitor_held_up(void)
+{
+	// As the radio core: FM closes the squelch; digital monitor isn't toggled
+	if (!radio_dmon_mode(&view.ch) || view.monitor) {
+		view.monitor = false;
+		changed();
+	}
 }
 void radio_req_power(int8_t dir)
 {
@@ -2076,10 +2203,14 @@ void radio_req_clear_temporary(void)
 	if (view.vfo)
 		return;
 	view.ch = ch_saved;
+#if CONFIG_REPEATER_OPERATION
+	view.repeater_operation = RADIO_REPEATER_NORMAL;
+#endif
 	view.power = ui_default_power();
 	view.squelch = 5;
 	view.temp = 0;
 	view.temporary = false;
+	view.split = RADIO_SPLIT_OFF;
 	view.dmr.active = view.ch.mode == RADIO_MODE_DMR;
 	view.dmr.cc = view.dmr.rx_cc = view.ch.color_code;
 	view.dmr.ts = view.ch.timeslot;
@@ -2087,6 +2218,32 @@ void radio_req_clear_temporary(void)
 	default_target();
 	changed();
 }
+#if CONFIG_REPEATER_OPERATION
+void radio_req_repeater_operation(uint8_t operation)
+{
+	if (view.vfo || view.hotspot || view.scan || view.state == RS_TX || view.sat_session ||
+	    (operation != RADIO_REPEATER_NORMAL &&
+	     (view.ch.rx_only || ch_saved.rx_hz == ch_saved.tx_hz || !ch_saved.tx_hz ||
+	      view.ch.kind != CODEPLUG_KIND_NONE ||
+	      (ch_saved.mode != RADIO_MODE_FM &&
+	       (ch_saved.mode != RADIO_MODE_DMR || operation != RADIO_REPEATER_TALKAROUND))))) {
+		view.repeater_reply = RADIO_REPEATER_REFUSED;
+	} else {
+		view.repeater_operation = operation;
+		view.repeater_reply = operation;
+		view.ch.rx_hz = operation == RADIO_REPEATER_REVERSE ? ch_saved.tx_hz : ch_saved.rx_hz;
+		view.ch.tx_hz = operation == RADIO_REPEATER_NORMAL ? ch_saved.tx_hz : ch_saved.rx_hz;
+		view.ch.rx_tone = operation == RADIO_REPEATER_REVERSE ? ch_saved.tx_tone : ch_saved.rx_tone;
+		view.ch.tx_tone = operation == RADIO_REPEATER_REVERSE ||
+				  (operation == RADIO_REPEATER_TALKAROUND && ch_saved.rx_tone.type != TONE_NONE) ?
+				  ch_saved.rx_tone : ch_saved.tx_tone;
+		view.temporary = view.temp != 0 || operation != RADIO_REPEATER_NORMAL;
+	}
+	view.repeater_reply_seq++;
+	changed();
+}
+#endif
+
 // A setting that retunes ends dual watch on the selected channel, as the radio core does (radio-features.md 2.1): the
 // change is made there, and the UI starts the watch again
 static void sim_tune(int pane);
@@ -2142,6 +2299,51 @@ void radio_req_tone_search(radio_tone_search_t cmd)
 	changed();
 }
 #endif
+#if CONFIG_MODE_SEARCH
+// Tools > Mode search: a search runs until a flow says what it heard (the msearch:<result> token)
+static unsigned sim_msearch_cancels;
+void radio_req_mode_search(radio_mode_search_t cmd)
+{
+	switch (cmd) {
+	case RADIO_MODE_SEARCH_START:
+		if (!view.vfo || view.state == RS_TX || view.scan != 0)
+			return;		// refused, as the radio core does
+		view.mode_search = MODE_SEARCH_RUN;
+		view.mode_search_mode = MODE_SEARCH_DMR;
+		break;
+	case RADIO_MODE_SEARCH_USE: {
+		static const uint8_t modes[MODE_SEARCH_MODES] = { RADIO_MODE_DMR, RADIO_MODE_YSF, RADIO_MODE_NXDN,
+			RADIO_MODE_P25, RADIO_MODE_M17, RADIO_MODE_NXDN, RADIO_MODE_DSTAR };
+		if (view.mode_search != MODE_SEARCH_FOUND)
+			return;
+		view.mode_search = MODE_SEARCH_IDLE;
+		ui_svc_mode(modes[view.mode_search_mode]);
+		if (view.mode_search_mode == MODE_SEARCH_DMR)
+			view.ch.color_code = (uint8_t)view.mode_search_id;
+		break;
+	}
+	default:
+		sim_msearch_cancels += view.mode_search == MODE_SEARCH_RUN;
+		view.mode_search = MODE_SEARCH_IDLE;
+		break;
+	}
+	changed();
+}
+#endif
+// Talkaround and reverse, frequencies only (the radio core's tones are tested in radioCoreTest)
+void radio_req_split(uint8_t split)
+{
+	to_selected();
+	if (view.vfo || !view.split_ok || split >= RADIO_SPLIT_COUNT || view.state == RS_TX || view.hotspot ||
+	    (split == RADIO_SPLIT_REVERSE && view.ch.mode == RADIO_MODE_DMR))
+		return;
+	retune();
+	view.split = split;
+	view.ch.rx_hz = split == RADIO_SPLIT_REVERSE ? ch_saved.tx_hz : ch_saved.rx_hz;
+	view.ch.tx_hz = split == RADIO_SPLIT_OFF ? ch_saved.tx_hz : ch_saved.rx_hz;
+	view.temporary = view.temp != 0 || split != RADIO_SPLIT_OFF;
+	changed();
+}
 void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until = 0; default_target(); changed(); }
 
 static void ptt(bool down)
@@ -2185,6 +2387,21 @@ static void ptt(bool down)
 }
 void radio_req_ptt(bool down) { ptt(down); }
 
+#if CONFIG_SCAN
+static void scan_rx_start(uint32_t id, const char *caller)
+{
+	if (view.scan != SCAN_ZONE)
+		return;
+	view.scan_phase = SCAN_PH_HOLD;
+	view.scan_heard.number = view.channel_number;
+	view.scan_heard.pos = view.zone_pos;
+	view.scan_heard.mode = view.ch.mode;
+	view.scan_heard.caller_id = id;
+	str_copy(view.scan_heard.channel, sizeof view.scan_heard.channel, view.ch.name);
+	str_copy(view.scan_heard.caller, sizeof view.scan_heard.caller, caller);
+}
+#endif
+
 static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 {
 	view.state = RS_RX;
@@ -2201,6 +2418,9 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 		strcpy(view.dmr.call.dst_name, contact_name(dst, true));
 	strncpy(view.dmr.alias, alias != NULL ? alias : "", RADIO_ALIAS_MAX);
 	rx_on = true;
+#if CONFIG_SCAN
+	scan_rx_start(src, view.dmr.call.src_name);
+#endif
 	if (!group) {
 		ui_event_t ev;
 		memset(&ev, 0, sizeof ev);
@@ -2221,6 +2441,8 @@ static void rx_end(void)
 	view.dmr.last_ms = now_ms;
 	view.state = RS_IDLE;
 	view.dmr.state = RDMR_IDLE;
+	if (view.scan == SCAN_ZONE)
+		view.scan_phase = SCAN_PH_RESUME;
 	view.dmr.alias[0] = 0;
 	view.last_rx_ms = now_ms;
 	// The reply window: PTT answers on their talkgroup (or them, privately)
@@ -2234,9 +2456,9 @@ static void rx_end(void)
 
 // ---------------- services other packages own (ui_svc.h) ----------------
 
-typedef struct { ui_msg_t m; uint32_t at; } sim_msg_t;
+typedef struct { ui_msg_t m; uint32_t at; uint16_t id; } sim_msg_t;
 static sim_msg_t inbox[8];
-static uint16_t n_inbox;
+static uint16_t n_inbox, last_msg_id;
 
 // The volume feature (a radio without a knob: the VOL key, Settings > Sound > Volume) only with the "softvol" token, so
 // the other screens look as on the radios with a knob
@@ -2275,13 +2497,16 @@ static bool ref_trim;
 // A volume knob the MCU reads (Settings > Key lock > Knob when locked) only with a "knob:<percent>" token
 static bool knob_radio;
 static bool vol_held;		// ui_svc_volume_hold: the radio ignores the volume knob
+// A hand mic speaker (Settings > Sound > Hand mic speaker, CONFIG_SPEAKER_SELECT) only with the "spksel" token: Crucible
+// builds it off, and its row at the end of Sound would move the rows the flows count from there
+static bool spk_select;
 uint32_t ui_svc_features(void)
 {
 	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
 	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
 	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF) & ~(m17_radio ? 0 : UI_FEAT_M17) &
-	       ~(dstar_radio ? 0 : UI_FEAT_DSTAR);
+	       ~(dstar_radio ? 0 : UI_FEAT_DSTAR) & ~(spk_select ? 0 : UI_FEAT_SPEAKER_SELECT);
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
 static char sim_names[UI_NAME_COUNT][17];
@@ -2308,12 +2533,29 @@ void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1])
 		 strlen(y) <= DSTAR_CALL_CHARS ? y : "");
 }
 bool ui_svc_dstar_dprs(void) { return sim_dstar_dprs; }
+// The last message and position heard, kept past their calls as radio_dstar.c keeps them (dstarrx)
+static radio_dstar_last_t sim_dstar_last;
+bool ui_svc_dstar_last(radio_dstar_last_t *out)
+{
+	*out = sim_dstar_last;
+	return true;
+}
 bool ui_svc_set_dstar_dprs(bool on)
 {
 	sim_dstar_dprs = on;
 	sim_rec.codeplug_writes++;
 	return true;
 }
+#if CONFIG_DSTAR_TX
+static bool sim_dstar_dprs_tx;	// Send D-PRS, the same way
+bool ui_svc_dstar_dprs_tx(void) { return sim_dstar_dprs_tx; }
+bool ui_svc_set_dstar_dprs_tx(bool on)
+{
+	sim_dstar_dprs_tx = on;
+	sim_rec.codeplug_writes++;
+	return true;
+}
+#endif
 #endif
 #if CONFIG_P25
 static uint32_t sim_p25_unit;	// the same for P25 (0: the DMR ID's)
@@ -2337,6 +2579,10 @@ static void sim_names_reset(void)
 	sim_names[UI_NAME_DSTAR_CALL][0] = sim_names[UI_NAME_DSTAR_SUFFIX][0] = '\0';
 #if CONFIG_DSTAR
 	sim_dstar_dprs = false;
+	memset(&sim_dstar_last, 0, sizeof sim_dstar_last);
+#if CONFIG_DSTAR_TX
+	sim_dstar_dprs_tx = false;
+#endif
 #endif
 #if CONFIG_M17
 	sim_m17_dest[0] = '\0';
@@ -2609,7 +2855,19 @@ bool ui_svc_save_channel(void)
 	if (sim_hold())
 		return sim_held;
 	sim_rec.codeplug_writes++;
+#if CONFIG_REPEATER_OPERATION
+	channel_t previous = ch_saved;
+#endif
 	ch_saved = view.ch;
+#if CONFIG_REPEATER_OPERATION
+	if (view.repeater_operation != RADIO_REPEATER_NORMAL) {
+		ch_saved.rx_hz = previous.rx_hz;
+		ch_saved.tx_hz = previous.tx_hz;
+		ch_saved.rx_tone = previous.rx_tone;
+		ch_saved.tx_tone = previous.tx_tone;
+		radio_req_clear_temporary();
+	}
+#endif
 	view.temp = 0;
 	view.temporary = false;
 	changed();
@@ -2620,6 +2878,11 @@ bool ui_svc_scan(bool on)
 	if (on && !view.vfo && view.zone_index == CODEPLUG_ZONE_ALL)
 		return true;	// as the radio core (scan_start): no zone scan in All channels, the request is dropped
 	view.scan = on ? (view.vfo ? 2 : 1) : 0;	// scan_kind_t: zone, VFO
+#if CONFIG_SCAN
+	view.scan_phase = SCAN_PH_LISTEN;
+	if (on)
+		memset(&view.scan_heard, 0, sizeof view.scan_heard);
+#endif
 	sim_scan_hear_all = on && view.dmr.hear_all_latch;
 	changed();
 	return true;
@@ -2670,12 +2933,13 @@ void ui_svc_vibrate(uint8_t vibe) { sim_rec.vibes++; sim_rec.last_vibe = vibe; }
 static bool ptt_blocked;	// ui_svc_ptt_block: the input layer keeps PTT presses from the radio
 void ui_svc_ptt_block(bool blocked) { ptt_blocked = blocked; }
 void ui_svc_volume_hold(bool hold) { vol_held = hold; }
-// txapply_<mode>: the last TX level the UI applied for that row (ui_svc_apply), -1 none: what the radio core levels to
+// txapply_*: the last transmit audio setting applied by the UI (ui_svc_apply)
 static const struct { const char *key; uint8_t id; } sim_tx_rows[] = {
 	{ "txapply_dmr", UI_SET_TX_LEVEL_DMR }, { "txapply_ysf", UI_SET_TX_LEVEL_YSF }, { "txapply_nxdn", UI_SET_TX_LEVEL_NXDN },
 	{ "txapply_p25", UI_SET_TX_LEVEL_P25 }, { "txapply_m17", UI_SET_TX_LEVEL_M17 },
+	{ "txapply_mic_input", UI_SET_MIC_INPUT },
 };
-static int32_t sim_tx_applied[sizeof sim_tx_rows / sizeof sim_tx_rows[0]] = { -1, -1, -1, -1, -1 };
+static int32_t sim_tx_applied[sizeof sim_tx_rows / sizeof sim_tx_rows[0]];
 void ui_svc_apply(uint8_t id, int32_t value)
 {
 	for (unsigned i = 0; i < sizeof sim_tx_rows / sizeof sim_tx_rows[0]; i++)
@@ -2703,6 +2967,15 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		board.radio->fm_rx_level(hal_fm_rx_level(board.radio, value));		// as ui_svc_radio.c
 }
 bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
+#if CONFIG_SCAN
+void ui_svc_scan_last_heard(void)
+{
+	if (view.scan == SCAN_ZONE && view.scan_heard.number != 0) {
+		ui_svc_scan(false);
+		radio_req_zone_pos(view.scan_heard.pos);
+	}
+}
+#endif
 // Dual watch as the radio core does it with a receiver per channel: the view stays on the selected channel (the
 // keys act on it); `tune:a` / `tune:b` move it to a channel, as the alternating receiver does when a call holds it
 // Each channel keeps its changes for now while the receiver is on the other (as radio_sm.c's dual_keep)
@@ -2794,6 +3067,7 @@ static void sim_tune(int pane)
 		view.squelch = k->squelch;
 		view.temp = k->temp;
 		view.temporary = k->temporary;
+		view.split = k->split;
 		view.dmr.hear_all_latch = k->dmr.hear_all_latch;
 		temp_target = sim_keep_target[pane];
 		default_target();
@@ -2815,8 +3089,9 @@ bool ui_svc_hear_all_side(uint8_t side)
 static uint8_t sim_receivers = 1;
 static ui_dual_rx_t sim_drx[2];
 uint8_t ui_svc_receivers(void) { return sim_receivers; }
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out)
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 {
+	(void)v;
 	if (sim_receivers < 2 || pane > 1)
 		return false;
 	*out = sim_drx[pane];
@@ -2853,18 +3128,39 @@ uint16_t ui_svc_msg_unread(void)
 		n += inbox[i].m.unread;
 	return n;
 }
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out)
+{
+	if (i >= n_inbox)
+		return 0;
+	if (out != NULL) {
+		*out = inbox[i].m;
+		out->age_ms = now_ms - inbox[i].at;
+	}
+	return inbox[i].id;
+}
+bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms)
 {
 	if (i >= n_inbox)
 		return false;
-	*out = inbox[i].m;
-	out->age_ms = now_ms - inbox[i].at;
+	*age_ms = now_ms - inbox[i].at;
 	return true;
 }
-void ui_svc_msg_read(uint16_t i) { if (i < n_inbox) inbox[i].m.unread = false; }
-bool ui_svc_msg_delete(uint16_t i)
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read)
 {
-	if (i >= n_inbox)
+	for (uint16_t i = 0; i < n_inbox; i++) {
+		if (inbox[i].id == id) {
+			if (mark_read)
+				inbox[i].m.unread = false;
+			(void)ui_svc_msg_get(i, out);
+			return i;
+		}
+	}
+	return -1;
+}
+bool ui_svc_msg_delete(uint16_t id)
+{
+	int i = ui_svc_msg_find(id, NULL, false);
+	if (i < 0)
 		return false;
 	memmove(&inbox[i], &inbox[i + 1], (n_inbox - i - 1u) * sizeof inbox[0]);
 	n_inbox--;
@@ -2878,9 +3174,10 @@ bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
 	sim_rec.tx_id = dst;
 	return true;
 }
-bool ui_svc_msg_reply(uint16_t i, const char *text)
+bool ui_svc_msg_reply(uint16_t id, const char *text)
 {
-	return i < n_inbox && ui_svc_msg_send(inbox[i].m.src, false, text);
+	int i = ui_svc_msg_find(id, NULL, false);
+	return i >= 0 && ui_svc_msg_send(inbox[i].m.src, false, text);
 }
 bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
 {
@@ -2890,6 +3187,14 @@ bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
 	strncpy(sim_rec.last_aprs_to, to, sizeof(sim_rec.last_aprs_to) - 1);
 	strncpy(sim_rec.last_text, text, sizeof(sim_rec.last_text) - 1);
 	sim_rec.last_aprs_flags = flags;
+	memmove(&aprs_sim.out[1], &aprs_sim.out[0], (APRS_SENT_MAX - 1u) * sizeof aprs_sim.out[0]);
+	aprs_msg_t *m = &aprs_sim.out[0];
+	memset(m, 0, sizeof *m);
+	strncpy(m->from, to, sizeof m->from - 1);
+	strncpy(m->text, text, sizeof m->text - 1);
+	m->ms = now_ms;
+	if (aprs_sim.n_out < APRS_SENT_MAX)
+		aprs_sim.n_out++;
 	return true;
 }
 bool ui_svc_radio_check(uint32_t id) { sim_rec.radio_checks++; check_id = id; check_due = now_ms + 800; return true; }
@@ -2940,6 +3245,11 @@ static bool sim_satellite_stop_fails;
 static bool sim_satellite_path_pending;
 static bool sim_satellite_los_pending;
 static bool sim_satellite_future_pass;
+static bool sim_satellite_clipped;
+static uint16_t sim_satellite_maximum;		// degrees
+static bool sim_satellite_now_set;		// satnow: the three below
+static unsigned sim_satellite_now_status, sim_satellite_now_aos_s;
+static int sim_satellite_now_tenths;
 static bool sim_satellite_empty;
 static uint8_t sim_satellite_missing;	// RADIO_SAT_SCAN_NO_POSITION / _NO_TIME: what the scan lacks (0: nothing)
 static uint16_t sim_satellite_tle_age_days;
@@ -3020,6 +3330,8 @@ bool ui_svc_satellite_select(uint8_t index)
 	return true;
 }
 
+static uint16_t sim_satellite_azimuth;
+static uint8_t sim_satellite_elevation;
 static bool dual_paused;	// a session paused dual watch (radio_sm_satellite_prepare); sim_reset clears it
 
 bool ui_svc_satellite_track(bool enabled, uint8_t index)
@@ -3102,9 +3414,17 @@ bool ui_svc_satellite_view(radio_satellite_view_t *pass)
 	pass->aos_in_s = satellite_view.tracking.tracking && sim_satellite_future_pass ? 61u : 0u;
 	pass->los_in_s = satellite_view.tracking.tracking ? (sim_satellite_future_pass ? 121u :
 			sim_satellite_los_pending ? 0u : 5500u) : 0u;
-	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? 360u : 0u;
+	pass->horizon_clipped = pass->valid && sim_satellite_clipped;
+	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? (uint16_t)(sim_satellite_maximum * 10u) : 0u;
 	// Below the horizon before a future pass, as the tracker reports it (signed, service.c)
-	pass->elevation_tenths = !satellite_view.tracking.tracking ? 0 : sim_satellite_future_pass ? -124 : 330;
+	pass->elevation_tenths = !satellite_view.tracking.tracking ? 0 : sim_satellite_future_pass ? -124 :
+	                         sim_satellite_elevation * 10;
+	if (sim_satellite_now_set && satellite_view.tracking.tracking) {
+		pass->tracking.status = (uint8_t)sim_satellite_now_status;
+		pass->aos_in_s = sim_satellite_now_aos_s;
+		pass->elevation_tenths = (int16_t)sim_satellite_now_tenths;
+		pass->visible_now = pass->valid && sim_satellite_now_aos_s == 0u && sim_satellite_now_tenths >= 0;
+	}
 	return true;
 }
 
@@ -3191,7 +3511,7 @@ bool ui_svc_satellite_path(satellite_path_view_t *path)
 	};
 	memcpy(path->points, points, sizeof(points));
 	path->count = sizeof(points) / sizeof(points[0]);
-	path->azimuth_deg = 60u;
+	path->azimuth_deg = sim_satellite_azimuth;
 	return true;
 }
 
@@ -3287,6 +3607,9 @@ static void add_message(uint32_t src, const char *text)
 	memmove(&inbox[1], &inbox[0], n_inbox * sizeof inbox[0]);
 	n_inbox++;
 	memset(&inbox[0], 0, sizeof inbox[0]);
+	if (++last_msg_id > DMR_DATA_INBOX_ID_MAX)
+		last_msg_id = 1;
+	inbox[0].id = last_msg_id;
 	inbox[0].m.src = src;
 	inbox[0].m.unread = true;
 	inbox[0].at = now_ms;
@@ -3403,10 +3726,12 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	parrot_sim_result = P25_CAL_OK;
 #endif
 	sim_caller_database = false;
+	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_default = 4;
 	// The TX levels and mic input start fresh each run: a flow's stepping doesn't reach the next radio
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_INPUT - UI_SET_RAM_COUNT] = 0;
-	sim_late[UI_SET_MIC_AUTO - UI_SET_RAM_COUNT] = 1;	// Mic input auto on, as a new radio starts
+	sim_late[UI_SET_MIC_AUTO - UI_SET_RAM_COUNT] = CONFIG_MIC_AUTO;	// the firmware default
 	// The signaling tone chains start empty each run, as a new radio's: the sig-chain flows edit them
 	for (unsigned i = 0; i < 30; i++) {
 		sim_late[UI_SET_SIG_HZ + i - UI_SET_RAM_COUNT] = sim_late[UI_SET_SIG_MS + i - UI_SET_RAM_COUNT] = 0;
@@ -3427,6 +3752,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_SCAN_DELAY_MS - UI_SET_RAM_COUNT] = RADIO_SCAN_DELAY_MS;	// the radio core's default
 	sim_late[UI_SET_SCAN_RESUME - UI_SET_RAM_COUNT] = SCAN_RESUME_CARRIER;		// its defaults too
 	sim_late[UI_SET_SCAN_HOLD_S - UI_SET_RAM_COUNT] = RADIO_SCAN_HOLD_S;
+	sim_late[UI_SET_SCAN_DISPLAY - UI_SET_RAM_COUNT] = 0;
+	sim_late[UI_SET_P25_RX_SMOOTHING - UI_SET_RAM_COUNT] = 0;
+	sim_late[UI_SET_GPS_FIX_BEEP - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_SAT_SQUELCH - UI_SET_RAM_COUNT] = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch: Open
 	sim_late[UI_SET_P25_NAC - UI_SET_RAM_COUNT] = SETTINGS_P25_NAC;	// the P25 radio default: NAC 293, group 1
 	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
@@ -3435,6 +3763,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	// The Experimental squelch Off, its On-Manual floors as the radio core fills them before a floor was learned
 	sim_late[UI_SET_TONE_HOLD - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_SQL_FLOOR_VHF - UI_SET_RAM_COUNT] = sim_late[UI_SET_SQL_FLOOR_UHF - UI_SET_RAM_COUNT] = RADIO_FLOOR_SEED_DBM;
+#if CONFIG_VOICE_PROMPTS
+	ui_svc_ram_set(UI_SET_VOICE_PROMPTS, 0);		// Voice prompts Off, Callsigns as letters, as a new radio starts
+	sim_late[UI_SET_CALLSIGNS - UI_SET_RAM_COUNT] = 0;
+#endif
 	ui_svc_ram_set(UI_SET_AGC_RX_AUTO, 1);	// Digital AGC: both switches On, as a new radio starts
 	ui_svc_ram_set(UI_SET_AGC_TX_AUTO, 1);
 	emergency_on = false;
@@ -3465,11 +3797,13 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_gps = SIM_GPS_NONE;
 	board.bands = bands;
 	board.band_count = sizeof bands / sizeof bands[0];
+	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_default = 4;
 	power.supply_mv = NULL;
 	board.variant_mismatch = NULL;
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
 	board.quick_label = map == SIM_MAP_P ? "P1" : NULL;
-	board.context_label = map == SIM_MAP_P ? "P2" : NULL;
+	board.context_label = map == SIM_MAP_P || map == SIM_MAP_D ? "P2" : NULL;
 	cur_map = map;
 	gfx_init(&disp);
 	gfx_invalidate();
@@ -3478,6 +3812,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&sim_rec, 0, sizeof sim_rec);
 #if CONFIG_TONE_SEARCH
 	sim_tsearch_cancels = 0;
+#endif
+#if CONFIG_MODE_SEARCH
+	sim_msearch_cancels = 0;
 #endif
 	for (unsigned i = 0; i < sizeof sim_tx_applied / sizeof sim_tx_applied[0]; i++)
 		sim_tx_applied[i] = -1;
@@ -3496,6 +3833,11 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_satellite_path_pending = false;
 	sim_satellite_los_pending = false;
 	sim_satellite_future_pass = false;
+	sim_satellite_clipped = false;
+	sim_satellite_maximum = 36u;
+	sim_satellite_now_set = false;
+	sim_satellite_azimuth = 60u;
+	sim_satellite_elevation = 33u;
 	sim_satellite_empty = false;
 	sim_satellite_missing = 0;
 	sim_satellite_tle_age_days = 1u;
@@ -3525,9 +3867,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.zone_index = 0;
 	view.zone_pos = 2;	// 3 COUNTY DMR
 	n_inbox = 0;
+	last_msg_id = 0;
 	hotspot_on = hotspot_cool = rx_on = usb_net = usb_up = false;
 #if CONFIG_HOTSPOT_AIR
-	hotspot_m17 = hotspot_nxdn = hotspot_ysf = false;
+	hotspot_m17 = hotspot_nxdn = hotspot_ysf = hotspot_dstar = false;
 #endif
 	hs_rx = false;
 	hs_src[0] = hs_dst[0] = '\0';
@@ -3552,12 +3895,17 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	check_due = 0;
 	ptt_up_at = 0;
 	battery = 84;
+	battery_load = -1;
+	view.battery_pct = battery;	// the radio core's first reading, as battery_poll publishes it
 	now_ms = 1000;
 	ui_svc_setting_set(UI_SET_MASTER_POWER, -1);
 	load_channel();
 	soft_volume = false;
+	no_listen_list = false;
+	ui_svc_setting_set(UI_SET_REPLY_S, 10);	// "reply:N" ends with the script (the stub's default)
 	view.volume = -1;	// no level passed on yet (power-up)
 	view.sq_force = RADIO_SAT_SQUELCH_NONE;	// the radio's own squelch, as radio_sm_init sets it (no satellite session)
+	view.volume_b = -1;	// one knob, until a "knobb" token
 	view.volume_src = RVOL_KNOB;
 	bcast_rx = false;
 	p25_radio = false;
@@ -3601,12 +3949,18 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_click_suppress = true;
 	sim_speakers = 0;
 	ref_trim = false;
+	spk_select = false;
 	knob_radio = false;
 	vol_held = false;
 	ui_svc_setting_set(UI_SET_KNOB_WHEN_LOCKED, 1);
 	ui_svc_setting_set(UI_SET_KNOB_HOME, UI_KNOB_CHANNEL);
 	ui_svc_setting_set(UI_SET_KNOB_STICKY, 0);
 	ui_svc_setting_set(UI_SET_KNOB_JOB, UI_KNOB_CHANNEL);
+	ui_svc_setting_set(UI_SET_MENU_LIST, 0);
+	ui_svc_setting_set(UI_SET_HOME_KEYS, 0);
+	for (unsigned id = 0; id < UI_SET_COUNT; id++)
+		if (ui_home_fn_slot((uint8_t)id) >= 0)
+			ui_svc_setting_set((uint8_t)id, ui_home_fn_default(ui_home_fn_slot((uint8_t)id)));
 	board.hwopts = NULL;
 	board.hwopt_count = 0;
 	hwopt_val[0] = HWOPT_NONE;
@@ -3623,6 +3977,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LON, 0);
 	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 0);
+	ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 0);
 	ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 600);	// settings a flow changes start from their defaults
 	ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 0);
 	ui_svc_setting_set(UI_SET_ARS_SERVER, 0);
@@ -3703,10 +4058,16 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "labelkey", ACT_TALK_LABEL },
 	{ "skipkey", ACT_SCAN_SKIP },
 	{ "monkey", ACT_MONITOR_TOGGLE },
+	{ "splitkey", ACT_SPLIT },
+	{ "dgid+", ACT_YSF_DGID_UP }, { "dgid-", ACT_YSF_DGID_DOWN },	// side keys set to DG-ID up / down
 	{ "volkey", ACT_VOLUME },
 	{ "knobkey", ACT_KNOB_ZONE },		// a side key set to Knob: zones
 	{ "selkey", ACT_SELECTOR_TOGGLE },		// a side key set to Selector toggle
 	{ "satkey", ACT_SATELLITE },		// a side key set to Satellite
+#if CONFIG_REPEATER_OPERATION
+	{ "talkaround", ACT_TALKAROUND }, { "reverse", ACT_REPEATER_REVERSE },
+#endif
+	{ "tgnext", ACT_TG_NEXT }, { "tgprev", ACT_TG_PREV },	// side keys set to Next / Previous talkgroup
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
 };
@@ -3813,7 +4174,9 @@ static bool on_map(uint8_t action, bool lng)
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
 	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_KNOB_ZONE ||
-	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE)
+	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE || action == ACT_TG_NEXT || action == ACT_TG_PREV ||
+	    action == ACT_TALKAROUND || action == ACT_REPEATER_REVERSE ||
+	    action == ACT_SPLIT || action == ACT_YSF_DGID_UP || action == ACT_YSF_DGID_DOWN)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -3850,6 +4213,10 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		return press_built(K_VOL, lng, "VOL", err, len);
 	if (strcmp(name, "mp5") == 0 || strcmp(name, "mp6") == 0 || strcmp(name, "mp7") == 0)
 		return press_built((uint8_t)(K_MIC_B + (name[2] - '5')), lng, name, err, len);
+	// "bsk1"-"bsk3": side key 1-3 itself, with what the key map built from the slots sends (a function the user set
+	// in Settings > Keys or a CPS wrote)
+	if (strcmp(name, "bsk1") == 0 || strcmp(name, "bsk2") == 0 || strcmp(name, "bsk3") == 0)
+		return press_built((uint8_t)(K_SK1 + (name[3] - '1')), lng, name, err, len);
 #endif
 	// "sk2": the key itself, whatever the key map gives it (keys[] are actions, which any side key can send)
 	if (strcmp(name, "sk2") == 0) {
@@ -3960,18 +4327,31 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);
 	else if (strcmp(key, "txpriv") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_private);
 	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
+	else if (strcmp(key, "tgmanual") == 0) snprintf(got, sizeof got, "%u", view.dmr.target_manual);	// for now (D2)
 	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
 	else if (strcmp(key, "locked") == 0) snprintf(got, sizeof got, "%u", s.locked);
 	else if (strcmp(key, "knob") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_HOME));
 	else if (strcmp(key, "knobjob") == 0) snprintf(got, sizeof got, "%u", ui_st.knob);	// the knob's job now
 	else if (strcmp(key, "knobsticky") == 0)
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_STICKY));
+#if MENU_GRID_ICONS
+	else if (strcmp(key, "menugrid") == 0) snprintf(got, sizeof got, "%u", ui_grid_on());
+#endif
+	else if (strcmp(key, "numkeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_KEYS));
+	else if (strncmp(key, "numhold", 7) == 0 && key[7] >= '1' && key[7] <= '9')
+		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)(UI_SET_HOME_HOLD + key[7] - '1')));
+	else if (strncmp(key, "numkey", 6) == 0 && key[6] >= '1' && key[6] <= '9')
+		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + key[6] - '1')));
 	else if (strcmp(key, "knobsaved") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_JOB));
 	else if (strcmp(key, "knobzone") == 0) snprintf(got, sizeof got, "%u", ui_st.knob == UI_KNOB_ZONE);	// the knob steps zones
 #if CONFIG_TONE_SEARCH
 	else if (strcmp(key, "tsearch") == 0) snprintf(got, sizeof got, "%u", view.tone_search);	// tone_search_phase_t
 	else if (strcmp(key, "tscancel") == 0) snprintf(got, sizeof got, "%u", sim_tsearch_cancels);
 	else if (strcmp(key, "rxtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.rx_tone.type, view.ch.rx_tone.value);
+#endif
+#if CONFIG_MODE_SEARCH
+	else if (strcmp(key, "msearch") == 0) snprintf(got, sizeof got, "%u", view.mode_search);	// mode_search_phase_t
+	else if (strcmp(key, "mscancel") == 0) snprintf(got, sizeof got, "%u", sim_msearch_cancels);
 #endif
 	else if (strcmp(key, "speakers") == 0) snprintf(got, sizeof got, "%u", sim_speakers);
 	else if (strcmp(key, "fmrx") == 0) snprintf(got, sizeof got, "%d", sim_fm_rx);
@@ -4040,6 +4420,8 @@ static bool check(const char *kv, char *err, size_t len)
 #endif
 	else if (strcmp(key, "longpress") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.long_press_ms);
 	else if (strcmp(key, "monitor") == 0) snprintf(got, sizeof got, "%u", view.monitor);
+	else if (strcmp(key, "split") == 0) snprintf(got, sizeof got, "%u", view.split);	// RADIO_SPLIT_*
+	else if (strcmp(key, "txhz") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.tx_hz);
 	else if (strcmp(key, "beeps") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.beeps);
 	else if (strcmp(key, "beep") == 0) snprintf(got, sizeof got, "%u", sim_rec.last_beep);	// ui_beep_t
 	else if (strcmp(key, "vibes") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.vibes);
@@ -4092,8 +4474,11 @@ static bool check(const char *kv, char *err, size_t len)
 			if (strstr(live[i].s, want) != NULL)
 				snprintf(got, sizeof got, "shown in \"%s\"", live[i].s);
 	}
+	else if (strcmp(key, "battery") == 0) snprintf(got, sizeof got, "%u", s.battery_pct);	// the strip's percent
 	else if (strcmp(key, "volbar_at") == 0) snprintf(got, sizeof got, "%s", s.volbar_top ? "top" : "bottom");
 	else if (strcmp(key, "volbar") == 0) snprintf(got, sizeof got, "%d", s.volbar);	// the knob's bar, -1 = none
+	else if (strcmp(key, "volbar_b") == 0) snprintf(got, sizeof got, "%d", s.volbar_b);	// side B's, stacked; -1 = one bar
+	else if (strcmp(key, "volbar_side") == 0) snprintf(got, sizeof got, "%s", s.volbar_side ? "b" : "a");	// the side marked
 	else if (strcmp(key, "pttblock") == 0) snprintf(got, sizeof got, "%u", ptt_blocked);
 	else if (strcmp(key, "poweroff") == 0) snprintf(got, sizeof got, "%u", ui_app_power_off_due());
 	else if (strcmp(key, "wake") == 0) snprintf(got, sizeof got, "%u", ui_app_take_wake());	// the backlight asked for
@@ -4107,6 +4492,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "scan_delay") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_DELAY_MS));
 	else if (strcmp(key, "scan_resume") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_RESUME));
 	else if (strcmp(key, "scan_hold") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_HOLD_S));
+	else if (strcmp(key, "mic_input") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_MIC_INPUT));
+	else if (strcmp(key, "p25_rx_smoothing") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_P25_RX_SMOOTHING));
+	else if (strcmp(key, "scan_display") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_DISPLAY));
 	else if (strcmp(key, "radio_tot") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tot_s);
 	else if (strcmp(key, "radio_backlight") == 0) snprintf(got, sizeof got, "%ld", (long)sim_rec.backlight_s);
 	else if (strcmp(key, "count") == 0) snprintf(got, sizeof got, "%u", s.count);
@@ -4134,6 +4522,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "aprs_ssid") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.ssid);
 	else if (strcmp(key, "pos_lat") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LAT));
 	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
+	else if (strcmp(key, "pos_ysf") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_YSF_CALLS));
 	else if (strcmp(key, "pos_dmrgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_DMR_CALLS));
 	else if (strcmp(key, "aprs_kiss") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.kiss);
 #if CONFIG_DMR_ROAMING
@@ -4326,6 +4715,18 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		return true;
 	}
+	if (strcmp(t, "numkeys") == 0 && arg != NULL) {	// Settings > Keys > Number keys
+		ui_svc_setting_set(UI_SET_HOME_KEYS, strcmp(arg, "shortcuts") == 0);
+		ui_apply_setting(UI_SET_HOME_KEYS, strcmp(arg, "shortcuts") == 0);
+		return true;
+	}
+	if ((strcmp(t, "numkey") == 0 || strcmp(t, "numhold") == 0) && arg != NULL && arg[0] >= '1' && arg[0] <= '9' && arg[1] == ',') {
+		if (!ui_svc_setting_set((uint8_t)((t[3] == 'h' ? UI_SET_HOME_HOLD : UI_SET_HOME_FN) + arg[0] - '1'), atoi(arg + 2))) {
+			snprintf(err, len, "numkey: not offered, %s", arg);
+			return false;
+		}
+		return true;
+	}
 	if (strcmp(t, "scandelay") == 0 && arg != NULL) {	// the debug link's SETTING 8: any wait, not only the menu's
 		if (!ui_svc_setting_set(UI_SET_SCAN_DELAY_MS, atoi(arg))) {
 			snprintf(err, len, "scandelay: out of range, %s", arg);
@@ -4334,12 +4735,38 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+#if CONFIG_SCAN
+	if (strcmp(t, "scandisplay") == 0 && arg != NULL) {
+		int32_t value = strcmp(arg, "last") == 0;
+		ui_svc_setting_set(UI_SET_SCAN_DISPLAY, value);
+		ui_apply_setting(UI_SET_SCAN_DISPLAY, value);
+		return true;
+	}
+	if (strcmp(t, "scanhop") == 0 && arg != NULL && view.scan == SCAN_ZONE) {
+		// Move the scan to the next position supplied by the flow, after the resume wait.
+		radio_req_zone_pos((uint16_t)(atoi(arg) - 1));
+		view.scan_phase = SCAN_PH_LISTEN;
+		advance(100);
+		return true;
+	}
+#endif
 	if (strcmp(t, "scanhold") == 0 && arg != NULL) {	// the debug link's SETTING 7
 		if (!ui_svc_setting_set(UI_SET_SCAN_HOLD_S, atoi(arg))) {
 			snprintf(err, len, "scanhold: out of range, %s", arg);
 			return false;
 		}
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "nolist") == 0) {
+		no_listen_list = true;
+		return true;
+	}
+	if (strcmp(t, "reply") == 0 && arg != NULL) {	// Settings > Talk & listen > Reply window, in seconds
+		if (!ui_svc_setting_set(UI_SET_REPLY_S, atoi(arg))) {
+			snprintf(err, len, "reply: bad %s", arg);
+			return false;
+		}
 		return true;
 	}
 	if (strcmp(t, "hints") == 0 && arg != NULL) {	// Settings > Display > Hint row
@@ -4371,6 +4798,15 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "autotxend") == 0) {
 		ptt(false);
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "monholddown") == 0 || strcmp(t, "monholdup") == 0) {	// a side key set to Monitor (hold), held
+		bool down = t[7] == 'd';
+		if (down)
+			presses++;
+		input_event_t ev = { ACT_MONITOR_HOLD, down ? GESTURE_DOWN : GESTURE_UP, 0 };
+		ui_app_key(&ev);	// the UI sends the requests (ui_app.c monitor_hold_key)
 		advance(200);
 		return true;
 	}
@@ -4687,7 +5123,7 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
 		return true;
 	}
-#if UI_AIR_CONV
+#if UI_AIR_CONV || CONFIG_DMR_AES
 	if (strcmp(t, "chmode") == 0) {		// chkind's channel, loaded in its own mode (dual watch hops onto it)
 		unsigned n = 0;
 		char k[8] = "";
@@ -4705,13 +5141,17 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_rec.codeplug_writes--;	// the codeplug as found
 		return true;
 	}
-	if (strcmp(t, "chkind") == 0) {		// stored channel n is a P25, NXDN, YSF or M17 channel: its tag, over a stand-in record
+	// Stored channel n (0 = the current one) is a P25, NXDN, YSF, M17, D-STAR or AES channel: its tag, over a stand-in
+	// record
+	if (strcmp(t, "chkind") == 0) {
 		unsigned n = 0;
 		char k[8] = "";
 		channel_t c;
 		int end = 0;
-		if (arg == NULL || sscanf(arg, "%u,%7[^,]%n", &n, k, &end) != 2 ||
-		    !codeplug_channel((uint16_t)n, &c)) {
+		bool parsed = arg != NULL && sscanf(arg, "%u,%7[^,]%n", &n, k, &end) == 2;
+		if (n == 0)
+			n = view.channel_number;
+		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -4721,7 +5161,8 @@ static bool run_token(char *t, char *err, size_t len)
 				if (*ch == '_')
 					*ch = ' ';
 		}
-		c.kind = strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
+		c.kind = strcmp(k, "aes") == 0 ? CODEPLUG_KIND_DMR_AES : strcmp(k, "trunk") == 0 ? CODEPLUG_KIND_P25_TRUNK :
+			 strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
 			 strcmp(k, "m17") == 0 ? CODEPLUG_KIND_M17 : strcmp(k, "dstar") == 0 ? CODEPLUG_KIND_DSTAR :
 			 CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
@@ -4816,6 +5257,26 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
+#if CONFIG_YSF_POSITION
+	if (strcmp(t, "ysfpos") == 0) {		// the YSF caller's position: lat,lon in 1e-7 degree[,meters,bearing from ours]
+		long lat, lon;
+		unsigned dist = 0, bearing = 0;
+		int n = arg != NULL ? sscanf(arg, "%ld,%ld,%u,%u", &lat, &lon, &dist, &bearing) : 0;
+		if (n != 2 && n != 4) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		view.ysf.pos = true;
+		view.ysf.lat = (int32_t)lat;
+		view.ysf.lon = (int32_t)lon;
+		view.ysf.range = n == 4;
+		view.ysf.dist_m = dist;
+		view.ysf.bearing = (uint16_t)bearing;
+		changed();
+		advance(300);
+		return true;
+	}
+#endif
 	if (strcmp(t, "ysfrx") == 0) {
 		char call[RADIO_YSF_CALL_LEN + 1] = "";
 		unsigned dgid = 0;
@@ -4844,6 +5305,14 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
+#if CONFIG_DSTAR_TX
+	if (strcmp(t, "dstarnocall") == 0) {	// no callsign to send as (radio_dstar.h): PTT would be refused
+		view.dstar.flags |= RADIO_DSTAR_NO_CALL;
+		changed();
+		advance(100);
+		return true;
+	}
+#endif
 	if (strcmp(t, "dstarrx") == 0) {	// a D-STAR call: my,ur[,suffix[,rpt1[,msg[,lat,lon]]]]
 		char my[9] = "", ur[9] = "", sfx[5] = "", rpt1[9] = "", msg[21] = "";
 		long lat = 0, lon = 0;
@@ -4855,10 +5324,14 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		for (char *p = msg; *p; p++)
 			*p = *p == '_' ? ' ' : *p;
+		if (strcmp(msg, "-") == 0)
+			msg[0] = '\0';	// no message
 		for (char *p = rpt1; *p; p++)
 			*p = *p == '_' ? ' ' : *p;
+		uint8_t keep = view.dstar.flags & RADIO_DSTAR_NO_CALL;	// a setting, not the call's
+
 		memset(&view.dstar, 0, sizeof view.dstar);
-		view.dstar.flags = (uint8_t)(RADIO_DSTAR_ON | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HDR |
+		view.dstar.flags = (uint8_t)(keep | RADIO_DSTAR_ON | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HDR |
 					     (n >= 4 && strcmp(rpt1, "-") != 0 ? RADIO_DSTAR_RPT : 0) |
 					     (n >= 7 ? RADIO_DSTAR_POS : 0));
 		strcpy(view.dstar.my, my);
@@ -4870,6 +5343,18 @@ static bool run_token(char *t, char *err, size_t len)
 		strcpy(view.dstar.msg, msg);
 		view.dstar.lat_e7 = (int32_t)lat;
 		view.dstar.lon_e7 = (int32_t)lon;
+		if (msg[0] != '\0') {
+			strcpy(sim_dstar_last.msg, msg);
+			strcpy(sim_dstar_last.msg_my, my);
+			sim_dstar_last.msg_ms = now_ms;
+		}
+		if (n >= 7) {
+			sim_dstar_last.pos = true;
+			strcpy(sim_dstar_last.pos_my, my);
+			sim_dstar_last.lat_e7 = (int32_t)lat;
+			sim_dstar_last.lon_e7 = (int32_t)lon;
+			sim_dstar_last.pos_ms = now_ms;
+		}
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
@@ -4936,8 +5421,8 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #if CONFIG_P25_TRUNK
 	if (strcmp(t, "p25t") == 0) {
-		unsigned st = 0, tg = 0, reg = 0, tx = 0, why = 0;
-		if (arg == NULL || sscanf(arg, "%u,%u,%u,%u,%u", &st, &tg, &reg, &tx, &why) < 1 ||
+		unsigned st = 0, tg = 0, reg = 0, tx = 0, why = 0, p2 = 0;
+		if (arg == NULL || sscanf(arg, "%u,%u,%u,%u,%u,%u", &st, &tg, &reg, &tx, &why, &p2) < 1 ||
 		    st > RADIO_P25_TRUNK_VOICE) {
 			snprintf(err, len, "bad %s", t);
 			return false;
@@ -4948,6 +5433,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.p25.flags = RADIO_P25_ON | (tx ? RADIO_P25_TRUNK_TX : 0);
 		view.p25.trunk = (uint8_t)st;
 		view.p25.treg = (uint8_t)reg;
+		view.p25.p2 = (uint8_t)p2;
 		view.p25.dst = tg;
 		if (why) {
 			view.state = RS_TX_DENIED;
@@ -4972,12 +5458,17 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "fmrx") == 0) {		// an FM signal opens the squelch; fmrxend closes it
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
+#if CONFIG_SCAN
+		scan_rx_start(0, "");
+#endif
 		changed();
 		advance(300);
 		return true;
 	}
 	if (strcmp(t, "fmrxend") == 0) {
 		view.state = RS_IDLE;
+		if (view.scan == SCAN_ZONE)
+			view.scan_phase = SCAN_PH_RESUME;
 		view.last_rx_ms = now_ms;
 		changed();
 		advance(200);
@@ -5061,6 +5552,22 @@ static bool run_token(char *t, char *err, size_t len)
 			aprs_sim.cfg.freq_hz = 144930000;
 		return true;
 	}
+	if (strcmp(t, "aprssent") == 0 && arg != NULL) {	// aprssent:CALL,state,text: an APRS message sent, the state as aprs_sent_state_t
+		char to[11] = "", text[68] = "";
+		unsigned state = 0;
+		if (sscanf(arg, "%10[^,],%u,%67[^\n]", to, &state, text) < 2)
+			return false;
+		for (char *p = text; *p; p++)
+			*p = *p == '_' ? ' ' : *p;
+		ui_svc_aprs_send_message(to, text, 0);
+		sim_rec.messages_sent--;	// not from the UI
+		aprs_sim.out[0].state = (uint8_t)state;
+		return true;
+	}
+	if (strcmp(t, "aprsstate") == 0 && arg != NULL) {	// aprsstate:N: the newest message sent is in this state now
+		aprs_sim.out[0].state = (uint8_t)atoi(arg);
+		return true;
+	}
 	if (strcmp(t, "crash") == 0 && arg != NULL) {	// crash:on, crash:ask, crash:auto (see crash_sim)
 		crash_sim.have = true;
 		crash_sim.seen = crash_sim.sent = false;
@@ -5110,16 +5617,25 @@ static bool run_token(char *t, char *err, size_t len)
 		hotspot_m17 = strcmp(arg, "m17") == 0;
 		hotspot_nxdn = strcmp(arg, "nxdn") == 0;
 		hotspot_ysf = strcmp(arg, "ysf") == 0;
-		hotspot_on = hotspot_on || hotspot_m17 || hotspot_nxdn || hotspot_ysf;
+		hotspot_dstar = strcmp(arg, "dstar") == 0;
+		hotspot_on = hotspot_on || hotspot_m17 || hotspot_nxdn || hotspot_ysf || hotspot_dstar;
 #endif
 		if (hotspot_on && view.scan != 0)
 			view.scan = 0;	// as the radio core: hotspot mode ends any scan, dual watch too
 		advance(300);
 		return true;
 	}
+	if (strcmp(t, "menulist") == 0) {	// Menu style: List
+		ui_svc_setting_set(UI_SET_MENU_LIST, 1);
+		ui_apply_setting(UI_SET_MENU_LIST, 1);
+		return true;
+	}
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
+#if MENU_GRID_ICONS
+		ui_grid_set(true);	// as a radio starts, before its settings are read
+#endif
 		ui_app_init();
 		advance(200);
 		return true;
@@ -5246,6 +5762,11 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(1100);
 		return true;
 	}
+	if (strcmp(t, "battery-load") == 0 && arg != NULL) {	// only the board's own reading; the core's stays
+		battery_load = (int16_t)atoi(arg);
+		advance(1100);
+		return true;
+	}
 	if (strcmp(t, "battery") == 0 && arg != NULL) {
 		battery = (uint8_t)atoi(arg);
 		view.battery_pct = battery;
@@ -5265,6 +5786,30 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		return true;
 	}
+#if CONFIG_MODE_SEARCH
+	if (strcmp(t, "msearch") == 0 && arg != NULL) {
+		// A running search: msearch:<mode> tries it, msearch:<mode>,<id> finds it, msearch:none ends without one
+		static const char *const modes[MODE_SEARCH_MODES] = { "dmr", "ysf", "nxdn", "p25", "m17", "nxdn9600", "dstar" };
+		if (view.mode_search == MODE_SEARCH_RUN) {
+			const char *id = strchr(arg, ',');
+			size_t n = id != NULL ? (size_t)(id - arg) : strlen(arg);
+			for (uint8_t m = 0; m < MODE_SEARCH_MODES; m++) {
+				if (strlen(modes[m]) == n && strncmp(arg, modes[m], n) == 0)
+					view.mode_search_mode = m;
+			}
+			if (id != NULL) {
+				view.mode_search = MODE_SEARCH_FOUND;
+				view.mode_search_id = (uint16_t)strtoul(id + 1, NULL, 0);
+				view.mode_search_ts = view.mode_search_mode == MODE_SEARCH_DMR ? 2 : 0;
+			} else if (strcmp(arg, "none") == 0) {
+				view.mode_search = MODE_SEARCH_NONE;
+			}
+		}
+		changed();
+		step();
+		return true;
+	}
+#endif
 #if CONFIG_TONE_SEARCH
 	if (strcmp(t, "tsearch") == 0 && arg != NULL) {
 		// A running search hears something: tsearch:check (a carrier), tsearch:found (100.0 Hz, or D023N in a DCS
@@ -5310,6 +5855,13 @@ static bool run_token(char *t, char *err, size_t len)
 			view.volume = level;
 			view.volume_src = soft_volume ? RVOL_SOFT : t[0] == 'k' ? RVOL_KNOB : RVOL_OVERRIDE;
 		}
+		changed();
+		step();
+		return true;
+	}
+	if (strcmp(t, "knobb") == 0 && arg != NULL) {
+		// A second knob, side B's (hal_power_t.volume_b): its position as the radio core passes it on
+		view.volume_b = (int8_t)atoi(arg);
 		changed();
 		step();
 		return true;
@@ -5396,6 +5948,10 @@ static bool run_token(char *t, char *err, size_t len)
 		ui_svc_setting_set(UI_SET_POS_FORMAT, (int32_t)strtol(arg, NULL, 10));
 		return true;
 	}
+	if (strcmp(t, "spksel") == 0) {		// this radio has a hand mic speaker (hal_radio_t.speaker_select)
+		spk_select = true;
+		return true;
+	}
 	if (strcmp(t, "trim") == 0) {		// this radio has a reference trim (hal_radio_t.ref_trim)
 		ref_trim = true;
 		return true;
@@ -5413,6 +5969,21 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "channels") == 0 && arg != NULL && strcmp(arg, "full") == 0) {
 		full_channels = true;
+		changed();
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "ctts") == 0 && arg != NULL) {	// contact 1 (every channel's TX contact) with a timeslot override
+		unsigned long ts = strtoul(arg, NULL, 10);
+		contact_t c;
+		if (ts < 1 || ts > 2 || n_ct_edits == SIM_CONTACT_EDITS || !codeplug_contact(1, &c)) {
+			snprintf(err, len, "ctts: 1 or 2");
+			return false;
+		}
+		c.timeslot = (uint8_t)ts;
+		sim_ct_edits[n_ct_edits].index = 1;
+		sim_ct_edits[n_ct_edits].c = c;
+		n_ct_edits++;
 		changed();
 		advance(200);
 		return true;
@@ -5487,6 +6058,39 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(100);
 		return true;
 	}
+	if (strcmp(t, "satpos") == 0 && arg != NULL) {
+		unsigned az, el;
+		char extra;
+		if (sscanf(arg, "%u,%u%c", &az, &el, &extra) != 2 || az >= 360u || el > 90u) {
+			snprintf(err, len, "expected satellite azimuth 0..359 and elevation 0..90");
+			return false;
+		}
+		sim_satellite_azimuth = (uint16_t)az;
+		sim_satellite_elevation = (uint8_t)el;
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "satnow") == 0 && arg != NULL) {
+		char extra;
+		if (sscanf(arg, "%u,%u,%d%c", &sim_satellite_now_status, &sim_satellite_now_aos_s,
+			   &sim_satellite_now_tenths, &extra) != 3) {
+			snprintf(err, len, "expected satellite status, seconds to its pass and elevation in tenths");
+			return false;
+		}
+		sim_satellite_now_set = true;
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "satmax") == 0 && arg != NULL) {
+		sim_satellite_maximum = (uint16_t)atoi(arg);
+		return true;
+	}
+	if (strcmp(t, "satclipped") == 0) {
+		sim_satellite_clipped = true;
+		return true;
+	}
 	if (strcmp(t, "satstopfail") == 0) {
 		sim_satellite_stop_fails = true;
 		return true;
@@ -5508,6 +6112,15 @@ static bool run_token(char *t, char *err, size_t len)
 		view.power = (uint8_t)atoi(arg);
 		changed();
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "powercfg") == 0 && arg != NULL) {
+		unsigned count, factory;
+		if (sscanf(arg, "%u,%u", &count, &factory) != 2 || count == 0 ||
+		    count > sizeof power_names / sizeof power_names[0] || factory >= count)
+			return false;
+		board.power_count = (uint8_t)count;
+		board.power_default = (uint8_t)factory;
 		return true;
 	}
 	if (strcmp(t, "expect") == 0 && arg != NULL)

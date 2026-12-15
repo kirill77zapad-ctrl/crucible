@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 David Behnke
+# The steps that put the radio in update mode, in the words of ADR 001 (tools/crucible_site.py update_mode), from
+# board.toml [flash.bootloader] (MENU and EXIT while the power comes on). Both MCU versions use the same keys
+steps = [
+	"Disconnect the power cable from the radio.",
+	"Connect the USB programming cable to the radio and to the computer.",
+	"Push and hold MENU and EXIT.",
+	"Connect the power cable again. If the radio does not come on, set it to ON.",
+	"Release the keys when the update screen shows.",
+]

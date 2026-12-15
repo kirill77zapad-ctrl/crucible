@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // room commands and replies (ysf_wx.h, docs/spec/ysf.md 9)
 #include "ysf/ysf_wx.h"
 
@@ -217,8 +218,9 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 	if (h[1] != 0x5D || h[3] != 0x5F || (h[2] != 0x51 && h[2] != 0x41) || end < 57)
 		return false;
 	// Status, connect and disconnect: [1..4] the reply code, [5..9] the node's ID, [10..19] its callsign, [20..33]
-	// its name, [34..35] "15" in a room ("12" not), [36..40] the room's ID, [41..56] its name
-	w->connected = h[34] == '1' && h[35] == '5';
+	// its name, [34..35] "13" in a room ("15" from a YSFGateway before May 2025; "10" to "12" not), [36..40] the
+	// room's ID, [41..56] its name
+	w->connected = h[34] == '1' && (h[35] == '3' || h[35] == '5');
 	w->kind = h[2] == 0x51 ? YSF_WX_DX : w->connected ? YSF_WX_CONNECT : YSF_WX_DISCONNECT;
 	text_of(h + 5, 5, w->node_id);
 	text_of(h + 10, 10, w->node_call);

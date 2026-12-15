@@ -5,6 +5,7 @@
 // what each slot may hold, and the key map built from them, run through the gesture engine
 #include <stdio.h>
 #include <string.h>
+#include "config.h"
 #include "input/keyassign.h"
 #include "input/input_engine.h"
 #include "input/input_forward.h"
@@ -156,8 +157,16 @@ static void test_toggles(void)
 		{ KEYFN_SCAN_SKIP, 20, ACT_SCAN_SKIP }, { KEYFN_MONITOR_TOGGLE, 21, ACT_MONITOR_TOGGLE },
 		{ KEYFN_BACK, 22, ACT_BACK }, { KEYFN_KNOB_ZONE, 24, ACT_KNOB_ZONE },
 		{ KEYFN_SELECTOR_TOGGLE, 25, ACT_SELECTOR_TOGGLE },
+#if CONFIG_REPEATER_OPERATION
+		{ KEYFN_TALKAROUND, 31, ACT_TALKAROUND },
+		{ KEYFN_REPEATER_REVERSE, 32, ACT_REPEATER_REVERSE },
+#endif
 #if CONFIG_SATELLITE_TLE
 		{ KEYFN_SATELLITE, 26, ACT_SATELLITE },
+#endif
+		{ KEYFN_SPLIT, 36, ACT_SPLIT },
+#if CONFIG_YSF
+		{ KEYFN_YSF_DGID_UP, 37, ACT_YSF_DGID_UP }, { KEYFN_YSF_DGID_DOWN, 38, ACT_YSF_DGID_DOWN },
 #endif
 	};
 	// Stored in the codeplug's slots: append only, so every value that shipped keeps its number
@@ -165,7 +174,22 @@ static void test_toggles(void)
 	      KEYFN_POWER == 4 && KEYFN_ZONE_UP == 5 && KEYFN_ZONE_DOWN == 6 && KEYFN_SCAN == 7 && KEYFN_EMERGENCY == 8);
 	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_SCAN_SKIP == 20 && KEYFN_MONITOR_TOGGLE == 21 &&
 	      KEYFN_BACK == 22 && KEYFN_YSF_ROOMS == 23 && KEYFN_KNOB_ZONE == 24 &&
-	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_SATELLITE == 26 && KEYFN_QUICK == 27 && KEYFN_OK == 28 && KEYFN_COUNT == 29);
+	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_SATELLITE == 26 && KEYFN_QUICK == 27 && KEYFN_OK == 28 &&
+	      KEYFN_TG_NEXT == 29 && KEYFN_TG_PREV == 30 && KEYFN_TALKAROUND == 31 &&
+	      KEYFN_REPEATER_REVERSE == 32 && KEYFN_SAY_AGAIN == 33 && KEYFN_SAY_STATUS == 34 &&
+	      KEYFN_MONITOR_HOLD == 35 && KEYFN_SPLIT == 36 && KEYFN_YSF_DGID_UP == 37 &&
+	      KEYFN_YSF_DGID_DOWN == 38 && KEYFN_COUNT == 39);
+	// Released numbers first (0.9.x: Talkaround, Repeater reverse), then 0.11.0's, then RadioFoundry's Talkaround/Rev
+	CHECK(ACT_TG_PREV == 54 && ACT_TALKAROUND == 55 && ACT_REPEATER_REVERSE == 56 && ACT_SAY_AGAIN == 57 &&
+	      ACT_SAY_STATUS == 58 && ACT_MONITOR_HOLD == 59 && ACT_SPLIT == 60 && ACT_YSF_DGID_UP == 61 &&
+	      ACT_YSF_DGID_DOWN == 62);
+	// DG-ID up / down: refused in a build without YSF, so a codeplug can't give a key that does nothing
+	CHECK(CONFIG_YSF || (!keyassign_allowed(KEYFN_YSF_DGID_UP, false) && !keyassign_allowed(KEYFN_YSF_DGID_DOWN, true)));
+#if !CONFIG_REPEATER_OPERATION
+	CHECK(!keyassign_allowed(KEYFN_TALKAROUND, false) && !keyassign_home_allowed(KEYFN_REPEATER_REVERSE, true));
+#endif
+	// Voice prompts' keys: refused in a build without them (this one), so a codeplug can't give a key that does nothing
+	CHECK(CONFIG_VOICE_PROMPTS || (!keyassign_allowed(KEYFN_SAY_AGAIN, false) && !keyassign_allowed(KEYFN_SAY_STATUS, true)));
 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
 		uint16_t s[KEYASSIGN_SLOTS] = { 0 };
 		CHECK(t[i].fn == t[i].value);
@@ -307,6 +331,40 @@ static void test_burst_edges(void)
 	}
 }
 
+// Monitor (hold): raw edges however long the key is held, with no hold function; a press only, never a home key
+static void test_monitor_hold(void)
+{
+	uint16_t s[KEYASSIGN_SLOTS] = { 0 };
+	input_engine_t e;
+	uint32_t now = 1000;
+	CHECK(keyassign_allowed(KEYFN_MONITOR_HOLD, false) && !keyassign_allowed(KEYFN_MONITOR_HOLD, true));
+	CHECK(!keyassign_home_allowed(KEYFN_MONITOR_HOLD, false) && !keyassign_home_allowed(KEYFN_MONITOR_HOLD, true));
+	CHECK(keyassign_action(KEYFN_MONITOR_HOLD) == ACT_MONITOR_HOLD);
+	keyassign_set(s, 0, false, KEYFN_MONITOR_HOLD);
+	keyassign_set(s, 0, true, KEYFN_POWER);
+	keyassign_set(s, 1, true, KEYFN_MONITOR_HOLD);	// refused as a hold: Default
+	CHECK(keyassign_get(s, 0, false) == KEYFN_MONITOR_HOLD && keyassign_get(s, 1, true) == KEYFN_DEFAULT);
+	keyassign_build(base, N, side, 3, s, map);
+	CHECK(map[1].raw_edges && map[1].short_action == ACT_MONITOR_HOLD &&
+	      map[1].long_action == ACT_MONITOR_HOLD && !map[1].repeat);
+	input_engine_init(&e, map, N, now);
+	input_engine_step(&e, 0, 0, now, emit, NULL);
+	for (unsigned ms = 100; ms <= 3000; ms += 2900) {
+		nev = 0;
+		hold(&e, &now, 1u << K_SK1, ms);
+		CHECK(nev == 2 && evs[0].action == ACT_MONITOR_HOLD && evs[0].gesture == GESTURE_DOWN &&
+		      evs[1].action == ACT_MONITOR_HOLD && evs[1].gesture == GESTURE_UP);
+	}
+	// Back to Default: the key's own entry again (the board's Monitor). A key with a press and a long press of its
+	// own becomes a held key, its long press gone
+	keyassign_set(s, 0, false, KEYFN_DEFAULT);
+	keyassign_set(s, 1, false, KEYFN_MONITOR_HOLD);
+	keyassign_build(base, N, side, 3, s, map);
+	CHECK(map[1].raw_edges && map[1].short_action == ACT_MONITOR);
+	CHECK(entry(K_SK2)->raw_edges && entry(K_SK2)->short_action == ACT_MONITOR_HOLD &&
+	      entry(K_SK2)->long_action == ACT_MONITOR_HOLD);
+}
+
 static void test_burst_lock(void)
 {
 	input_event_t down = { .action = ACT_TONE_BURST, .gesture = GESTURE_DOWN };
@@ -426,6 +484,8 @@ static void test_home_keys(void)
 	CHECK(keyassign_home_allowed(KEYFN_SCAN_SKIP, false) && keyassign_home_allowed(KEYFN_SCAN_SKIP, true));
 	// Monitor toggle is a plain press or long press function (it latches, it needs no held key), so a home key may have it
 	CHECK(keyassign_home_allowed(KEYFN_MONITOR_TOGGLE, false) && keyassign_home_allowed(KEYFN_MONITOR_TOGGLE, true));
+	CHECK(keyassign_home_allowed(KEYFN_SPLIT, false));
+	CHECK(!CONFIG_YSF || (keyassign_home_allowed(KEYFN_YSF_DGID_UP, false) && keyassign_home_allowed(KEYFN_YSF_DGID_DOWN, true)));
 	CHECK(!keyassign_home_allowed(KEYFN_TONE_BURST, false) && !keyassign_home_allowed(KEYFN_EMERGENCY, true));
 
 	// P1 press: scan. P2 left alone
@@ -623,6 +683,7 @@ int main(void)
 	test_toggles();
 	test_engine();
 	test_burst_edges();
+	test_monitor_hold();
 	test_burst_lock();
 	test_microphone_roles();
 	test_board_defaults();

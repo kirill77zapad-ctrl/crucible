@@ -53,7 +53,7 @@ md9600AudioTest: $(MD9600_T)/md9600AudioTest.c $(MD9600)/speaker_md9600.h
 	$(CC) $(CFLAGS) -I$(MD9600) -Wshadow -o $@ $(MD9600_T)/md9600AudioTest.c
 
 # The data flash map under core/storage and core/settings and the board record sector, on spiNorTest.c's chip model
-MD9600_STORE := $(MD9600)/store_md9600.c $(MD9600)/rev_md9600.c
+MD9600_STORE := $(MD9600)/store_md9600.c $(MD9600)/rev_md9600.c $(CORE)/storage/record_sector.c
 TESTS   += md9600StoreTest
 
 md9600StoreTest: $(MD9600_T)/md9600StoreTest.c spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c \
@@ -71,8 +71,19 @@ TESTS   += md9600SubtoneTest
 md9600SubtoneTest: $(MD9600_TONE) $(MD9600)/subtone_chip_md9600.h $(ROOT)/drivers/modem/hrc6000/hrc6000.h
 	$(CC) $(CFLAGS) -I$(MD9600) -I$(ROOT)/hal -Wshadow -o $@ $(MD9600_TONE)
 
+# Build the board's gain hook and the modem driver against a fake register bus.
+MD9600_MIC := $(MD9600_T)/md9600MicGainTest.c $(ROOT)/drivers/modem/hrc6000/hrc6000.c $(ROOT)/drivers/modem/hrc_common/hrc.c
+TESTS   += md9600MicGainTest
+
+out/gen/md9600_mic_gain_hook.h: $(MD9600_T)/mic_gain_hook.awk $(MD9600)/c6000_md9600.c
+	@mkdir -p $(@D)
+	awk -f $^ > $@.tmp && mv $@.tmp $@
+
+md9600MicGainTest: $(MD9600_MIC) $(MD9600)/md9600.h $(ROOT)/drivers/modem/hrc6000/hrc6000.h out/gen/md9600_mic_gain_hook.h
+	$(CC) $(CFLAGS) -I$(MD9600) -I$(ROOT)/hal -Wshadow -DCONFIG_MD9600_DMR_TX=1 -o $@ $(MD9600_MIC)
+
 run-boards:: md9600RfTest md9600RfTestV5 md9600RfSeqTest md9600RfSeqTestNoTx md9600RfSeqTestV5 md9600CalTest \
-             md9600AudioTest md9600StoreTest md9600SubtoneTest md9600PaTuneTest md9600PaTuneTestOff
+             md9600AudioTest md9600StoreTest md9600SubtoneTest md9600MicGainTest md9600PaTuneTest md9600PaTuneTestOff
 	./md9600RfTest
 	./md9600RfTestV5
 	./md9600CalTest
@@ -82,6 +93,7 @@ run-boards:: md9600RfTest md9600RfTestV5 md9600RfSeqTest md9600RfSeqTestNoTx md9
 	./md9600AudioTest
 	./md9600StoreTest
 	./md9600SubtoneTest
+	./md9600MicGainTest
 	./md9600PaTuneTest
 	./md9600PaTuneTestOff
 

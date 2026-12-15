@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "stm32f4xx.h"
+#include "../../platform/stm32f4/codec_desc.h"
 #include "f4stub.h"
 #include "stubeng.h"
 #include "f4stub_flash.h"
@@ -131,7 +132,7 @@ static void clock_setup(void)
 // The image header (f4stub_header.h), at F4STUB_HDR_OFFSET by the linker script. RadioFoundry reads it before the jump: while its
 // IWDG runs it enters only a stub whose header says it feeds the IWDG (docs/spec/watchdog.md 3.1)
 _Static_assert(sizeof(f4stub_header_t) == F4STUB_HDR_SIZE, "the image header is 16 bytes");
-__attribute__((section(".stub_header"), used)) const f4stub_header_t f4stub_header = {
+__attribute__((section(".stub_header"), used)) const volatile f4stub_header_t f4stub_header = {
 	.magic = F4STUB_HDR_MAGIC,
 	.layout = F4STUB_HDR_LAYOUT,
 	.size = F4STUB_HDR_SIZE,
@@ -260,6 +261,7 @@ static stubeng_port_t port = {
 	.name = F4STUB_NAME,
 	.version = F4STUB_VERSION,
 	.magic = F4STUB_MAGIC,
+	.flash = F4_FLASH_INIT(0),
 	.peek = f4_peek_ranges,
 	.npeek = sizeof(f4_peek_ranges) / sizeof(f4_peek_ranges[0]),
 	.write = port_write,
@@ -288,6 +290,21 @@ static void make_serial(void)
 	serial[24] = '\0';
 }
 
+static uint16_t flash_size(void)
+{
+	uint16_t kb = *(const volatile uint16_t *)FLASHSIZE_BASE;
+	if (kb == 512u && (f4stub_header.flags & F4STUB_FLAG_CHECK_FLASH_1M) != 0) {
+		const codec_desc_t *upper = (const codec_desc_t *)CODEC_DESC_ADDR;
+		const codec_desc_t *lower = (const codec_desc_t *)(CODEC_DESC_ADDR - 512u * 1024u);
+		if (upper->magic == CODEC_DESC_MAGIC && upper->version == CODEC_DESC_VERSION &&
+		    stubeng_crc32(0, upper, offsetof(codec_desc_t, crc)) == upper->crc &&
+		    upper->crc != lower->crc) {
+			return 1024u;
+		}
+	}
+	return kb;
+}
+
 void stub_main(uint32_t flags)
 {
 	stub_feed();			// first: RadioFoundry stretched the IWDG for the copy and the jump, nothing more
@@ -301,7 +318,7 @@ void stub_main(uint32_t flags)
 
 	f4flash_init();
 	make_serial();
-	port.flash = f4_flash(*(const volatile uint16_t *)FLASHSIZE_BASE);
+	port.flash.size = (uint32_t)flash_size() * 1024u;
 	port.security = (uint8_t)(FLASH->OPTCR >> 8);
 	if (usb_start((flags & HANDOFF_USB_ADOPT) != 0, serial)) {
 		port.flags |= F4_HELLO_USB_ADOPTED;

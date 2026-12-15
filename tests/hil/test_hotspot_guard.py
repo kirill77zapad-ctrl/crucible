@@ -22,8 +22,7 @@ import pytest
 from rfoundry_hil import as_int, skip
 from hil_config import rig
 
-GET_VERSION, GET_STATUS, SET_CONFIG, SET_MODE, SET_FREQ = 0x00, 0x01, 0x02, 0x03, 0x04
-DMR_DATA2 = 0x1A
+from mmdvm_cmd import GET_VERSION, GET_STATUS, SET_CONFIG, SET_MODE, SET_FREQ, DMR_DATA2
 NAK_WRONG_MODE = 2
 SYNC_AUDIO, SYNC_DATA = 0x20, 0x40
 DT_VOICE_LC_HEADER = 1

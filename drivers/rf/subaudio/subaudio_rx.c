@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Software CTCSS and DCS detection (subaudio_rx.h)
 #include <string.h>
 #include "subaudio_rx.h"
@@ -116,6 +117,11 @@ static void window_done(subaudio_rx_t *d, int w)
 
 static void feed_ctcss(subaudio_rx_t *d, float x)
 {
+	// After a retune, start at the ADC bias so the first tone windows don't see a large DC transient.
+	if (!d->primed) {
+		d->primed = true;
+		d->dc = x;
+	}
 	d->dc += (x - d->dc) / HP_SHIFT;
 	float y = x - d->dc;
 	for (int w = 0; w < 2; w++) {

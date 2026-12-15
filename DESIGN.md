@@ -302,7 +302,7 @@ glyph.
 ### Navigation (band)
 - Hot-core strip with a 1px dark bottom rule. Brand link: 26x30px single-cut mark plus wordmark, in iron. Theme
   toggle: 40px square, transparent, 1px iron border at 35%, 10% iron tint on hover.
-- Menu (`.cx-nav`, every page): Codeplug, Satellites, Docs, between the brand and the toggle. System sans 650 at
+- Menu (`.cx-nav`, every page): Codeplug, Satellites, Voice, Tools, Try it, Docs, between the brand and the toggle. System sans 650 at
   0.95rem in iron, 40px tall, the toggle's 10% iron tint on hover. The current page takes the 2px bottom edge in
   **iron**, not flame: flame on hot-core is about 1.4:1 and does not read. The mark leads home (Install and Update).
   Below 34rem the menu takes its own row under the mark.
@@ -321,6 +321,31 @@ glyph.
 - While active, a 10px flame edge pulses opacity 1 to 0.35 over 1.1s, alternating.
 - Once stopped (done or error) the casting sets: cooling to hot-core, no flame.
 - Reduced motion: no width transition, the edge holds at full opacity.
+
+### Front page (Crucci's bench)
+The front page (`site/crucible/installer/`) follows the approved homepage comp, an exception to the rules above for
+that page only:
+- Iron band (`#120e0c`) with the hot-core mark and a cream wordmark, not the hot-core band. GitHub is the menu's last
+  link, then the theme switch behind a 1px seam. Try it leaves the menu: the hero links it. On phones the menu is a
+  grid of equal 44px cells (three to a row, two or one when narrower or zoomed), so no link sits alone on a row; the
+  shared band does the same.
+- Hero: the artwork of Crucci the Bandit at the bench (`site/crucible/art/crucci-bench.webp`, cut unchanged from the
+  comp at x 570-1536, y 65-660) on the right 63%, its left edge masked into the night ground (`#110c09`); a live name
+  tag on an iron plate at the bench's front edge. Barlow Condensed 800 for the h1, the four rooms and the section
+  heads; the hero buttons' labels in Barlow Condensed 600. On computers the h1 is drawn 1.42 times as tall
+  (`scaleY`), the comp's tall casting in the brand face. On phones the artwork leads at full width.
+- Under the Install and Update buttons, Crucci's Bench Tip: an iron plate with Crucci's face (the hero artwork,
+  cropped by its frame), "Manufacturer firmware → Install" and "RadioFoundry or Crucible → Update", and a link to the
+  First steps page. Under it, Try it in your browser and Is my radio supported? (the radio list, `#radios`).
+- Phones cannot install, so there Try it in your browser is the hot-core button, above a line on what install and
+  update need, and Install and Update step back to outline buttons.
+- Four rooms (Workbench, Toolbox, Lab, Logbook) on the iron strip (`#231c19`), each a hot-core line icon, a condensed
+  name and a line of what it holds; they lead to the sections below.
+- Crucci's Bench Notes, the news, on cream paper (`#fdefda`) in both themes: one row a note (date, title, arrow),
+  which opens under its row when its link is followed. The feed link reads Subscribe via Atom. The sections under
+  it keep the iron or greensand ground.
+- Home is open to every browser. The browser gate and the terms come up when an install, update, backup or restore
+  starts, and Continue goes on to that page.
 
 ## Do's and Don'ts
 

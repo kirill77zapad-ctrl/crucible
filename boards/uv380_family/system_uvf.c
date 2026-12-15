@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // UV380 family start-up: the RTOS heap in the CCM, clocks, reset-time pin levels, the LCD bus lock, the transmitter's
 // emergency off. The radio's descriptor, key map and differences are in its board.c (uvf.h)
 #include "board.h"
@@ -131,6 +132,7 @@ void board_init(void)
 	uvf_power.init();
 	uvf_flash_init();
 	uvf_cal_load();
+	uvf_pa_tune_load();	// after the calibration: a stored tuning is checked against its rows
 	if (uvf_variant.init != NULL) {
 		uvf_variant.init();
 	}

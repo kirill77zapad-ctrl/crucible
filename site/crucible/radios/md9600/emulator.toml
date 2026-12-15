@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The web emulator's face for this radio: the simulator's key map and the keys on its front (tools/crucible_emulator.py)
+map = "SIM_MAP_P"
+layout = "mobile"
+start = "callerdb:on nobattery gps:search"
+
+keys = [
+  { id = "enc-", label = "Knob left", icon = "ccw", token = "enc-", key = "[" },
+  { id = "enc+", label = "Knob right", icon = "cw", token = "enc+", key = "]" },
+  { id = "ok", label = "Enter", token = "ok", key = "Enter" },
+  { id = "up", label = "Up", icon = "up", token = "up", repeat = true, key = "ArrowUp" },
+  { id = "down", label = "Down", icon = "down", token = "down", repeat = true, key = "ArrowDown" },
+  { id = "back", label = "Back", token = "back", key = "Backspace" },
+  { id = "p1", label = "P1", sub = "Quick", token = "p1", key = "q" },
+  { id = "p2", label = "P2", sub = "Caller", token = "p2", key = "c" },
+  { id = "p3", label = "P3", sub = "Monitor", hold = ["mondown", "monup"], key = "m" },
+  { id = "p4", label = "P4", sub = "Target", token = "tt", key = "t" },
+  { id = "orange", label = "Orange", token = "user3", key = "u" },
+  { id = "ptt", label = "PTT", mic = true, hold = ["pttdown", "pttup"], key = " " },
+  { id = "1", label = "1", mic = true, token = "1", key = "1" },
+  { id = "2", label = "2", mic = true, token = "2", key = "2" },
+  { id = "3", label = "3", mic = true, token = "3", key = "3" },
+  { id = "4", label = "4", mic = true, token = "4", key = "4" },
+  { id = "5", label = "5", mic = true, token = "5", key = "5" },
+  { id = "6", label = "6", mic = true, token = "6", key = "6" },
+  { id = "7", label = "7", mic = true, token = "7", key = "7" },
+  { id = "8", label = "8", mic = true, token = "8", key = "8" },
+  { id = "9", label = "9", mic = true, token = "9", key = "9" },
+  { id = "quick", label = "*", mic = true, token = "quick", key = "*" },
+  { id = "0", label = "0", mic = true, token = "0", key = "0" },
+  { id = "ctx", label = "#", mic = true, token = "ctx", key = "#" },
+]
+
+# The photo view (tools/emulator_photo.py), in the photo's pixels: x, y, width, height. width: how wide the page shows
+# it; tab: a key beside the radio, with its name on it
+[photo]
+crop = [12, 392, 1176, 420]
+screen = [305, 470, 533, 193]
+width = 1100
+
+[photo.keys]
+# The channel knob, upper right. The big knob on the left is the volume: analog, the firmware never sees it
+"enc-" = [1012, 438, 66, 129]
+"enc+" = [1078, 438, 67, 129]
+"up" = [883, 438, 102, 72]
+"ok" = [883, 525, 102, 74]
+"down" = [883, 612, 102, 74]
+"back" = [883, 703, 102, 62]
+"orange" = [283, 700, 78, 64]
+"p1" = [381, 700, 96, 64]
+"p2" = [496, 700, 96, 64]
+"p3" = [610, 700, 96, 64]
+"p4" = [726, 700, 96, 64]

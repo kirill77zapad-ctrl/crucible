@@ -3,11 +3,13 @@
 // Copyright (c) 2026 David Behnke
 // The soft modem's receiver (air_softmodem.h, docs/spec/air-interface.md 6).
 //
-// Input samples -> minus the tap's offset -> polyphase interpolator to five samples per symbol -> integrate and
-// dump -> the line (a ring of the last 28 symbols of filtered samples). On every filtered sample the newest symbol
-// spaced samples in the line are fitted to each sync pattern (sample = offset + level x pattern); where the fit's
-// error passes through a minimum, that sample is a symbol center, and the fit's level and offset are the signal's.
-// Symbols leave from the far end of the line, so a sync is sampled on the timing it gave.
+// Input samples (a slope tap's integrated first) -> minus the tap's offset -> polyphase interpolator to five samples
+// per symbol -> integrate and dump -> the line (a ring of the last 28 symbols of filtered samples). On every filtered
+// sample the newest symbol spaced samples in the line are fitted to each sync pattern (sample = offset + level x
+// pattern); where the fit's error passes through a minimum, that sample is a symbol center, and the fit's level and
+// offset are the signal's.
+// Symbols leave from the far end of the line, so a sync is sampled on the timing it gave; a slope tap's are sliced
+// from the sums before and after them there (TWO_K, below).
 //
 // The cost is per filtered sample (24,000 a second at 4800 symbols), so that path is kept short (../dsp/fxp.h has
 // the rules and the kernels): the fit runs only where a gate of one bit per symbol says a pattern can be there, the
@@ -22,9 +24,15 @@
 #include "../radio/tones.h"
 #endif
 
+// The per-sample path: the linker may place hot code where the processor runs it fastest (a GD32F30x runs only its
+// first 256 KB of flash without wait states)
+#define SM_HOT	__attribute__((hot, noinline))
+
 #define SPS		AIR_SOFTMODEM_SPS
 #define LINE		AIR_SOFTMODEM_LINE
 #define TAPS		AIR_SOFTMODEM_TAPS
+#define EQ_MAX		AIR_SOFTMODEM_EQ_MAX
+_Static_assert((EQ_MAX & (EQ_MAX - 1)) == 0, "the equalizer's ring is a power of two");
 #define PHASES		12			// interpolator phases per input sample
 #define LINE_LVL	16			// line units per symbol level at nominal: +3 is 48, headroom to 127
 #define EMIT_AT		(LINE - 2 * SPS)	// a symbol leaves when its center is this far back
@@ -50,11 +58,72 @@
 #define TRACK_SHIFT_MAX	10
 #define HOLE_US		2000			// input time off by more: samples were lost
 #define GAIN_MAX	(1u << 20)		// 16 line units per summed count
+// A slope tap: the leak's range (the sum stays in 32 bits: 2^16 x 2^LEAK_MAX), the offset average ahead of the
+// integrator (2^10 samples: an offset left in is multiplied by up to 2^leak; from an open its window starts at 2^4
+// and doubles every 256 samples, so a signal from the first sample is not lost to a 1 s settling), the baseline's
+// time constant (2^BASE_SHIFT symbols: fast against the leak's, about 30 symbols at 4800 a second and 20 Hz, and
+// against the slow wander noise leaves after the integrator; 4 slices better than 8 in tests/host/airTapTest.c) and
+// its limit (a level and a half). A symbol past the outer level by half a level or more moves the baseline by half
+// its distance (BASE_OVER_SHIFT): nothing is sent there, so the distance is the baseline's, where an inner symbol's
+// may be a wrong decision. A baseline a whole level off slices every inner symbol one level wrong with no distance to
+// pull it back; only the outer symbols' overshoot does, and at a quarter of it the inner ones held it there for
+// dozens of symbols on a slope tap's recordings
+#define LEAK_MIN	3
+#define LEAK_MAX	14
+#define SLOPE_DC_SHIFT	10
+#define SLOPE_DC_SHIFT_MIN 4
+#define BASE_SHIFT	2
+#define BASE_OVER_SHIFT	1
+#define BASE_OVER	(AIR_SOFT_OUTER * 7 / 6)
+#define BASE_MAX	((AIR_SOFT_OUTER / 2) * 16)
+// A slope tap's symbols are sliced mostly (TWO_MIX sixteenths) from both halves of the integral: the sum up to the
+// symbol (its leak's corner moved up to a 64th of the symbol rate) and, less, the sum from it to TWO_K symbols ahead
+// (the line holds them), averaged. The noise the integrator lifts below that corner comes from two independent halves
+// and the corner takes it, while the signal's low end, which a one-sided corner that high would take with it, adds
+// up. The rest is the line's one-sided sum, as the sync fit sees it: it keeps more of the signal's low end, and its
+// share holds a symbol whose look-ahead runs past the signal's end. On a slope tap's captures (most of the noise left
+// under 200 Hz) the mix halves the symbol errors; with the noise flat in deviation (tests/host/airTapTest.c) it
+// changes little either way, where the halves alone lose a little. two_q: the corner's decay a symbol, q^j
+// (q = e^(-2 pi / 64)) x 2^14
+#define TWO_K		26
+static const int16_t two_q[TWO_K] = {
+	16384, 14852, 13463, 12204, 11063, 10029, 9091, 8241, 7470, 6772, 6138, 5564, 5044,
+	4572, 4145, 3757, 3406, 3087, 2799, 2537, 2300, 2085, 1890, 1713, 1553, 1408,
+};
+_Static_assert(TWO_K * SPS <= EMIT_AT, "the symbols ahead are in the line when one leaves");
+#define TWO_Q		14852
+#define TWO_MIX		12
 // The gate (filtered, below): the steps of four levels or more between a pattern's neighboring symbols, as bits.
 // A fit with two of them missing (a step the wrong way, or none) is over Q_MAX whatever the rest does: the two cost
 // 10.7 levels squared at least, 256 x 10.7 / 24 symbols = 113. So a pattern is fitted only with one missing at most
 // (of the 16 newest steps: what the state has room for; random samples pass a pattern with 8 large steps one time
 // in 28, one with 11 one time in 170)
+
+#if AIR_SOFTMODEM_NXDN_RX
+#define NXDN_TAPS	AIR_SOFTMODEM_NXDN_TAPS
+// NXDN's receive filter at five samples a symbol, Q14, summing to 16384 (a held level passes as it is). TS 1-A 3.5 gives
+// root raised cosine 0.2 times the inverse of the transmit shaper; these taps are the least squares fit, over 31
+// taps, of that pair's aim: the transmit pulse (3.4) through them crosses zero at every other symbol. With 3.4's pulse
+// the symbols keep 0.5 % rms of their neighbors, against 11 % through the 3-sample integrate and dump, and the noise
+// bandwidth is 0.9 dB narrower. Symmetric, so the history can be read either way
+static const int16_t nxdn_rx[NXDN_TAPS] = {
+	-513, -118, 307, 578, 576, 277, -223, -746, -1073, -1019, -491, 465, 1664, 2831, 3680, 3994,
+	3680, 2831, 1664, 465, -491, -1019, -1073, -746, -223, 277, 576, 578, 307, -118, -513,
+};
+
+// The filter over the history, the newest sample at at: Q14 back to the input's units
+SM_HOT static int32_t nxdn_filter(const int16_t *x, unsigned at)
+{
+	int32_t acc = 0;
+	unsigned k = 0;
+
+	for (unsigned i = at + 1; i < NXDN_TAPS; i++)
+		acc += nxdn_rx[k++] * x[i];
+	for (unsigned i = 0; i <= at; i++)
+		acc += nxdn_rx[k++] * x[i];
+	return (acc + (1 << 13)) >> 14;
+}
+#endif
 
 // The interpolator: a windowed sinc low-pass at 0.45 of the input rate, 12 phases x 8 taps, each phase summing to
 // 16384. Row p, tap t weighs the input sample t back from the newest; the output sits (47.5 - p) / 12 samples back
@@ -94,9 +163,10 @@ static bool rate_ok(const air_profile_t *p, uint32_t rate_hz, uint16_t *step, ui
 {
 	uint32_t out = (uint32_t)p->sym_rate * SPS, g;
 
-	// Below 8 kHz a 4800 symbol/s signal does not fit; above twice the filtered rate the interpolator (which does
-	// not filter for the lower rate) would fold noise in
-	if (!p->sym_rate || rate_hz < 8000 || rate_hz > 2 * out || rate_hz < (uint32_t)p->sym_rate * 5 / 3)
+	// Below 8 kHz a 4800 symbol/s signal does not fit, nor one whose symbol rate is past three quarters of the rate
+	// (6000 symbols/s at 8 kHz: a band to about 3.6 kHz, under the 4 kHz Nyquist frequency); above twice the filtered
+	// rate the interpolator (which does not filter for the lower rate) would fold noise in
+	if (!p->sym_rate || rate_hz < 8000 || rate_hz > 2 * out || rate_hz > 48000 || rate_hz < (uint32_t)p->sym_rate * 4 / 3)
 		return false;
 	g = gcd32(rate_hz, out);
 	if (rate_hz / g + out / g > 0xFFFF)
@@ -109,11 +179,113 @@ static bool rate_ok(const air_profile_t *p, uint32_t rate_hz, uint16_t *step, ui
 #if CONFIG_AIR_RX_ADAPT
 static void adapt_open(air_softmodem_t *m);
 static void adapt_reset(air_softmodem_adapt_t *a, bool tone);
+// The options' state and the soft modem it serves, NULL: the plain receiver. One at a time, as the memory lent
+// (air_softmodem_lend) and the view are one; kept here, not in air_softmodem_t, whose size the slot engines that lend
+// it their memory bound
+static const air_softmodem_t *ad_owner;
+static air_softmodem_adapt_t *ad_mem;
+static inline air_softmodem_adapt_t *adapt_of(const air_softmodem_t *m)
+{
+	return m == ad_owner ? ad_mem : NULL;
+}
 #endif
+
+uint8_t air_softmodem_leak(uint32_t rate_hz, uint16_t slope_hz, uint16_t *corner_hz)
+{
+	// The leak of 1 / 2^k a sample puts the corner at rate / (2 pi 2^k): 2^k nearest rate / (2 pi slope), by ratio
+	uint64_t t1000;			// rate / (2 pi slope), x 1000 (once per open: no per-sample cost)
+	uint8_t k = 0;
+
+	if (!slope_hz || !rate_hz)
+		return 0;
+	t1000 = (uint64_t)rate_hz * 1000000u / (6283u * (uint32_t)slope_hz);
+	while (k < LEAK_MAX && ((uint64_t)1000u << (k + 1)) * 1000u <= t1000 * 1414u)
+		k++;
+	if (k < LEAK_MIN)
+		return 0;
+	if (corner_hz)
+		*corner_hz = (uint16_t)(((uint64_t)rate_hz * 1000u) / ((uint64_t)6283u << k));
+	return k;
+}
+
+// The undo's sum (|x| < 2^16, leak up to LEAK_MAX) is shifted down HP_SHIFT bits before its gain (x 4096): the
+// product stays in 32 bits for a gain under 2^(31 - 16 - LEAK_MAX + HP_SHIFT) = 2^9: a corner up to 2 % of the rate
+#define HP_SHIFT	8
+#define HP_GAIN_MAX	511
+// Unlocked, the undo's sum leaks this many bits faster: what it makes of the noise ahead of a call would otherwise
+// still sit on the call's first frame
+#define HP_SEARCH_FASTER	3
+
+// The undo's gain for corner hp_hz at rate_hz, 2 pi hp_hz / rate x 4096; 0: out of range
+static uint32_t hp_gain(uint32_t rate_hz, uint16_t hp_hz)
+{
+	uint32_t g;
+
+	if (hp_hz <= AIR_SOFTMODEM_HP_UNDO_HZ || !rate_hz)
+		return 0;
+	g = (uint32_t)(((uint64_t)hp_hz * 6283u * 4096u / 1000u + rate_hz / 2) / rate_hz);
+	return g > HP_GAIN_MAX ? 0 : g;
+}
+
+// An equalizer table the per-sample sum takes: its taps' magnitudes sum to under 2^16 (4.0 in Q14), so the sum over
+// 16-bit samples stays in 32 bits
+static bool eq_ok(const int16_t *taps, uint8_t n, uint8_t at)
+{
+	uint32_t sum = 0;
+
+	if (!n || n > AIR_SOFTMODEM_EQ_MAX || at >= n)
+		return false;
+	for (uint8_t k = 0; k < n; k++)
+		sum += (uint32_t)(taps[k] < 0 ? -taps[k] : taps[k]);
+	return sum < 65536u;
+}
+
+bool air_softmodem_rx_hp(air_softmodem_t *m, uint16_t hp_hz)
+{
+	uint32_t g;
+	uint8_t leak;
+
+	if (!hp_hz) {
+		m->hp_leak = 0;
+		return true;
+	}
+	if (m->leak)
+		return false;
+	leak = air_softmodem_leak(m->rate_hz, AIR_SOFTMODEM_HP_UNDO_HZ, NULL);
+	g = hp_gain(m->rate_hz, hp_hz);
+	if (leak < LEAK_MIN + HP_SEARCH_FASTER || !g)
+		return false;
+	m->hp_leak = leak;
+	m->hp_gain = (uint16_t)g;
+	m->slope_shift = SLOPE_DC_SHIFT_MIN;	// the offset comes off first: the sum would multiply it
+	return true;
+}
+
+bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uint8_t at)
+{
+	if (!taps) {
+		m->eq = NULL;
+		return true;
+	}
+	if (!eq_ok(taps, n, at))
+		return false;
+	memset(m->eq_in, 0, sizeof m->eq_in);
+	m->eq = taps;
+	m->eq_n = n;
+	m->eq_at = at;
+	m->eq_pos = 0;
+	return true;
+}
+
+bool air_softmodem_rx_path(air_softmodem_t *m, const hal_baseband_t *bb)
+{
+	return air_softmodem_rx_hp(m, bb->rx_hp_hz) && air_softmodem_rx_eq(m, bb->rx_eq, bb->rx_eq_n, bb->rx_eq_at);
+}
 
 uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 {
-	uint16_t step, den;
+	uint16_t step, den, lo;
+	uint32_t below;
 
 	if (!bb || !bb->rx_start || !bb->rx_read || bb->rx_channels != 1)
 		return 0;		// a split band (two channels) is not written
@@ -121,11 +293,32 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 		return 0;
 	if (!rate_ok(p, bb->rx_rate_hz, &step, &den))
 		return 0;
-	// The band: up to a little past half the symbol rate, and down to where a run of one level still holds (four
-	// levels have no room for a sagging baseline)
-	if (bb->rx_hi_hz < (uint32_t)p->sym_rate * 11 / 20)
+	// The band: up to a little past half the symbol rate (H-DQPSK decodes from about 0.52 of it on air), and down to
+	// where a run of one level still holds (four levels have no room for a sagging baseline)
+	if (bb->rx_hi_hz < (uint32_t)p->sym_rate * (p->shape == AIR_SHAPE_HDQPSK ? 31u : 33u) / 60)
 		return 0;
-	if (bb->rx_lo_hz > p->sym_rate / (p->levels == 4 ? 100 : 20))
+	lo = bb->rx_lo_hz;
+	below = p->levels == 4 ? 100 : 20;
+	if (bb->rx_hp_hz && (bb->rx_slope_hz || !hp_gain(bb->rx_rate_hz, bb->rx_hp_hz)))
+		return 0;	// as air_softmodem_rx_hp refuses
+	if (bb->rx_eq && !eq_ok(bb->rx_eq, bb->rx_eq_n, bb->rx_eq_at))
+		return 0;	// as air_softmodem_rx_eq refuses
+	if (bb->rx_slope_hz) {
+		if (!RFOUNDRY_SLOPE_TAP)
+			return 0;	// no board in this build has one (hal_traits.h)
+		// A slope tap is flat after the integrator down to the leak's corner or the tap's own, whichever is higher.
+		// The decision-directed baseline takes back what that high-pass leaves between syncs, so a 4-level profile
+		// needs the band down to a fiftieth of the symbol rate, not a hundredth (tests/host/airTapTest.c)
+		uint16_t corner = 0;
+
+		if (!air_softmodem_leak(bb->rx_rate_hz, bb->rx_slope_hz, &corner))
+			return 0;
+		if (corner > lo)
+			lo = corner;
+		if (p->levels == 4)
+			below = 50;
+	}
+	if (lo > p->sym_rate / below)
 		return 0;
 	return AIR_FIT_RX | AIR_FIT_SOFT;
 }
@@ -133,6 +326,7 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 void air_softmodem_rx_reset(air_softmodem_t *m)
 {
 	memset(m->in, 0, sizeof m->in);
+	memset(m->eq_in, 0, sizeof m->eq_in);
 	memset(m->sum, 0, sizeof m->sum);
 	m->acc = 0;
 	m->in_at = m->sum_at = 0;
@@ -157,30 +351,48 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	m->sync_wait = 0;
 	m->gap = true;
 	m->n = 0;
+	m->integ = 0;
+	m->base = 0;
+	m->two_past = 0;
 #if CONFIG_AIR_RX_ADAPT
-	if (m->ad)
-		adapt_reset(m->ad, false);	// the tone is the channel's, not the signal's: it stays
+	air_softmodem_adapt_t *a = adapt_of(m);
+	if (a)
+		adapt_reset(a, false);	// the tone is the channel's, not the signal's: it stays
 #endif
 }
 
 bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t rate_hz, uint16_t counts_per_khz,
-			   air_softmodem_out_t out, void *ctx)
+			   uint16_t slope_hz, air_softmodem_out_t out, void *ctx)
 {
 	uint16_t step, den;
+	// Without the trait (hal_traits.h) a slope tap is refused, and none of its code is built
+	uint8_t leak = RFOUNDRY_SLOPE_TAP ? air_softmodem_leak(rate_hz, slope_hz, NULL) : 0;
 
-	if ((p->levels != 2 && p->levels != 4) || !rate_ok(p, rate_hz, &step, &den))
+	if ((p->levels != 2 && p->levels != 4) || !rate_ok(p, rate_hz, &step, &den) || (slope_hz && !leak))
 		return false;
 	memset(m, 0, sizeof *m);
 	m->p = p;
 	m->out = out;
 	m->ctx = ctx;
-	m->rate_hz = rate_hz;
+	m->rate_hz = (uint16_t)rate_hz;
 	m->step = step;
 	m->den = den;
 	// The integrate and dump over a symbol is the receive filter the C4FM pulse is made for, and close to a matched
-	// one for a 2-level square pulse. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
-	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ) ? SPS : 3;
+	// one for a 2-level square pulse. For a differential phase pulse it sums the frequency over the symbol, which is
+	// the symbol's phase step. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
+	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ || p->shape == AIR_SHAPE_HDQPSK) ? SPS : 3;
 	m->isi = p->shape == AIR_SHAPE_GAUSS ? ISI_GAUSS : 0;
+#if AIR_SOFTMODEM_NXDN_RX
+	// NXDN's pulse gets its own filter, which gives the level itself
+	m->fir = p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper;
+	if (m->fir)
+		m->box = 1;
+#endif
+	if (leak) {
+		m->leak = leak;
+		m->slope_shift = SLOPE_DC_SHIFT_MIN;	// the tap's offset is learned once a session: a hole keeps it
+		counts_per_khz = 0;	// the integrator's gain is not the tap's: the level is tracked
+	}
 	m->gain_known = counts_per_khz != 0;
 	if (m->gain_known) {
 		// The outer symbol (dev_outer_hz) to 3 x LINE_LVL, after the sum over box samples
@@ -345,7 +557,8 @@ static void adapt_open(air_softmodem_t *m)
 	air_softmodem_adapt_t *a = lent;
 	uint16_t period = sync_spacing(m->p);
 
-	m->ad = NULL;
+	if (ad_owner == m)
+		ad_owner = NULL;
 	memset(&adapt_view, 0, sizeof adapt_view);
 	if (!a || !m->p->rx_opts)
 		return;
@@ -369,7 +582,8 @@ static void adapt_open(air_softmodem_t *m)
 	// DCS: 134.4 bit/s, 8 bins a bit: bins a sample x 65536
 	a->dcs_step = (uint32_t)(((uint64_t)1344u * 8u << 16) / (10u * m->rate_hz));
 	adapt_reset(a, true);
-	m->ad = a;
+	ad_mem = a;
+	ad_owner = m;
 	adapt_view.opts = a->opts;
 }
 
@@ -394,7 +608,7 @@ static int decide(const air_softmodem_t *m, int32_t v)
 // only at twice its power
 static void tone_block(air_softmodem_t *m)
 {
-	air_softmodem_adapt_t *a = m->ad;
+	air_softmodem_adapt_t *a = adapt_of(m);
 	int64_t p[AIR_ADAPT_TONES], sum = 0;
 	uint8_t best = TONE_UNPICKED, nsum = 0;
 
@@ -470,7 +684,7 @@ static void tone_block(air_softmodem_t *m)
 _Static_assert(AIR_ADAPT_DECIM == 4, "the CIC's gain out with >> 4: 2 log2(AIR_ADAPT_DECIM)");
 RFOUNDRY_HOT_CODE static void tone_symbol(air_softmodem_t *m, int32_t v, bool fresh_timing)
 {
-	air_softmodem_adapt_t *a = m->ad;
+	air_softmodem_adapt_t *a = adapt_of(m);
 	int dec = decide(m, v);
 	int32_t err = v - dec, e = err > 127 ? 127 : err < -127 ? -127 : err, x = 0;
 	uint8_t sym = (uint8_t)(dec > 0 ? (dec > AIR_SOFT_OUTER / 2 ? 3 : 2) : (dec < -AIR_SOFT_OUTER / 2 ? 0 : 1));
@@ -716,7 +930,7 @@ RFOUNDRY_HOT_CODE static int32_t notch(air_softmodem_adapt_t *a, int32_t x)
 }
 #endif
 
-static int line_back(const air_softmodem_t *m, unsigned back)
+SM_HOT static int line_back(const air_softmodem_t *m, unsigned back)
 {
 	int at = (int)m->line_at - 1 - (int)back;
 
@@ -742,7 +956,7 @@ RFOUNDRY_HOT_CODE static int32_t soft_at(const air_softmodem_t *m, unsigned back
 // the inner ones and every decision holds it there. A side tap past 0.5 is a runaway: back to a pass-through
 RFOUNDRY_HOT_CODE static int32_t equalize(air_softmodem_t *m, int32_t v)
 {
-	air_softmodem_adapt_t *a = m->ad;
+	air_softmodem_adapt_t *a = adapt_of(m);
 	int32_t x[AIR_ADAPT_EQ_TAPS], y = 0, norm = 64;	// (64: a step that stays small on a weak sample)
 
 	for (unsigned k = 0; k < EQ_MID; k++) {
@@ -784,7 +998,7 @@ RFOUNDRY_HOT_CODE static int32_t equalize(air_softmodem_t *m, int32_t v)
 }
 #endif
 
-static void flush(air_softmodem_t *m)
+SM_HOT static void flush(air_softmodem_t *m)
 {
 	uint8_t hard[AIR_SOFTMODEM_CHUNK / 4];
 	air_chunk_t c;
@@ -810,9 +1024,20 @@ static void flush(air_softmodem_t *m)
 	m->out(&c, m->ctx);
 }
 
+// A slope tap's leak over a symbol, x 2^14: e^-a, a = (input samples a symbol) / 2^leak, by its series to the cube
+// (a is 0.32 at most: rx_fit keeps the leak's corner to a twentieth of the symbol rate). Once a symbol, not kept:
+// the state has no room to spare (air_softmodem_t)
+static int32_t two_rs(const air_softmodem_t *m)
+{
+	int32_t a = (int32_t)(((uint32_t)m->rate_hz << 14) / ((uint32_t)m->p->sym_rate << m->leak));
+	int32_t a2 = (a * a) >> 14, a3 = (a2 * a) >> 14;
+
+	return fxp_clamp(16384 - a + a2 / 2 - a3 / 6, 0, 16384);
+}
+
 // The symbol whose center is due samples back leaves the line. t_us: the time of the input sample in hand, less the
 // filters' delay
-static void emit(air_softmodem_t *m, uint32_t t_us)
+SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us)
 {
 	int32_t x = line_back(m, m->due) * 16, v;
 	bool sync;
@@ -822,10 +1047,47 @@ static void emit(air_softmodem_t *m, uint32_t t_us)
 		x += m->sub * (line_back(m, m->due - 1u) - line_back(m, m->due));
 	else if (m->sub < 0)
 		x -= m->sub * (line_back(m, m->due + 1u) - line_back(m, m->due));
-	v = ((x - m->off / 16) * (int32_t)m->scale) / 4096;
+	if (RFOUNDRY_SLOPE_TAP && m->leak) {
+		// The two halves (TWO_K above), x16 line units. The line's symbols are sums at the leak's corner: a
+		// symbol's step (it less the one before, decayed by the leak's rs) is the slope summed over that symbol.
+		// The half before sums the steps at the corner, q a symbol: it is this symbol's line value and two_past
+		// (q x the last half before, less rs x the last line value). The half ahead weighs the k-th step ahead by
+		// q^(k-1): over the symbols' values, the newer of each pair less rs times the older. The halves take any
+		// offset out between them: the sync's offset only comes off the line's share
+		int32_t newer = 0, older = 0, xj = x, rs = two_rs(m), past, two;
+
+		for (unsigned j = 0; j < TWO_K; j++) {
+			older += two_q[j] * xj;
+			xj = line_back(m, m->due - (j + 1) * SPS) * 16;
+			newer += two_q[j] * xj;
+		}
+		past = m->two_past * 2 + x;
+		m->two_past = (int16_t)fxp_clamp((((past * TWO_Q) >> 14) - ((x * rs) >> 14)) / 2, -32768, 32767);
+		two = (past - ((newer >> 14) - (((older >> 14) * rs) >> 14))) / 2;
+		x -= m->off / 16;
+		x += ((two - x) * TWO_MIX) / 16;
+		v = (x * (int32_t)m->scale) / 4096;
+	} else {
+		v = ((x - m->off / 16) * (int32_t)m->scale) / 4096;
+	}
+	if ((RFOUNDRY_SLOPE_TAP && m->leak) || m->hp_leak) {
+		// A slope tap or a high-pass undone: the baseline the last symbols left (each symbol's distance from the
+		// level it is nearest, averaged; an overshoot past the outer level counts more, BASE_OVER) comes off, so a
+		// run of one level that the leak lets sag still slices right (a header's long runs left the call's first
+		// voice unit unreadable without it)
+		int32_t d, e;
+
+		v -= m->base / 16;
+		d = m->p->levels == 2 ? (v >= 0 ? AIR_SOFT_OUTER : -AIR_SOFT_OUTER)
+		    : v >= 2 * AIR_SOFT_OUTER / 3 ? AIR_SOFT_OUTER : v >= 0 ? AIR_SOFT_OUTER / 3
+		    : v >= -2 * AIR_SOFT_OUTER / 3 ? -AIR_SOFT_OUTER / 3 : -AIR_SOFT_OUTER;
+		e = m->base + (((v - d) * 16) >> (v > BASE_OVER || v < -BASE_OVER ? BASE_OVER_SHIFT : BASE_SHIFT));
+		m->base = (int16_t)fxp_clamp(e, -BASE_MAX, BASE_MAX);
+	}
 #if CONFIG_AIR_RX_ADAPT
-	if (m->ad) {
-		uint8_t on = (uint8_t)(m->ad->opts & ~air_softmodem_adapt_off);
+	air_softmodem_adapt_t *ad = adapt_of(m);
+	if (ad) {
+		uint8_t on = (uint8_t)(ad->opts & ~air_softmodem_adapt_off);
 		int32_t v_in = v;
 
 		adapt_view.opts = on;
@@ -872,7 +1134,7 @@ static void emit(air_softmodem_t *m, uint32_t t_us)
 }
 
 // A sync's last symbol center is `back` samples back: take its timing, level and offset
-static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
+SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 {
 	const air_sync_t *s = &m->p->sync[m->cand_sync];
 	int32_t lvl = m->cand_lvl, off = m->cand_off;
@@ -880,8 +1142,9 @@ static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	int8_t sub = 0;
 
 #if CONFIG_AIR_RX_ADAPT
-	if (m->ad && !fresh(m))
-		adapt_reset(m->ad, false);	// a new lock: the equalizer from a pass-through, the tone kept
+	air_softmodem_adapt_t *ad = adapt_of(m);
+	if (ad && !fresh(m))
+		adapt_reset(ad, false);	// a new lock: the equalizer from a pass-through, the tone kept
 #endif
 	// The level far from nominal (a tap of unknown or wrong scale): bring the line and the gain to it, so the
 	// samples keep their resolution and their headroom
@@ -896,10 +1159,12 @@ static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 		m->env = (m->env / f) * 256 + ((m->env % f) * 256) / f;
 		m->env_fast = (m->env_fast / f) * 256 + ((m->env_fast % f) * 256) / f;
 		off = (off * f) / 256;
+		m->two_past = (int16_t)fxp_clamp((m->two_past * f) / 256, -32768, 32767);
 		lvl = LVL_NOM;
 	}
 	m->scale = (uint16_t)(((AIR_SOFT_OUTER / 3) * 65536) / lvl);
 	m->off = (int16_t)off;
+	m->base = 0;		// the sync's offset is the baseline now
 	// Where between the samples the error was least: a parabola through the candidate and its two neighbors
 	if (m->cand_prev_q != Q_NONE && q_next != Q_NONE) {
 		int32_t a = m->cand_prev_q, b = m->cand_q, c = q_next, curv = a - 2 * b + c;
@@ -944,7 +1209,7 @@ static int shaped_level(const air_softmodem_t *m, const air_sync_t *s, int k)
 // Fit the symbol-spaced samples that end `back` samples before the line's newest to the patterns in `valid` (a bit
 // each); returns the least error (past Q_MAX too: the sides of a peak place its bottom), Q_NONE when no pattern's slope
 // is there
-static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned valid, uint8_t *which, int16_t *lvl,
+SM_HOT static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned valid, uint8_t *which, int16_t *lvl,
 		       int16_t *off)
 {
 	int8_t x[AIR_SYNC_SYMS_MAX];
@@ -1028,7 +1293,7 @@ static uint16_t q_max(const air_softmodem_t *m)
 // The patterns that can end at the newest sample, a bit each: all their large steps there but one (steps: the
 // sample's phase's bits). Only these are fitted: a short pattern has few large steps and lets noise through often, and
 // fitting every pattern each time one did cost a profile with several of them most of the modem's time
-static unsigned gate(const air_softmodem_t *m, unsigned steps)
+SM_HOT static unsigned gate(const air_softmodem_t *m, unsigned steps)
 {
 	unsigned pass = 0;
 
@@ -1042,7 +1307,7 @@ static unsigned gate(const air_softmodem_t *m, unsigned steps)
 }
 
 // One filtered sample v (summed input counts, before the gain) into the line; t_us as emit's
-static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
+SM_HOT static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 {
 	int32_t y = fxp_clamp(fxp_scale16(v, m->gain), -127, 127);
 	unsigned at = m->line_at, ph = m->phase;
@@ -1108,13 +1373,19 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 		m->locked = false;
 }
 
-void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, uint32_t t_us)
+SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, uint32_t t_us)
 {
 	uint32_t us_q = 1000000u / m->rate_hz, us_r = 1000000u % m->rate_hz, us_acc = 0;
 	uint32_t out_rate = (uint32_t)m->p->sym_rate * SPS;
 	// From the newest input sample back to the newest filtered one: the interpolator's 47.5 / 12 input samples
-	// (less the phase, below) and half the integrate and dump
-	uint32_t delay_us = (uint32_t)((47500000ull / 12) / m->rate_hz) + (uint32_t)(m->box - 1) * 500000u / out_rate;
+	// (less the phase, below), half the receive filter and the equalizer's time 0
+#if AIR_SOFTMODEM_NXDN_RX
+	unsigned span = m->fir ? AIR_SOFTMODEM_NXDN_TAPS : m->box;
+#else
+	unsigned span = m->box;
+#endif
+	uint32_t delay_us = (uint32_t)((47500000ull / 12) / m->rate_hz) + (uint32_t)(span - 1) * 500000u / out_rate +
+			    (m->eq ? (uint32_t)m->eq_at * 1000000u / m->rate_hz : 0);
 	int32_t target = (m->p->levels == 4 ? 2 : 3) * LINE_LVL;
 	unsigned box = m->box, den = m->den;
 	// What a filtered sample's step adds to the interpolator phase: whole phases, and the rest in 1/den
@@ -1127,16 +1398,55 @@ void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, ui
 			air_softmodem_rx_reset(m);
 	}
 	m->running = true;
+	unsigned leak = RFOUNDRY_SLOPE_TAP ? m->leak : 0, hp_leak = m->hp_leak, ishift = 0;
+#if CONFIG_AIR_RX_ADAPT
+	air_softmodem_adapt_t *ad = adapt_of(m);
+#endif
+
+	// The sum of a derivative is the deviation times about the samples a symbol takes: shifted back by as many bits,
+	// a symbol's level comes out near the tap's own peak, with room to the 16-bit limit
+	while (leak && ((uint32_t)m->p->sym_rate << ishift) < m->rate_hz && ishift < 8)
+		ishift++;
+
 	for (unsigned i = 0; i < n; i++) {
 		int32_t x = samples[i], v;
 #if CONFIG_AIR_RX_ADAPT
-		if (m->ad && (m->ad->opts & AIR_RX_DCS) && !(air_softmodem_adapt_off & AIR_RX_DCS))
-			x = fxp_sat16(dcs_sample(m->ad, x));
-		if (m->ad && m->ad->sel != TONE_UNPICKED && !(air_softmodem_adapt_off & AIR_RX_TONE))
-			x = fxp_sat16(notch(m->ad, x));
+		if (ad && (ad->opts & AIR_RX_DCS) && !(air_softmodem_adapt_off & AIR_RX_DCS))
+			x = fxp_sat16(dcs_sample(ad, x));
+		if (ad && ad->sel != TONE_UNPICKED && !(air_softmodem_adapt_off & AIR_RX_TONE))
+			x = fxp_sat16(notch(ad, x));
 #endif
-		v = x - (m->dc >> 10);
 		unsigned at = (m->in_at + 1u) & (TAPS - 1u);
+
+		if (leak || hp_leak) {
+			// A slope tap or a high-pass to undo: the tap's offset off (the sum would multiply it; a derivative
+			// has none of its own, so the average always runs), then the leaky sum. |x| < 2^16, so the sum stays
+			// under 2^(16 + leak)
+			int32_t d = x - (m->slope_dc >> SLOPE_DC_SHIFT);
+
+			m->slope_dc += (x * (1 << SLOPE_DC_SHIFT) - m->slope_dc) >> m->slope_shift;
+			if (m->slope_shift < SLOPE_DC_SHIFT && ++m->slope_n == 0)
+				m->slope_shift++;
+			if (leak) {
+				m->integ += d - (m->integ >> leak);
+				x = fxp_sat16(m->integ >> ishift);
+			} else {
+				// H(s) = s / (s + wc) undone: 1 + wc / s, the sum of the samples times wc a sample
+				m->integ += d - (m->integ >> (m->locked ? hp_leak : hp_leak - HP_SEARCH_FASTER));
+				x = fxp_sat16(d + (((m->integ >> HP_SHIFT) * (int32_t)m->hp_gain) >> (12 - HP_SHIFT)));
+			}
+		}
+		if (m->eq) {
+			// The taps run from the newest sample back
+			unsigned q = m->eq_pos = (uint8_t)((m->eq_pos + 1u) & (EQ_MAX - 1u));
+			int32_t a = 0;
+
+			m->eq_in[q] = (int16_t)x;
+			for (unsigned k = 0; k < m->eq_n; k++)
+				a += (int32_t)m->eq[k] * m->eq_in[(q - k) & (EQ_MAX - 1u)];
+			x = fxp_sat16(a >> 14);
+		}
+		v = x - (m->dc >> 10);
 
 		if (!m->locked) {
 			m->dc += (x * 1024 - m->dc) >> m->track_shift;
@@ -1171,9 +1481,18 @@ void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, ui
 			int32_t y = fxp_sat16(fxp_dot16_8(interp[PHASES - 1 - m->ph], &m->in[at + 1]) >> 14);
 			unsigned sa = m->sum_at, r = m->ph_r + ph_rstep;
 
-			m->acc += y - m->sum[sa];
-			m->sum[sa] = (int16_t)y;
-			m->sum_at = (uint8_t)(sa + 1 == box ? 0 : sa + 1);
+#if AIR_SOFTMODEM_NXDN_RX
+			if (m->fir) {
+				m->sum[sa] = (int16_t)y;
+				m->acc = nxdn_filter(m->sum, sa);
+				m->sum_at = (uint8_t)(sa + 1 == NXDN_TAPS ? 0 : sa + 1);
+			} else
+#endif
+			{
+				m->acc += y - m->sum[sa];
+				m->sum[sa] = (int16_t)y;
+				m->sum_at = (uint8_t)(sa + 1 == box ? 0 : sa + 1);
+			}
 			filtered(m, m->acc, t_us - delay_us);
 			m->pos = (uint16_t)(m->pos + m->step);
 			m->ph = (uint8_t)(m->ph + ph_step);

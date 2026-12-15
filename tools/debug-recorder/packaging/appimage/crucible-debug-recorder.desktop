@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+[Desktop Entry]
+Type=Application
+Name=Crucible Debug Recorder
+Comment=Record a radio's diagnostics over USB for a support report
+Exec=crucible-debug-recorder
+Icon=crucible-debug-recorder
+Categories=Utility;Network;HamRadio;
+Terminal=false

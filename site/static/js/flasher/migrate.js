@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Bringing the original firmware's channels over at the end of an install (docs/dev/web-flasher.md "Channels after
 // an install"). A radio installed from its stock firmware still holds the stock codeplug in its memory chip, in a
 // layout RadioFoundry does not read, so the radio would start without channels. The install converts it into the
 // open-firmware layout (codeplug/stock_tyt.js, the same conversion as the Codeplug Editor's), writes the sectors that
-// change through the CPS, and reads them back. On an HR_C7000 radio the stock codeplug stays in its own pages, below
-// RadioFoundry's codeplug (codeplug/stock_baofeng.js): the install converts the read its check step took and writes it
-// through the codeplug interface (writeConverted).
+// change through the CPS, and reads them back. TYT-family stock codeplugs are read from the memory chip after the
+// install; AnyTone ones before it, through the radio's PC mode (anytoneui.js), since RadioFoundry can't
+// read them afterwards (codeplug/stock_anytone.js). On an HR_C7000 radio the stock codeplug stays in its own pages,
+// below RadioFoundry's codeplug (codeplug/stock_baofeng.js): the install converts the read its check step took and
+// writes it through the codeplug interface (writeConverted).
 
 import { CODEPLUG_SPAN } from "./backup.js";
 import { codeplugSectors } from "./restore.js";
 import { classify } from "../codeplug/detect.js";
 import { STOCK, detectStock, importStock } from "../codeplug/stock_tyt.js";
+import { readAnytone, importAnytone } from "../codeplug/stock_anytone.js";
 import { empty, encode, decode } from "../codeplug/model.js";
 import { CodeplugImage } from "../codeplug/image.js";
 import { writeRanges, VFOS } from "../codeplug/transport.js";
@@ -62,6 +66,15 @@ export function convertStock(bytes, layout) {
 	return { image: encode(m).bytes.slice(0, CODEPLUG_SPAN), counts, notes };
 }
 
+export { readAnytone };
+
+// The codeplug readAnytone read, converted: {image, counts, notes} as convertStock gives them
+export function convertAnytone(tables) {
+	const m = empty();
+	const { counts, notes } = importAnytone(m, tables);
+	return { image: encode(m).bytes.slice(0, CODEPLUG_SPAN), counts, notes };
+}
+
 // What a RadioFoundry codeplug image holds, counted the way convertStock counts
 export function imageCounts(bytes) {
 	const m = decode(CodeplugImage.from(bytes.subarray(0, CODEPLUG_SPAN)));
@@ -104,7 +117,8 @@ export function checkMigration(sectors, readBack, want) {
 export function convertPagedStock(bytes) {
 	if (!bytes || detectPaged(bytes) !== DM32_STOCK) return null;
 	const m = empty();
-	const { counts, notes } = importPaged(m, bytes);
+	// Continuation reads are only for file import until a known stock codeplug has been compared.
+	const { counts, notes } = importPaged(m, bytes, { continuation: false });
 	return { image: encode(m), counts, notes };
 }
 

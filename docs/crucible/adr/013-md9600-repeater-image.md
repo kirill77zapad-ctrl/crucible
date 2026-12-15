@@ -5,15 +5,14 @@
 
 | | |
 |---|---|
-| Status | Accepted (the owner, 2026-12-04); revision 1: the variant's folder (D1); revision 2: the hotspot release line for every radio (the owner, 2026-12-04: R3 option A, R8 as decided) |
+| Status | Accepted (the owner, 2026-12-04); revision 1: the variant's folder (D1); revision 2: the hotspot release line for every radio, proposed |
 | Date | 2026-12-04 |
 | Decides | How Crucible ships a second image for one radio: what the MD-9600 repeater image holds, how a variant is defined, built, named, offered in the flasher and documented, and how it keeps a mobile radio safe at repeater duty |
 | Card | Regula u129; revision 2: u144 |
 
-## Revision 2 (accepted, 2026-12-04): a hotspot release line for every radio
+## Revision 2 (proposed, 2026-12-04): a hotspot release line for every radio
 
-**Status: accepted** (KF8S, 2026-12-04), with option A for R3 and the owner's words for R8. Where it differs from
-D1 to D8 below, this revision wins.
+**Status: proposed.** The owner accepts or changes R1 to R8. Until then, D1 to D8 below stand as accepted.
 
 ### Why
 
@@ -64,18 +63,18 @@ M17 costs about 45 KB of flash, FM about 10 KB. The normal DM-1701 image has 48 
 hotspot image costs it 8 B. With FM off, `core/ui/ui_menus.c` gives two unused-variable warnings; fix the guard before
 a build without FM ships. The DM-1701, MD-UV380 and MD-9600 have never run the hotspot.
 
-### R3. Tags and releases: option A (decided)
+### R3. Tags and releases: the options
 
 The owner asked for a "-hotspot" suffix. CRUCIBLE.md "Versions" allows only `vX.Y.Z` tags, because the radio shows
 the name.
 
 | Option | What | Tools to change |
 |---|---|---|
-| **A. One tag, one release (chosen)** | `vX.Y.Z` as now. The same ZIP holds both images of each radio. The hotspot images are `rfoundry-<radio>-hotspot-vX.Y.Z.bin`. The release notes have a Hotspot section. The flasher offers **Normal** or **Hotspot** for each radio | `kf8s_build.py`: none (it builds every `[[variants]]` entry now). `crucible_release.py notes`: a Hotspot section. `crucible_site.py`, `releases.js`: none. `crucible.toml`: six entries |
+| **A. One tag, one release (recommended)** | `vX.Y.Z` as now. The same ZIP holds both images of each radio. The hotspot images are `rfoundry-<radio>-hotspot-vX.Y.Z.bin`. The release notes have a Hotspot section. The flasher offers **Normal** or **Hotspot** for each radio | `kf8s_build.py`: none (it builds every `[[variants]]` entry now). `crucible_release.py notes`: a Hotspot section. `crucible_site.py`, `releases.js`: none. `crucible.toml`: six entries |
 | B. One tag, two ZIPs | `vX.Y.Z`. One GitHub release with `crucible-vX.Y.Z.zip` and `crucible-vX.Y.Z-hotspot.zip` | Option A, and: `kf8s_build.py` packages two ZIPs with their own `SHA256SUMS`. `crucible_release.py publish` attaches both. `crucible_site.py` reads both ZIPs of a release |
 | C. Two tags on the same commit | `vX.Y.Z` and `vX.Y.Z-hotspot`, two GitHub releases | Option B, and: `crucible.py` `TAG_RE`, `parse_tag` and their self-test accept the suffix. CRUCIBLE.md "Versions" changes. `kf8s_build.py` gets `--line hotspot`, which checks the tag of its own line. `crucible_release.py` publishes the hotspot release without `--latest`. `crucible_site.py` and `releases.js` merge the two releases of one version, or show two entries per version |
 
-The owner chose option A (2026-12-04). Why:
+Option A is the recommendation:
 
 - The flasher already chooses an image by variant (`forRadio`, `variantFor`). An update keeps a radio on its line.
 - One build, one test run and one tag give both lines. A fix goes to both lines at once.
@@ -113,16 +112,24 @@ the stack check and 0 warnings.
 The cherry-picked hotspot code stays off in the normal image. On release/0.8.0, `config/crucible.mk` keeps `HOTSPOT`
 and `SFR` off on every radio, and `HOTSPOT_SPLIT` and the hotspot modes follow `HOTSPOT`. The hotspot image turns them
 on. Release/0.10.0 turns `HOTSPOT` and `SFR` on in the normal images of the HR_C7000 radios. 0.8.x does not take
-that change.
+that change. The owner reversed that on 2026-12-09: `HOTSPOT` and `SFR` stay off in every normal image, 0.11.0 included, and
+only the hotspot image has them.
 
-### R8. Duty guard: the user's choice (decided)
+### R7a. Radios without a hotspot image
 
-The owner (2026-12-04): "don't worry about the duty test, that's up to the end user's choice".
+The AT-D578UV (`d578uv`, `d578uva`, u198) joins `[radios]` in 0.11.0 without a `hotspot` entry. Its baseband plays
+the DMR voice itself (`CAP_MODEM_VOICE`), so the voice frames never reach the MCU, and RadioFoundry has not written the
+hotspot or SFR for it. The owner agreed to wait for upstream (2026-12-09). Every other radio keeps R1.
 
-- D7.1 holds: the shared guard covers the simplex hotspot, SFR and split on every radio.
-- D7.2 goes. No dummy-load test stops a release.
-- The guard keeps its defaults: the split guard's (RF level 64, at most 180 s for one transmission, then 20 s off).
-- The release notes and the docs tell users to set and check the duty limits for their own station.
+### R8. Duty guard and the dummy-load test
+
+D7.1 holds: the shared guard covers the simplex hotspot, SFR and split on every radio. D7.2 asked for a dummy-load
+test before the first release. Six radios make that slow, so this revision proposes:
+
+- The guard's defaults are the split guard's (RF level 64, at most 180 s for one transmission, then 20 s off) on
+  every radio.
+- The owner runs the dummy-load test on each radio before it leaves Experimental for hotspot work.
+- Until then, the hotspot image's release notes say that the test is not done for that radio.
 
 ### Work after acceptance
 
@@ -133,7 +140,7 @@ The owner (2026-12-04): "don't worry about the duty test, that's up to the end u
 | 3 | CI: full matrix under uv, C-SKY through the Docker toolchain; a flash table per radio |
 | 4 | The flasher's Hotspot choice and warning; translations |
 | 5 | Docs (STE): the Repeater page becomes Hotspot; CHANGELOG; the release notes' Hotspot section |
-| 6 | Owner: Pi-Star on each radio in DMR, then YSF, NXDN and M17 (no dummy-load test, R8) |
+| 6 | Owner: Pi-Star on each radio in DMR, then YSF, NXDN and M17 |
 
 ## Context
 

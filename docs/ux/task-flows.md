@@ -237,7 +237,7 @@ Status strip shows a GPS icon: hollow = searching, solid = fix, crossed = off. D
 ## 15. Enter hotspot or USB network mode
 
 1. Connect USB.
-2. `SELECT`, `6` (Tools), `3` (Hotspot) or `4` (USB network).
+2. `SELECT`, `6` (Tools), `9` (More), `5` (Hotspot) or `3` (USB network).
 3. `SELECT` = Start. Screen shows link state (host connected, mode, frequency, TS/CC, traffic and the current talker).
 
 Option (Connections): "Start hotspot when a hotspot host connects", default off. When on, a banner says "Hotspot started by host. OK stops it."
@@ -268,7 +268,11 @@ Hold `EMERGENCY` (top/orange key) 1.5 s. A rising tone during the hold, then "EM
 
 ## 18. Copy a channel to the VFO, switch the VFO's mode
 
-On a channel: `QUICK`, `4` ("To VFO"). What is in effect on the channel now (frequencies and offset, mode, bandwidth, power, tones, color code, timeslot and talk target, temporary changes included) becomes the VFO's own settings, the VFO opens on Home and the toast says "Copied to VFO". The channel is unchanged; the VFO's values are kept like its other settings (no dot). A channel the VFO can't hold (a mode this build's VFO lacks, a frequency outside the radio's bands) is refused with a toast and nothing changes. The same is on a key: Settings > Keys > Copy to VFO, or the VFO/MR key's long press where a radio has one. In the VFO "Already in VFO". The full rules are in `dmr-voice.md` 2.2.
+On a channel, press `QUICK`, `4` ("To VFO"). The VFO opens on Home with the channel's active frequencies, mode and
+applicable settings, and the toast says "Copied to VFO". The source channel stays as it was. The copied values are
+kept like the VFO's other settings (no dot). If the VFO can't hold the channel, a toast gives the reason. The same
+action is available under Settings > Keys > Copy to VFO and by holding the VFO/MR key where a radio has one. From the
+VFO it says "Already in VFO". See [Copy to VFO](../spec/dmr-voice.md#22-copy-to-vfo) for the per-mode fields.
 
 In the VFO: `QUICK`, `4` ("Mode") switches the VFO FM / DMR on its frequency, kept (no dot): FM → DMR uses the VFO's color code (1 at first), slot and talk target (talkgroup 9 at first); change them with quick tiles 2, 3 and 8. Home's mode chip changes color and word. A channel has no temporary mode change.
 

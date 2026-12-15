@@ -24,7 +24,7 @@ DN has tests on air on {{boards/dm32}}. The other radios have host tests only.
 ## What does not operate
 
 - Group Monitor.
-- Position, news and pictures.
+- News and pictures.
 - Data other than the room commands.
 
 The FM squelch and CTCSS do not control YSF.
@@ -36,7 +36,7 @@ On the [**Codeplug** page](../channels/index.html), set these fields:
 | Field | What it does |
 |---|---|
 | **TX DG-ID** | The DG-ID that the radio sends. |
-| **RX DG-ID** | The DG-ID that opens the squelch. 0 opens it for all. |
+| **RX DG-ID** | The DG-ID that opens the squelch. 0 opens it for all. A call with DG-ID 0 or 127 opens it for all values. |
 | **Voice mode** | **DN**, **VW** or **V/D 1**. The default is DN. |
 | **Deviation** | **Wide** or **Narrow**. The default is Wide. |
 
@@ -46,8 +46,22 @@ refuses **PTT**. When the field is empty on the **Codeplug** page, the radio use
 ## On the radio
 
 - Quick setting **3** opens the rooms. Quick setting **8** sets the DG-ID.
+- Set a key to **DG-ID up** or **DG-ID down** in **Settings > Keys**. Each push changes the DG-ID by 1. After 99, the
+  DG-ID goes to 0. Before 0, it goes to 99. On a channel that is not YSF, the DG-ID does not change.
 - **Tools > Rooms**, or **#** on the Home screen, opens the rooms.
 - In the VFO, **Settings > Talk & listen > YSF** sets the values.
+
+## Positions
+<!-- requires: YSF_POSITION -->
+
+When a caller sends a position in DN or V/D mode 1, the radio shows the distance and the direction. Without your own
+position, the radio shows the latitude and the longitude of the caller. To set your position, see
+[Set your position](aprs.md#set-your-position).
+
+To send your position, set **Settings > Location > Send in YSF calls** to on. The radio then sends it in DN and V/D
+mode 1 calls. A gateway can send your position to APRS, where all persons can see it. The setting is off by default,
+and each firmware update sets it to off.
+<!-- spec: docs/spec/ysf.md#45-positions -->
 
 ## VW and V/D mode 1
 <!-- requires: YSF_VW -->

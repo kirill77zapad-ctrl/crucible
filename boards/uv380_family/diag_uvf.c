@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // UV380 family diagnostics page lines: raw readings for bench checks (no bus traffic; everything is cached elsewhere)
 #include <stddef.h>
 #include "uvf.h"
@@ -70,7 +71,7 @@ bool uvf_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "bat raw ");
 		put_u(&o, uvf_adc_raw(1));
 		put(&o, " ");
-		put_u(&o, board.power->battery_mv());
+		put_u(&o, uvf_battery_now_mv());
 		put(&o, "mV");
 		break;
 	case 1:

@@ -96,6 +96,7 @@ const air_mode_t nxdn_air_mode = {
 	.name = "NXDN",
 	.profile = {
 		NXDN_AIR_PROFILE_4800,	// nxdn.h: shared with the MMDVM hotspot's NXDN mode
+		.shaper = 1,		// 3.4: the sinc shaper too (upstream #291)
 		NXDN_SYNCS,
 	},
 	.frame_syms = NXDN_FRAME_SYMS,
@@ -113,6 +114,7 @@ const air_mode_t nxdn_air_mode_9600 = {
 		.levels = 4,
 		.shape = AIR_SHAPE_RRC,
 		.shape_param = 20,
+		.shaper = 1,
 		.dev_outer_hz = 2400,		// table 3.3-1, 9600 bit/s
 		.timing = AIR_TIMING_CONTINUOUS,
 		.bw = RADIO_BW_12K5,

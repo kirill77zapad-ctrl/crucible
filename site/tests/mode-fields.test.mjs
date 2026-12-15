@@ -121,7 +121,8 @@ test("NXDN CSV columns: RX and TX RAN, the scrambler key and TX read back unchan
 
 test("NXDN CSV: a blank TX RAN is the RX RAN's default, a changed RX RAN takes a default TX RAN along", () => {
 	const m = empty();
-	const r = importTable(m, "Name,Mode,RX Frequency,RX RAN,TX RAN\nA,NXDN,451.25,9,\nB,NXDN,451.25,0,\nC,NXDN,451.25,9,4\n");
+	const r = importTable(m, "Name,Mode,RX Frequency,TX Frequency,RX RAN,TX RAN\n" +
+		"A,NXDN,451.25,451.25,9,\nB,NXDN,451.25,451.25,0,\nC,NXDN,451.25,451.25,9,4\n");
 	assert.deepEqual(r.problems, []);
 	assert.deepEqual(m.channels.map((c) => [c.params.rxRan, c.params.txRan]), [[9, 9], [0, 1], [9, 4]]);
 	// TX RAN before RX RAN in the file: the blank still follows the row's RX RAN
@@ -146,7 +147,7 @@ test("NXDN CSV: Scrambler TX No sends in the clear, Yes needs a key ID; values o
 	assert.equal(p("Same").txKeyId, 3);
 	// the key must be one of the channel's system: the editor says so
 	assert.ok(validate(m).some((x) => x.code === "nxdn_missing_tx_key" && x.item === m.channels[2]));
-	const bad = importTable(empty(), "Name,Mode,RX Frequency,NXDN Scrambler Key ID\nA,FM,146.52,3\n");
+	const bad = importTable(empty(), "Name,Mode,RX Frequency,TX Frequency,NXDN Scrambler Key ID\nA,FM,146.52,146.52,3\n");
 	assert.deepEqual(bad.problems.map((x) => [x.code, x.params]), [["not_mode", { mode: "NXDN" }]]);
 });
 
@@ -211,6 +212,45 @@ test("P25: byte 5 bit 0 (encryption required) warns, never set by the editor, an
 	assert.equal(p25Decode(decodeTag(out).params).rxNac, 0x34);
 	// the form has no field for it
 	assert.equal(channelForm(d, t).some((x) => String(x.key).includes("encrypted")), false);
+});
+
+test("P25 CSV preserves an existing encryption requirement and exports a fresh copy as receive-only", () => {
+	const m = empty();
+	const channel = chan(m, "Encrypted", 2, { squelch: 1, rxNac: 0x001, txNac: 0xABC });
+	channel.txHz = 433500000;
+	numberAll(m);
+	const img = encode(m);
+	const key = MODE_KEY.tag + channel.number - 1;
+	const enc = Uint8Array.from([...getValue(area(img), key), 0x03, 0x34, 0x12, 0xA5]);
+	putArea(img.bytes, setValue(area(img), key, enc));
+	const native = decode(img);
+	const [original] = native.channels;
+	assert.equal(original.tagTx, true);
+	assert.equal(original.params.encrypted, true);
+
+	const csv = exportTable(native, "channels");
+	const record = row(csv, "Encrypted");
+	assert.equal(record["RX Only"], "Yes");
+	assert.equal(record["TX Frequency (MHz)"], "433.500");
+	assert.ok(Object.keys(record).every((h) => !/encrypt|key id/i.test(h) || h === "NXDN Scrambler Key ID"));
+	const fresh = empty();
+	assert.deepEqual(importTable(fresh, csv).problems, []);
+	const [copied] = decode(encode(fresh)).channels;
+	assert.equal(copied.tagTx, false);
+	assert.equal(copied.params.encrypted, undefined);
+	assert.equal(copied.txHz, original.txHz);
+
+	const edit = "Name,TX NAC,RX Only,RX NAC,TX\nEncrypted,000,No,F7E,433.6\n";
+	assert.deepEqual(importTable(native, edit, "channels").problems, []);
+	const edited = encode(native);
+	assert.deepEqual([...decodeTag(getValue(area(edited), key)).params.subarray(5)], [0x03, 0x34, 0x12, 0xA5]);
+	const [reopened] = decode(edited).channels;
+	assert.deepEqual([reopened.tagTx, reopened.txHz, reopened.params], [true, 433600000,
+		{ squelch: 1, rxNac: 0xF7E, txNac: 0x000, encrypted: true }]);
+	// A mode edit alone must also preserve the restriction, even if the new mode has no encryption flag.
+	const converted = decode(img);
+	assert.deepEqual(importTable(converted, "Name,Mode\nEncrypted,FM\n", "channels").problems, []);
+	assert.deepEqual([converted.channels[0].kind, converted.channels[0].rxOnly], [0, true]);
 });
 
 // --- D-STAR: the radio-wide record (dstar.md 8.2), the UR pick list, the CSV columns ---
@@ -297,8 +337,8 @@ test("D-STAR channels in a file: UR, RPT1, RPT2 columns, the source fork's names
 	assert.deepEqual(importTable(back, text).problems, []);
 	assert.deepEqual(back.channels.filter((x) => x.kind === 9).map((x) => x.params), [c.params]);
 	const f = empty();
-	const res = importTable(f, "Name,Mode,RX Frequency,D-STAR URCALL,RPT1,RPT2\n" +
-		"A,D-STAR,145.67,CQCQCQ,,\nB,D-STAR,145.67,CQ&,N0ABC,N0ABC G\nC,FM,146.52,E,,\n");
+	const res = importTable(f, "Name,Mode,RX Frequency,TX Frequency,D-STAR URCALL,RPT1,RPT2\n" +
+		"A,D-STAR,145.67,145.67,CQCQCQ,,\nB,D-STAR,145.67,145.67,CQ&,N0ABC,N0ABC G\nC,FM,146.52,146.52,E,,\n");
 	assert.deepEqual(res.problems.map((p) => [p.row, p.column, p.code]), [
 		[3, "D-STAR UR", "dstar_ur"], [3, "D-STAR RPT1", "dstar_rpt"], [4, "D-STAR UR", "not_dstar"],
 	]);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The ui_svc.h calls for text messages, call alert and radio check, on the DMR data service's API
 // (core/dmr/dmr_data_api.h, safe from any task). Its events are polled (dmr_data_serial) and handed to the UI as
 // ui_notify events, which become banners. Built only with the data core; otherwise the weak stubs stay.
@@ -42,10 +43,8 @@ uint16_t ui_svc_msg_unread(void)
 	return (uint16_t)(n < 0 ? 0 : n);
 }
 
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
+static void message_copy(ui_msg_t *out)
 {
-	if (!sms_inbox_get(i, &inbox_message))
-		return false;
 	memset(out, 0, sizeof *out);
 	out->src = inbox_message.src;
 	out->group = inbox_message.group;
@@ -54,17 +53,36 @@ bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 	contact_name(inbox_message.src, false, out->name, sizeof out->name);
 	strncpy(out->text, inbox_message.text, UI_MSG_TEXT_MAX);
 	out->text[UI_MSG_TEXT_MAX] = 0;
+}
+
+bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms)
+{
+	if (!sms_inbox_get(i, &inbox_message))
+		return false;
+	*age_ms = hal_millis() - inbox_message.receivedAt;
 	return true;
 }
 
-void ui_svc_msg_read(uint16_t i)
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 {
-	sms_inbox_mark_read(i);
+	if (!sms_inbox_get(i, &inbox_message))
+		return 0;
+	if (out != NULL)
+		message_copy(out);
+	return inbox_message.inboxId;
 }
 
-bool ui_svc_msg_delete(uint16_t i)
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read)
 {
-	return sms_inbox_delete(i);
+	int i = sms_inbox_find(id, out != NULL ? &inbox_message : NULL, mark_read);
+	if (i >= 0 && out != NULL)
+		message_copy(out);
+	return i;
+}
+
+bool ui_svc_msg_delete(uint16_t id)
+{
+	return sms_inbox_delete_id(id);
 }
 
 bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
@@ -74,9 +92,10 @@ bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
 	return sms_send(dst, group, text, !group, DMR_SMS_FORMAT_DEFAULT);
 }
 
-bool ui_svc_msg_reply(uint16_t i, const char *text)
+bool ui_svc_msg_reply(uint16_t id, const char *text)
 {
-	return sms_inbox_get(i, &inbox_message) && sms_send(inbox_message.src, false, text, true, (dmr_sms_format_t)inbox_message.format);
+	return sms_inbox_find(id, &inbox_message, false) >= 0 &&
+	       sms_send(inbox_message.src, false, text, true, (dmr_sms_format_t)inbox_message.format);
 }
 
 static uint32_t check_sent_ms;
@@ -103,7 +122,8 @@ bool ui_svc_call_alert(uint32_t id)
 	return dmr_signal_call_alert(id);
 }
 
-void ui_svc_poll(void)
+// Out of line: under LTO its locals joined ui_app_tick's frame, below every screen the tick pushes
+__attribute__((noinline)) void ui_svc_poll(void)
 {
 #if CONFIG_DMR_EMERGENCY
 	ui_svc_emergency_poll();

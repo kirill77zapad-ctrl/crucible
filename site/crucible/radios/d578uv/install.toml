@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 David Behnke
+# The install card's words for this radio (tools/crucible_site.py install_card, ADR 001 revision 2). One radio, two
+# MCUs (board.toml variant_pattern): the installer asks which version screen the radio shows, GD_Ver or AT_Ver
+need = [
+	{ text = "The USB programming cable of the radio", note = "A charging cable cannot send data." },
+	{ text = "The power cable and a 13.8 V power supply", note = "The radio is a mobile radio: it has no battery." },
+	{ text = "The version screen of the radio", note = "Open the version screen in the radio's menu. GD_Ver is the GD32 version, AT_Ver the AT32 version." },
+]
+problems = [
+	{ text = "The installer cannot connect to the radio.", note = "Put the radio in update mode with the steps below. Then click Connect again." },
+	{ text = "The installer names the other version.", note = "Look at the version screen again, then select the version that it shows." },
+]

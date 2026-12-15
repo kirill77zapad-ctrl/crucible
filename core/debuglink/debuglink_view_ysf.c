@@ -10,6 +10,9 @@
 #if CONFIG_YSF
 #include "radio/radio_ysf.h"
 #include "codeplug/codeplug.h"
+#if CONFIG_YSF_POSITION
+#include "position/position.h"
+#endif
 #endif
 #if CONFIG_AIR_RX_ADAPT
 #include "air/air_softmodem.h"
@@ -30,6 +33,14 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 		(y->flags & RADIO_YSF_LATE) != 0, (y->flags & RADIO_YSF_NOT_DN) != 0);
 	dl_text(t, "ysf.src=%s\nysf.src_rid=%s\nysf.dgid=%u\nysf.tx=%u\nysf.deny=%u\n", y->src, y->src_rid, y->dgid, y->tx,
 		v->tx_deny);
+#if CONFIG_YSF_POSITION
+	// The caller's position (ysf.md 4.5): lat and lon in 1e-7 degree, meters and degrees from ours with range=1
+	dl_text(t, "ysf.pos=%u\nysf.lat=%ld\nysf.lon=%ld\n", (unsigned)y->pos, (long)y->lat, (long)y->lon);
+	dl_text(t, "ysf.range=%u\nysf.dist_m=%u\nysf.bearing=%u\n", (unsigned)y->range, (unsigned)y->dist_m, y->bearing);
+	position_cfg_t pc;
+	position_get_cfg(&pc);
+	dl_text(t, "set.ysf_pos=%u\n", pc.ysf_pos);	// Settings > Location > Send in YSF calls
+#endif
 	// Who we are on air. rid_weak=1: no usable MCU unique ID, the RID is the fallback and may not be unique
 	radio_ysf_rid(rid, &weak);
 	codeplug_radio_name(name);
@@ -37,7 +48,7 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "ysf.rid=%s\nysf.rid_weak=%u\nysf.callsign=%s\n", rid, weak, call);
 	// What the board's provider gives YSF (AIR_FIT_*: 1 receive, 2 transmit, 4 soft values, 32768 untested)
 	dl_text(t, "ysf.fit=%u\n", (unsigned)radio_ysf_fit());
-	radio_ysf_settings(&s);
+	radio_ysf_settings(&s, false);
 	dl_text(t, "ysf.tx_dgid=%u\nysf.rx_dgid=%u\nysf.run.tx_dgid=%u\nysf.run.rx_dgid=%u\n", s.tx_dgid, s.rx_dgid,
 		y->tx_dgid, y->rx_dgid);
 	// The voice mode (ysf_cp_voice_t) and deviation: the VFO's settings, and those in force (a stored channel's own)

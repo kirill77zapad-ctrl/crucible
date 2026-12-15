@@ -18,10 +18,18 @@ PROGRAM = [{"kind": "tone", "hz": 1000, "s": BENCH_S, "level": 0.6}]
 
 
 def _open(radio):
-    """Tools > Tone search from Home (its row is the last of Tools)"""
+    """Tools > Tone search from Home"""
     radio.go_home()
-    for k in ("ok", "6", "up", "ok"):
-        radio.press(k)
+    radio.press("ok")
+    radio.press("6")
+    for _ in range(20):
+        if radio.view(["link"]).get("ui.row") == "Tone search":
+            break
+        radio.press("up")
+    else:
+        radio.go_home()
+        skip("state", "no 'Tone search' row in Tools (a translated UI?)")
+    radio.press("ok")
     radio.wait_for(lambda v: radio.screen() == "tonesearch", 3, what="Tone search open")
 
 

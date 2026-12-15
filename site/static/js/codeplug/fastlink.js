@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The fast codeplug protocol (docs/spec/cps-fast.md): the debug link's CODEPLUG command, 4 KB blocks compared by
 // CRC-32 and moved as LZ4 streams. transport.js uses it when the radio lists CPS_FAST; the open-firmware CPS stays the
 // way for everything else. Addresses are image addresses, as in transport.js: the radio adds its base.
@@ -10,11 +11,12 @@ import { concat, crc32, le32, sleep, u16le, u32le } from "../flasher/bytes.js";
 import { note } from "../diag.js";
 
 export const BLOCK = 4096;
+export const AREA_IMAGE = 0, AREA_VOICE = 1;	// the optional area byte (3.7): left out for the image
 const CMD = 0x1C;
 const OP = { INFO: 0, SUMS: 1, READ: 2, BEGIN: 3, BLOCK: 4, DATA: 5, END: 6, COMMIT: 7, STATUS: 8, ABORT: 9 };
-export const REASON = { RANGE: 1, STORAGE: 2, NO_STAGING: 3, STAGE_FULL: 4, STAGE_BUSY: 5, STATE: 6, CRC: 7, STREAM: 8, FLASH: 9 };
+export const REASON = { RANGE: 1, STORAGE: 2, NO_STAGING: 3, STAGE_FULL: 4, STAGE_BUSY: 5, STATE: 6, CRC: 7, STREAM: 8, FLASH: 9, BASE: 10 };
 const WINDOW = 8;		// DATA requests in flight (3.6)
-const FORMAT_LZ4 = 1, FORMAT_BLANK = 2;
+const FORMAT_LZ4 = 1, FORMAT_BLANK = 2, FORMAT_PATCH = 3;
 export const BLANK_CRC = 0xF154670A;
 
 export class FastError extends Error {
@@ -27,6 +29,8 @@ export class FastError extends Error {
 
 const u16 = (n) => [n & 0xFF, (n >> 8) & 0xFF];
 const isBlank = (b) => b.every((x) => x === 0xFF);
+// Left out for the image, so a radio from before areas answers as it did
+const areaByte = (area) => (area ? [area] : []);
 
 export class FastLink {
 	// link: the debug link client (flasher/link.js Link): its stream, sequence counter and wait
@@ -35,6 +39,8 @@ export class FastLink {
 		this.s = link.s;
 		this.wire = 0;		// bytes sent and received, for the log and the tests
 		this.requests = 0;
+		this.patched = 0;	// blocks sent as patches
+		this.encoded = new WeakMap();	// block bytes -> { base, out }: the plan's encode, used again by the write
 	}
 
 	next() {
@@ -94,19 +100,19 @@ export class FastLink {
 		}
 		if (d.length < 26 || d[0] !== 1) return null;
 		this.limits = {
-			version: d[0], staging: !!(d[1] & 1), writable: !!(d[1] & 2), block: u16le(d, 2), sums: d[4], data: d[5],
+			version: d[0], staging: !!(d[1] & 1), writable: !!(d[1] & 2), patch: !!(d[1] & 4), block: u16le(d, 2), sums: d[4], data: d[5],
 			read: u16le(d, 6), eeSize: u32le(d, 8), flashStart: u32le(d, 12), end: u32le(d, 16), base: u32le(d, 20),
-			stageMax: u16le(d, 24),
+			stageMax: u16le(d, 24), voice: d.length >= 30 ? u32le(d, 26) : 0,
 		};
 		return this.limits;
 	}
 
-	// The CRC and blank flag of each block from addr: [{addr, crc, blank}]
-	async sums(addr, count) {
+	// The CRC and blank flag of each block from addr: [{addr, crc, blank}]. area: AREA_VOICE for the voice area (3.7)
+	async sums(addr, count, area = AREA_IMAGE) {
 		const out = [];
 		for (let i = 0; i < count;) {
 			const n = Math.min(this.limits.sums, count - i), a = addr + i * BLOCK;
-			const d = await this.op("sums", [OP.SUMS, ...le32(a), n]);
+			const d = await this.op("sums", [OP.SUMS, ...le32(a), n, ...areaByte(area)]);
 			const mask = u16le(d, 5);
 			for (let k = 0; k < n; k++) out.push({ addr: a + k * BLOCK, crc: u32le(d, 7 + 4 * k), blank: !!(mask & (1 << k)) });
 			i += n;
@@ -115,11 +121,11 @@ export class FastLink {
 	}
 
 	// One block's 4096 bytes. A block that changes while it is read (its length or CRC moves) is read again
-	async read(addr) {
+	async read(addr, area = AREA_IMAGE) {
 		for (let tries = 0; tries < 3; tries++) {
 			let stream = new Uint8Array(0), len = -1, crc = 0, changed = false;
 			while (len < 0 || stream.length < len) {
-				const d = await this.op("read", [OP.READ, ...le32(addr), ...u16(stream.length)]);
+				const d = await this.op("read", [OP.READ, ...le32(addr), ...u16(stream.length), ...areaByte(area)]);
 				if (d[4] === FORMAT_BLANK) return new Uint8Array(BLOCK).fill(0xFF);
 				const l = u16le(d, 5), c = u32le(d, 7);
 				if (len >= 0 && (l !== len || c !== crc)) {
@@ -137,29 +143,62 @@ export class FastLink {
 		throw new FastError("read", "changing", 0);
 	}
 
-	async begin(staged) {
-		const d = await this.op("begin", [OP.BEGIN, staged ? 1 : 0]);
+	// BLOCKs go to the session's area
+	async begin(staged, area = AREA_IMAGE) {
+		const d = await this.op("begin", [OP.BEGIN, staged ? 1 : 0, ...areaByte(area)]);
 		return u16le(d, 0);
 	}
 
+	// The stream a block goes as: a patch of base (the radio's bytes of the block now) when the radio takes them and
+	// it's shorter, else plain. {format, stream}
+	encode(bytes, base) {
+		const hit = this.encoded.get(bytes);
+		if (hit && hit.base === base) return hit.out;
+		const plain = encodeBlock(bytes);
+		let out = { format: FORMAT_LZ4, stream: plain };
+		if (base && this.limits?.patch) {
+			const patch = encodeBlock(bytes, base);
+			if (patch.length < plain.length) out = { format: FORMAT_PATCH, stream: patch, plain };
+		}
+		this.encoded.set(bytes, { base, out });
+		return out;
+	}
+
 	// One block: BLOCK, its stream in DATA windows of 8, then END. A window that goes wrong sends the block again,
-	// one DATA at a time (3.6)
-	async write(addr, bytes) {
+	// one DATA at a time (3.6). base: the radio's bytes of the block as the host last saw them (CRC checked against
+	// SUMS), for a patch; a radio whose block turns out to be another refuses it and gets the plain stream
+	async write(addr, bytes, base = null) {
 		const crc = crc32(bytes);
 		if (isBlank(bytes)) {
 			await this.op("block", [OP.BLOCK, ...le32(addr), FORMAT_BLANK, 0, 0, ...le32(crc)]);
 			await this.op("end", [OP.END], { timeout: 5000 });
 			return 0;
 		}
-		const stream = encodeBlock(bytes);
-		for (let window = WINDOW; ; window = 1) {
-			await this.op("block", [OP.BLOCK, ...le32(addr), FORMAT_LZ4, ...u16(stream.length), ...le32(crc)]);
-			if (await this.data(stream, window)) break;
-			if (window === 1) throw new FastError("data", "refused", REASON.STREAM);
-			note("fast write: window failed, block sent again one DATA at a time", { addr });
+		const enc = this.encode(bytes, base);
+		let { format, stream } = enc;
+		for (let window = WINDOW; ;) {
+			const head = [OP.BLOCK, ...le32(addr), format, ...u16(stream.length), ...le32(crc)];
+			try {
+				await this.op("block", format === FORMAT_PATCH ? [...head, ...le32(crc32(base))] : head);
+				if (!(await this.data(stream, window))) {
+					if (window === 1) throw new FastError("data", "refused", REASON.STREAM);
+					note("fast write: window failed, block sent again one DATA at a time", { addr });
+					window = 1;
+					continue;
+				}
+				// END writes the flash: a sector erase can take 400 ms, two of them in direct mode
+				await this.op("end", [OP.END], { timeout: 5000 });
+			} catch (e) {
+				// BASE at BLOCK, or at END when the block changed while the patch decoded (the VFO moved)
+				if (!(e instanceof FastError && e.reason === REASON.BASE && format === FORMAT_PATCH)) throw e;
+				note("fast write: the radio's block isn't the one the patch was made against, sent whole", { addr });
+				format = FORMAT_LZ4;
+				stream = enc.plain || encodeBlock(bytes);
+				continue;
+			}
+			break;
 		}
-		// END writes the flash: a sector erase can take 400 ms, two of them in direct mode
-		await this.op("end", [OP.END], { timeout: 5000 });
+		if (format === FORMAT_PATCH) this.patched++;
 		return stream.length;
 	}
 

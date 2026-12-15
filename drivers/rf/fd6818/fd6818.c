@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // FD6818 transceiver driver (docs/spec/hardware-dm32.md 8)
 #include <stddef.h>
 #include "fd6818.h"
@@ -41,8 +42,17 @@ static const regval_t fm_table[] = {
 	{ 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x48, 0xBBBF },
 };
 
+// 0x48 bits 3:0 in DMR: the AF level into the modem. 8, not the FM table's 15: at 15 a strong carrier put the modem's
+// AF input on its rails and lost sync about 1 kHz off frequency (hardware-dm32.md 8.10). A board's config.mk can set
+// FD6818_DMR_AF_LEVEL from a bench knob
+#ifndef FD6818_DMR_AF_LEVEL
+#define FD6818_DMR_AF_LEVEL	8
+#endif
+_Static_assert(FD6818_DMR_AF_LEVEL >= 0 && FD6818_DMR_AF_LEVEL <= 15, "FD6818_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
+
 static const regval_t dmr_table[] = {
-	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x48, 0xBBBF },
+	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 },
+	{ 0x48, 0xBBB0 | FD6818_DMR_AF_LEVEL },
 	{ 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 }, { 0x32, 0x0244 },
 	{ 0x37, 0x1F1F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x3F, 0x0000 }, { 0x47, 0x0140 },
 };
@@ -190,9 +200,19 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t mode)
 	}
 }
 
+static uint32_t frequency_word(uint32_t hz)
+{
+	return (hz + 5u) / 10u;
+}
+
+bool fd6818_receiving_at(const fd6818_t *dev, uint32_t hz)
+{
+	return dev->state == FD6818_STATE_RX && hz != 0 && dev->freq_10hz == frequency_word(hz);
+}
+
 void fd6818_set_freq(fd6818_t *dev, uint32_t hz)
 {
-	uint32_t f = (hz + 5u) / 10u;
+	uint32_t f = frequency_word(hz);
 	uint16_t r1a, r40;
 	fd6818_write(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
 	if (dev->variant->band_words(f, &r1a, &r40)) {
@@ -573,8 +593,81 @@ void fd6818_dmr_burst(fd6818_t *dev, bool tx, uint16_t rx_bw)
 
 void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz)
 {
-	if (hz != 0 && (hz + 5u) / 10u != dev->freq_10hz) {
+	if (hz != 0 && frequency_word(hz) != dev->freq_10hz) {
 		fd6818_set_freq(dev, hz);	// leaves the chip idle, as the burst switch below expects
 	}
 	fd6818_dmr_burst(dev, tx, rx_bw);
+}
+
+void fd6818_fm_sql_reset(fd6818_fm_sql_t *s)
+{
+	if (!s->init) {
+		for (int b = 0; b < 2; b++) {
+			s->floor_dbm[b] = FD6818_FM_SQL_FLOOR_START_DBM;
+			s->rise[b] = 0;
+			s->learned[b] = false;
+		}
+		s->init = true;
+	}
+	for (int b = 0; b < 2; b++) {
+		s->fall[b] = 0;	// a fall needs its polls on one channel
+	}
+	s->prev_raw = 0;
+	s->credit = 0;
+	s->valid = false;
+}
+
+// One idle poll's strength against the band's floor: up is safe (less credit), so the band's first reading over the
+// start value sets the floor at once and a learned floor creeps up; down gives credit, so it takes
+// FD6818_FM_SQL_FALL_POLLS idle polls below the floor, and goes to the highest of them
+static void fm_sql_learn(fd6818_fm_sql_t *s, int b, int16_t rssi_dbm)
+{
+	int16_t *floor_dbm = &s->floor_dbm[b];
+	if (!s->learned[b] && rssi_dbm >= *floor_dbm) {
+		*floor_dbm = rssi_dbm;
+		s->learned[b] = true;
+		s->rise[b] = 0;
+		s->fall[b] = 0;
+		return;
+	}
+	if (rssi_dbm < *floor_dbm) {
+		s->fall_dbm[b] = s->fall[b] == 0 || rssi_dbm > s->fall_dbm[b] ? rssi_dbm : s->fall_dbm[b];
+		s->rise[b] = 0;
+		if (++s->fall[b] >= FD6818_FM_SQL_FALL_POLLS) {
+			*floor_dbm = s->fall_dbm[b];
+			s->learned[b] = true;
+			s->fall[b] = 0;
+		}
+		return;
+	}
+	s->fall[b] = 0;	// a reading at or over the floor: the floor is not too high
+	if (rssi_dbm > *floor_dbm && ++s->rise[b] >= FD6818_FM_SQL_RISE_POLLS) {
+		s->rise[b] = 0;
+		(*floor_dbm)++;
+	}
+}
+
+uint8_t fd6818_fm_sql_noise(fd6818_fm_sql_t *s, uint16_t r65, int16_t rssi_dbm, uint32_t hz)
+{
+	if (!s->init) {
+		fd6818_fm_sql_reset(s);
+	}
+	bool uhf = hz >= FD6818_FM_SQL_UHF_HZ;
+	uint8_t raw = (uint8_t)(r65 & 0xFFu);
+	bool second = s->valid;	// not the first poll since the tune, whose strength may not be this channel's yet
+	uint8_t held = second ? (uint8_t)(((uint16_t)s->prev_raw + raw + 1u) / 2u) : raw;
+	s->prev_raw = raw;
+	s->valid = true;
+	if (second && held >= FD6818_FM_SQL_IDLE_RAW && rssi_dbm >= FD6818_FM_SQL_RSSI_MIN_DBM) {
+		fm_sql_learn(s, uhf, rssi_dbm);
+	}
+	int32_t credit = (int32_t)rssi_dbm - s->floor_dbm[uhf];
+	if (credit < 0) {
+		credit = 0;
+	} else if (credit > FD6818_FM_SQL_CREDIT_MAX) {
+		credit = FD6818_FM_SQL_CREDIT_MAX;
+	}
+	s->credit = (uint8_t)credit;
+	int32_t v = (int32_t)held + (uhf ? FD6818_FM_SQL_OFF_UHF : FD6818_FM_SQL_OFF_VHF) - credit;
+	return v < 0 ? 0u : v > 255 ? 255u : (uint8_t)v;
 }

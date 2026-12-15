@@ -84,9 +84,22 @@ static int8_t t_next(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX])
 {
 	m17_engine_t *e = eng;
 
-	if (!e->hooks.tx_voice)
+	if (!e->hooks.tx_voice) {
+		if (__atomic_load_n(&e->tx_drain, __ATOMIC_ACQUIRE))
+			air_voice_tx_stop(&e->av);
 		return -1;
-	return e->hooks.tx_voice(v, e->ctx) ? 1 : 0;
+	}
+	bool drain = __atomic_load_n(&e->tx_drain, __ATOMIC_ACQUIRE);
+
+	if ((!drain || e->drained < M17_TX_DRAIN_MAX) && e->hooks.tx_voice(v, e->ctx)) {
+		if (drain)
+			e->drained++;
+		return 1;
+	}
+	// Let go and the queue empty: the frame in hand becomes the last one (air_voice's tx_fill ends it next)
+	if (drain)
+		air_voice_tx_stop(&e->av);
+	return 0;
 }
 
 static const uint8_t *t_silence(void *eng)
@@ -131,6 +144,8 @@ bool m17_engine_tx_prepare(m17_engine_t *e)
 {
 	if (e->cfg.tx_inhibit || !air_voice_tx_can(&e->av, true))
 		return false;
+	__atomic_store_n(&e->tx_drain, false, __ATOMIC_RELEASE);
+	e->drained = 0;
 	if (air_voice_tx_begin(&e->av))
 		m17_call_tx_begin(&e->tx, &e->cfg.tx);
 	return air_voice_tx_prime(&e->av);
@@ -143,7 +158,8 @@ bool m17_engine_tx_go(m17_engine_t *e)
 
 void m17_engine_tx_stop(m17_engine_t *e)
 {
-	air_voice_tx_stop(&e->av);
+	// The encoder's queued frames go out first; t_next ends the call when they run out
+	__atomic_store_n(&e->tx_drain, true, __ATOMIC_RELEASE);
 }
 
 void m17_engine_tx_abort(m17_engine_t *e)

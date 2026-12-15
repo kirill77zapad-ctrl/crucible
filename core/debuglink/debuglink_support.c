@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The support info on the debug link (DL_CMD_SUPPORT, docs/spec/debuglink.md 3.29, docs/spec/support-info.md): the
 // build's source and the hardware identity (INFO), and the firmware image's SHA-256 a piece per request (HASH), so each
 // request stays short and the radio carries on as before. Built with CONFIG_SUPPORT_INFO.
@@ -12,6 +13,9 @@
 #include "debuglink/dl_fmt.h"
 #include "support/image_hash.h"
 #include "support/support_info.h"
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_play.h"
+#endif
 
 static void info(dl_text_t *t)
 {
@@ -46,6 +50,19 @@ static void info(dl_text_t *t)
 	if (image_hash_span(&addr, &len)) {
 		dl_text(t, "image.addr=0x%08X\nimage.size=%u\n", (unsigned)addr, (unsigned)len);
 	}
+#if CONFIG_VOICE_PROMPTS
+	// The voice pack in force (voice-prompts.md 10): its language, version and voice, as About shows the first two
+	const voice_pack_t *p = voice_play_pack();
+	if (p != NULL) {
+		char name[VOICE_PACK_NAME + 1u];
+		(void)voice_pack_name(p, name);
+		dl_text_kv_str(t, "voice.lang", p->lang);
+		dl_text(t, "voice.version=%lu\n", (unsigned long)p->version);
+		dl_text_kv_str(t, "voice.name", name);
+	} else {
+		dl_text(t, "voice.lang=\n");
+	}
+#endif
 }
 
 static void hash(dl_text_t *t)

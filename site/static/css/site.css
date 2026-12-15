@@ -127,6 +127,8 @@ pre code { background: none; padding: 0; }
 .btn-danger { border-color: var(--bad); color: var(--bad); }
 .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-3) 0; }
 .btn-quiet { border-color: transparent; background: transparent; color: var(--muted); }
+.link-button { border: 0; padding: 0; background: none; color: var(--link, inherit); font: inherit; text-decoration: underline; cursor: pointer; }
+label.check { display: flex; gap: var(--space-2); align-items: flex-start; font-weight: 600; }
 /* the flasher's one row of buttons under a step: back and start over on the left, the way forward on the right */
 .nav-bar { position: sticky; bottom: 0; z-index: 2; display: flex; gap: var(--space-3) var(--space-4); align-items: center; flex-wrap: wrap; margin-top: var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); box-shadow: var(--shadow); }
 .nav-back { display: flex; gap: var(--space-2); flex-wrap: wrap; }
@@ -316,7 +318,7 @@ details p { margin: var(--space-2) 0 0; font-weight: 400; }
 .tle-selection legend { font-weight: 600; margin-bottom: var(--space-2); }
 .tle-search { display: grid; gap: var(--space-1); max-width: 42rem; margin: var(--space-3) 0; }
 .tle-search input { width: 100%; min-height: 44px; padding: 0 var(--space-2); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; }
-.tle-profile-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0 var(--space-4); }
+.tle-profile-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0 var(--space-4); }
 .tle-profile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-1) var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .tle-profile input { flex: none; margin: 0.2em 0 0; accent-color: var(--accent); }
 .tle-profile-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
@@ -453,6 +455,10 @@ details p { margin: var(--space-2) 0 0; font-weight: 400; }
 /* flasher: the radio's own picture beside update mode steps, with its screen and LED (radiotop.js); the HR_C7000
    pages' program memory map and checklist (c7000ui.js) */
 .c7-grid, .radio-grid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: var(--space-5); align-items: start; }
+/* steps beside a picture: level with its top, with no list margin of their own (centered, a short list sat in a band
+   of empty space next to a tall radio), and room below the picture's caption before what follows */
+.radio-grid { align-items: start; margin: var(--space-3) 0 var(--space-4); }
+.radio-grid > ol { margin: 0; }
 @media (max-width: 760px) { .c7-grid, .radio-grid { grid-template-columns: 1fr; } .c7-grid .radio-top, .radio-grid .radio-top { order: -1; max-width: 240px; margin: 0 auto; } .rt-pic, .radio-pic .rt-img { max-width: 170px; } }
 .radio-top { margin: 0; text-align: center; }
 /* the picture is at most --rt-h high, so a tall portable leaves the step's buttons on the screen: its width follows
@@ -512,6 +518,9 @@ details p { margin: var(--space-2) 0 0; font-weight: 400; }
 .c7-map span.slot { box-shadow: inset 0 -3px 0 var(--link); }
 .c7-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); font-size: var(--text-sm); color: var(--muted); padding: 0; margin: 0; list-style: none; }
 .c7-legend li { display: flex; align-items: center; gap: var(--space-2); }
+/* a radio with a second chip: both chips' parts of the install in one card (c7000ui.js chainSlots) */
+.chain-parts .chain-head { font-size: 1rem; margin: var(--space-4) 0 var(--space-2); }
+.chain-parts .chain-head:first-child { margin-top: 0; }
 .c7-legend .c7-map { display: inline-grid; grid-template-columns: 1fr; width: 14px; margin: 0; }
 .c7-big { font-size: var(--text-lg); }
 .sim-line { margin: 0; }
@@ -767,6 +776,7 @@ dialog.patune-dialog { width: min(56rem, calc(100vw - 2rem)); max-width: none; p
 /* the row names stay in view while a narrow screen scrolls the points */
 .patune-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
 .patune-table thead th:first-child { background: var(--surface-2); }
+.patune-table .patune-group th { background: var(--surface-2); font-size: var(--text-sm); }
 .patune-cell { border-radius: var(--radius-sm); }
 .patune-cell.patune-mine { background: var(--accent-soft); }
 .patune-cell.patune-bad { background: var(--bad-soft); }
@@ -786,12 +796,25 @@ dialog.patune-dialog { width: min(56rem, calc(100vw - 2rem)); max-width: none; p
 .patune-ro td.patune-notx { color: var(--bad); font-size: var(--text-xs); }
 .patune-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) 0; }
 .patune-tools label, .patune-tools-head { font-size: var(--text-sm); font-weight: 600; }
+.patune-slider { flex: 1 1 8rem; min-width: 5rem; max-width: 12rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .editor-dialog input.patune-pct { width: 3.6ch; box-sizing: content-box; text-align: center; }
 .patune-levels { margin: var(--space-2) 0; }
 .patune-levels > summary { cursor: pointer; font-size: var(--text-sm); color: var(--muted); padding: var(--space-1) 0; }
 .patune-levels > summary:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
 .patune-ro td { color: var(--muted); }
+.patune-fixed th, .patune-fixed td { font-style: italic; }
+.patune-fixed-tag { margin-left: var(--space-1); font-size: var(--text-xs); font-weight: normal; color: var(--muted); }
 .patune-changes { display: grid; gap: var(--space-1); font-variant-numeric: tabular-nums; }
+/* Guided calibration uses the same dialog and controls as the drive table. */
+.patune-guide > label { display: block; margin: var(--space-3) 0 var(--space-1); font-weight: 600; }
+.patune-guide > input { width: min(100%, 12rem); }
+.patune-guide > select { max-width: 100%; }
+.patune-guide > button { margin: var(--space-1); }
+.patune-guide-steps { padding-inline-start: 1.5em; }
+.patune-guide-steps li + li { margin-block-start: var(--space-1); }
+.patune-guide-readings { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-3); }
+.patune-guide-readings dt { font-weight: 600; }
+.patune-guide-readings dd { margin: 0; font-variant-numeric: tabular-nums; }
 .patune-live:empty { display: none; }
 .patune-live { margin: var(--space-2) 0 0; }
 dialog.patune-dialog .patune-actions { position: sticky; bottom: 0; z-index: 1; align-items: center; margin: var(--space-3) calc(-1 * var(--space-4)) 0;
@@ -887,6 +910,69 @@ body > .ts-dropdown { font-size: var(--text-sm); z-index: 60; }
 .sig-r-over { fill: var(--bad); opacity: 0.7; }
 .sig-r-pause { fill: var(--muted); opacity: 0.6; }
 .sig-steps tbody tr:last-child th, .sig-steps tbody tr:last-child td { border-bottom: 0; }
+/* Keys in the Radio tab: one row a key, a press and a long press, as Settings > Keys on the radio */
+.ed-keys { max-width: 44rem; margin-top: var(--space-6); }
+.ed-keys-pick { max-width: 22rem; }
+.ed-keys-pick + p { margin-top: var(--space-2); }
+.ed-keys-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: var(--space-3) 0; }
+.ed-keys-table th, .ed-keys-table td { padding: var(--space-1) var(--space-2); text-align: left; border-bottom: 1px solid var(--border); }
+.ed-keys-table thead th { color: var(--muted); font-weight: 600; font-size: var(--text-sm); background: none; border-bottom: 1px solid var(--border); }
+.ed-keys-table thead th:first-child { width: 11rem; }
+.ed-keys-table tbody th { font-weight: 600; }
+.ed-keys-table tbody tr:last-child th, .ed-keys-table tbody tr:last-child td { border-bottom: 0; }
+.ed-keys-table select { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; padding: var(--space-1) var(--space-2);
+	border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+/* a key set to a function: its select stands out from the rows left on Default */
+.ed-keys-table select.ed-key-set { border-color: var(--text); font-weight: 600; }
+.ed-keys-table select.ed-key-stray { border-color: var(--warn); background: var(--warn-soft); }
+.ed-key-home { font-weight: 400; white-space: nowrap; }
+.ed-keys-review ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
+.ed-keys-review p { margin: var(--space-3) 0 0; }
+/* Write to Radio: a box for each part of the codeplug, its line under its name */
+dialog.editor-dialog:has(.ed-write) { max-width: 40rem; max-height: calc(100dvh - 2rem); padding-bottom: 0; scroll-padding-bottom: 5rem; }
+dialog.editor-dialog:has(.ed-write) .confirm-actions { position: sticky; bottom: 0; z-index: 1; margin: var(--space-3) calc(-1 * var(--space-4)) 0; padding: var(--space-3) var(--space-4); background: var(--surface); border-top: 1px solid var(--border); }
+.ed-write { border: 0; margin: var(--space-3) 0; padding: 0; min-width: 0; }
+.ed-write legend { padding: 0; font-weight: 600; }
+.ed-write-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-3); align-items: start; padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.ed-write-row:last-child { border-bottom: 0; }
+.ed-write-row input { width: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--accent); }
+.ed-write-row label { display: block; font-weight: 600; cursor: pointer; }
+/* the whole row sets its box */
+.ed-write-row:not(.ed-write-off, .ed-write-who) label::after { content: ""; position: absolute; inset: 0; }
+.ed-write-row p { margin: 0; max-width: 65ch; }
+.ed-write-who { grid-template-columns: minmax(0, 1fr); }
+.ed-write-row .ed-write-part { font-weight: 600; }
+.ed-who, .ed-person { border: 0; margin: var(--space-2) 0 0; padding: 0; min-width: 0; }
+.ed-who-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); align-items: start; }
+.ed-who-choice label { font-weight: 400; padding: 0.3rem 0; overflow-wrap: anywhere; }
+.ed-who-choice input { margin-top: 0.35rem; }
+.ed-who-change { padding: 0; min-height: 1.5rem; color: var(--link, var(--accent)); text-decoration: underline; }
+.ed-person { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding-left: calc(1.5rem + var(--space-2)); scroll-margin-bottom: 5rem; }
+.ed-person[hidden], .ed-who[hidden] { display: none; }
+.ed-person input[type="text"] { width: 100%; max-width: 20rem; height: auto; min-height: 2.25rem; }
+.ed-person-more summary { cursor: pointer; padding: var(--space-1) 0; }
+.ed-person-more .form-row { margin-top: var(--space-2); }
+.ed-write-off label { color: var(--muted); font-weight: 500; cursor: default; }
+.ed-write-off input { appearance: none; border: 1px dashed var(--muted); border-radius: 3px; opacity: 0.7; }
+.ed-write-row .ed-keys-review p { font-size: var(--text-sm); }
+.ed-write-row .ed-keys-review ul { margin-bottom: 0; }
+p.ed-write-warn { color: var(--warn); font-weight: 600; }
+.ed-write-warn::before { content: "\26A0\00A0"; }
+.ed-write-sum { margin: 0; }
+p.ed-write-bad { color: var(--bad); }
+.ed-keys-reset .btn-quiet { padding-left: 0; padding-right: 0; }
+/* a narrow screen: each key is a heading line with its press and long press side by side under it, so a long
+   function name has the full width of the column */
+@media (max-width: 36rem) {
+	.ed-keys-table, .ed-keys-table tbody { display: block; }
+	.ed-keys-table thead { display: none; }
+	.ed-keys-table tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1) var(--space-2);
+		padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+	.ed-keys-table tbody tr:last-child { border-bottom: 0; }
+	.ed-keys-table tbody th { grid-column: 1 / -1; padding: 0; border: 0; }
+	.ed-keys-table td { padding: 0; border: 0; }
+	.ed-keys-table td::before { display: block; content: attr(data-label); color: var(--muted); font-size: var(--text-sm); }
+}
 
 .members { display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--space-3); align-items: start; }
 .members h3 { font-size: var(--text-sm); margin-bottom: var(--space-1); }
@@ -925,3 +1011,46 @@ abbr.gl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bo
 	background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm);
 	box-shadow: 0 4px 16px rgb(0 0 0 / 0.2); font-size: var(--text-sm); line-height: var(--line); }
 .gl-pop[hidden] { display: none; }
+/* The Voice prompts page (voice_pack.html): the satellite page's controls, a pack summary and a progress bar */
+.voice-releases { border: 0; margin: 0 0 var(--space-4); padding: 0; }
+.voice-releases legend { font-weight: 600; margin-bottom: var(--space-2); }
+.voice-release-list { max-width: 42rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0 var(--space-4); }
+.voice-release { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-1) var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.voice-release input { margin: 0.2em 0 0; accent-color: var(--accent); }
+.voice-release-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.voice-release-detail { grid-column: 2; color: var(--muted); font-size: 0.88em; }
+.voice-source-actions, .voice-submit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.voice-submit-actions { margin-top: var(--space-4); }
+.voice-browse { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; }
+.voice-browse input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.voice-browse:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+.voice-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--space-2) var(--space-4); max-width: 42rem; margin: var(--space-4) 0 0; padding: var(--space-3) 0; border-block: 1px solid var(--border); }
+.voice-summary dt { color: var(--muted); font-size: 0.88em; }
+.voice-summary dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.voice-pack progress { display: block; width: 100%; max-width: 42rem; height: 0.5rem; margin-top: var(--space-3); accent-color: var(--accent); }
+.voice-pack #voice-pack-status { margin-top: var(--space-3); }
+.voice-note { max-width: 42rem; margin-top: var(--space-4); }
+/* an install of both SoCs through update mode (iapui.js iapBothView): two numbered steps, the current one marked */
+.both-step { border-left: 3px solid var(--border); padding: var(--space-2) 0 var(--space-2) var(--space-4); margin: var(--space-4) 0; }
+.both-step.active { border-color: var(--accent); }
+.both-step.done { border-color: var(--ok); }
+.both-step.waiting { opacity: 0.6; }
+.both-head { display: flex; align-items: baseline; gap: var(--space-2); font-size: 1.15rem; margin: 0 0 var(--space-2); }
+.both-n { display: inline-grid; place-items: center; flex: none; width: 1.7em; height: 1.7em; border-radius: 50%; background: var(--border); font-size: 0.9rem; }
+.both-step.active .both-n { background: var(--accent); color: #fff; }
+.both-step.done .both-n { position: relative; background: var(--ok); color: transparent; }
+.both-step.done .both-n::before { content: "\2713"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; }
+.both-body:empty { display: none; }
+/* a step with the radio's picture: the picture is level with the step's heading, as tall as beside update mode steps */
+.both-step .rt-pic { --rt-h: 300px; }
+@media (min-width: 761px) {
+	.both-step:has(.radio-grid) { display: grid; grid-template-columns: minmax(0, 1fr) 220px; grid-template-rows: auto 1fr; column-gap: var(--space-5); align-items: start; }
+	.both-step:has(.radio-grid) > .both-body, .both-step .radio-grid { display: contents; }
+	.both-step:has(.radio-grid) > .both-head { grid-column: 1; grid-row: 1; }
+	.both-step .radio-grid > :first-child { grid-column: 1; grid-row: 2; }
+	.both-step .radio-grid > .radio-top { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+/* Practice mode: the simulated radio's screen and the user's hands (app.js simRadioPanel) */
+.sim-radio { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: 0 0 var(--space-3); }
+.sim-radio .btn { padding: 0.25em 0.75em; font-size: 0.9em; }

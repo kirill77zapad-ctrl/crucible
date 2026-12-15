@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The original firmware version read (origversion.js, a port of rfoundry's origversion.py): the answer's format, the
 // version to hardware option table, the exact requests it sends (against fake.js's original firmware), and the HWOPT
 // store after the install over the debug link. Run with site/tests/run.sh, or: node --test site/tests/
@@ -185,8 +186,8 @@ test("the interface strings tell the original firmware from the bootloader befor
 	// the fake shows the original firmware's strings while it runs, the bootloader's in update mode
 	const r = await radio();
 	const spec0 = declared[0].original_version;
-	assert.ok(runsOriginal(spec0, (await r.dfuTransport().fingerprint()).interfaces));
+	assert.ok(runsOriginal(spec0, [(await r.dfuTransport().fingerprint()).primary]));
 	r.enterBootloader();
-	assert.ok(!runsOriginal(spec0, (await r.dfuTransport().fingerprint()).interfaces));
+	assert.ok(!runsOriginal(spec0, [(await r.dfuTransport().fingerprint()).primary]));
 	assert.deepEqual(r.dfuRequests, []);
 });

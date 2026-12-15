@@ -12,6 +12,8 @@ marker, the M17 mode bit, state and commands, the M17 space at status offset 13)
 Builds with `CONFIG_HOTSPOT_NXDN` are also an NXDN modem (NXDN48): the NXDN mode bit, state and commands and the NXDN
 space at status offset 11, in [hotspot-nxdn.md](hotspot-nxdn.md). Builds with `CONFIG_HOTSPOT_YSF` are also a YSF
 modem: the YSF mode bit, state and commands and the YSF space at status offset 9, in [hotspot-ysf.md](hotspot-ysf.md).
+Builds with `CONFIG_HOTSPOT_DSTAR` are also a D-Star DV modem: the D-Star mode bit, state and commands and the D-Star
+space at status offset 6, in [hotspot-dstar.md](hotspot-dstar.md).
 The places below that change say so. Section 6 lists our own additions (the SFR debug command 0xD5 and the extra status bytes, and the split duplex command
 0xD6). Section 7 is the test list for the host tests and `tools/mmdvm_probe.py`.
 
@@ -74,6 +76,7 @@ up to the next 0xE0.
 | 10-13, 20-21, 30-32, 40-41, 45-49, 50 | other modes' data | host to modem | NAK 2 (not enabled) | no |
 | 45-47, 49 | M17 data (`CONFIG_HOTSPOT_M17` builds) | both; 48 M17_LOST modem to host | none on success, NAK on refusal ([hotspot-m17.md](hotspot-m17.md) 5, 6) | only with M17 enabled |
 | 40 | NXDN_DATA (`CONFIG_HOTSPOT_NXDN` builds) | both; 41 NXDN_LOST modem to host | none on success, NAK on refusal ([hotspot-nxdn.md](hotspot-nxdn.md) 2, 3) | only with NXDN enabled |
+| 10, 11, 13 | DSTAR_HEADER, DSTAR_DATA, DSTAR_EOT (`CONFIG_HOTSPOT_DSTAR` builds) | both; 12 DSTAR_LOST modem to host | none on success, NAK on refusal ([hotspot-dstar.md](hotspot-dstar.md) 2, 3) | only with D-Star enabled |
 | 20 | YSF_DATA (`CONFIG_HOTSPOT_YSF` builds) | both; 21 YSF_LOST modem to host | none on success, NAK on refusal ([hotspot-ysf.md](hotspot-ysf.md) 2, 3) | only with YSF enabled |
 | 60-63 | FM_PARAMS1-4 | host to modem, only if FM is configured | ACK (ignored) | only if FM is configured |
 | 70 | ACK | modem to host | | |
@@ -154,10 +157,10 @@ within a few tens of milliseconds even while transmitting (a standard host reset
 | Frame offset | Content |
 | --- | --- |
 | 0-2 | E0, length, 01 |
-| 3 | modes enabled: 02 DMR, 20 POCSAG (40 M17, [hotspot-m17.md](hotspot-m17.md); 10 NXDN, [hotspot-nxdn.md](hotspot-nxdn.md); 04 YSF, [hotspot-ysf.md](hotspot-ysf.md)). RadioFoundry sends the modes it was configured with, DMR and POCSAG only. |
-| 4 | modem state: 00 idle, 02 DMR, 06 POCSAG (07 M17, 05 NXDN, 03 YSF). |
+| 3 | modes enabled: 02 DMR, 20 POCSAG (40 M17, [hotspot-m17.md](hotspot-m17.md); 10 NXDN, [hotspot-nxdn.md](hotspot-nxdn.md); 04 YSF, [hotspot-ysf.md](hotspot-ysf.md); 01 D-Star, [hotspot-dstar.md](hotspot-dstar.md)). RadioFoundry sends the modes it was configured with, DMR and POCSAG only. |
+| 4 | modem state: 00 idle, 02 DMR, 06 POCSAG (07 M17, 05 NXDN, 03 YSF, 01 D-Star). |
 | 5 | flags: 01 TX, 02 ADC overflow, 04 RX overflow, 08 TX overflow, 10 lockout, 20 DAC overflow, 40 carrier detect. 80: ours, SFR inbound busy (section 6). |
-| 6 | D-Star space: 00 |
+| 6 | D-Star space: 00; while the host has D-Star enabled, the D-Star space ([hotspot-dstar.md](hotspot-dstar.md) 1). The SFR stays possible |
 | 7 | DMR slot 1 space |
 | 8 | DMR slot 2 space |
 | 9 | YSF space: 00; while the host has YSF enabled, the YSF space ([hotspot-ysf.md](hotspot-ysf.md) 1). The SFR stays possible |
@@ -217,7 +220,7 @@ more; the bench tools send 23):
 | Payload offset | Content | DMR-only radio |
 | --- | --- | --- |
 | 0 | flags: 08 YSF low deviation, 10 debug (the host wants DEBUG frames), 80 simplex | must honor 80 (simplex / duplex, section 3.6 and SFR); 10 gates DEBUG frames; 08 in `CONFIG_HOTSPOT_YSF` builds ([hotspot-ysf.md](hotspot-ysf.md) 1); ignore the other bits |
-| 1 | modes enabled: 02 DMR, 10 NXDN, 20 POCSAG, 40 M17 | honor 02 (and 40 in `CONFIG_HOTSPOT_M17` builds, [hotspot-m17.md](hotspot-m17.md) 4; 10 in `CONFIG_HOTSPOT_NXDN` builds, [hotspot-nxdn.md](hotspot-nxdn.md) 1; 04 in `CONFIG_HOTSPOT_YSF` builds, [hotspot-ysf.md](hotspot-ysf.md) 1); ignore the others, never NAK for them |
+| 1 | modes enabled: 01 D-Star, 02 DMR, 04 YSF, 10 NXDN, 20 POCSAG, 40 M17 | honor 02 (and 40 in `CONFIG_HOTSPOT_M17` builds, [hotspot-m17.md](hotspot-m17.md) 4; 10 in `CONFIG_HOTSPOT_NXDN` builds, [hotspot-nxdn.md](hotspot-nxdn.md) 1; 04 in `CONFIG_HOTSPOT_YSF` builds, [hotspot-ysf.md](hotspot-ysf.md) 1; 01 in `CONFIG_HOTSPOT_DSTAR` builds, [hotspot-dstar.md](hotspot-dstar.md) 1); ignore the others, never NAK for them |
 | 2 | TX delay, 10 ms units | Accept 0-255 and clamp; may use it as the key-up lead time |
 | 3 | modem state to enter: 00 idle (a standard host sends 00), 02 DMR (the bench tools send 02), 06 POCSAG | accept 00, 02, 06 (and 07 with M17 enabled); NAK 4 for others |
 | 6 | DMR color code 0-15 | honor; NAK 4 above 15 |
@@ -242,6 +245,7 @@ Payload: 1 byte, the state. `E0 04 03 <state>`. A standard host doesn't wait for
 | 07 M17 | `CONFIG_HOTSPOT_M17` builds with M17 enabled: ACK, M17 takes the radio ([hotspot-m17.md](hotspot-m17.md) 4). Otherwise NAK 4. |
 | 05 NXDN | `CONFIG_HOTSPOT_NXDN` builds with NXDN enabled: ACK, NXDN takes the radio ([hotspot-nxdn.md](hotspot-nxdn.md) 4). Otherwise NAK 4. |
 | 03 YSF | `CONFIG_HOTSPOT_YSF` builds with YSF enabled: ACK, YSF takes the radio ([hotspot-ysf.md](hotspot-ysf.md) 4). Otherwise NAK 4. |
+| 01 D-Star | `CONFIG_HOTSPOT_DSTAR` builds with D-Star enabled: ACK, D-Star takes the radio ([hotspot-dstar.md](hotspot-dstar.md) 4). Otherwise NAK 4. |
 | 01, 03, 04, 0A and others | NAK 4. |
 
 A standard host sends SET_MODE idle at startup and when its mode hang expires, and SET_MODE DMR after the first RF frame in idle.
@@ -270,6 +274,9 @@ Rules:
   the user never touched) keeps the radio's own power setting, and a power change on the radio applies at once while the
   level stays FF. The hotspot screen shows the step in use. RadioFoundry retunes at once. A new power step that arrives
   while the radio transmits applies when that transmission ends.
+- Keying: RadioFoundry keeps the DMR keying armed on the TX frequency for the whole session, and the modem keys each
+  burst the host sends. A board whose DMR keying takes its receiver (`hal_radio_t.dmr_tx_deaf`) is keyed only while
+  the modem transmits and receives on the RX frequency in between, so the hotspot still hears the air.
 - SET_FREQ resets the hotspot's call state (gotchas 8.6): anything buffered for TX is dropped and the RF uplink call
   is closed. If an uplink call was open, send DMR_LOST2 before the ACK (a host may otherwise keep such a call open,
   3.7). After the ACK, every frame sent up must have been heard on the new frequency.
@@ -419,7 +426,8 @@ Hosts only send FM_PARAMS1-4 when FM is configured. The
 ACK and ignore them even without FM, so a misconfigured host still starts.
 D-Star, YSF, P25, NXDN, M17 and POCSAG data: NAK 2 (M17 data: see [hotspot-m17.md](hotspot-m17.md) in
 `CONFIG_HOTSPOT_M17` builds; NXDN data: [hotspot-nxdn.md](hotspot-nxdn.md) in `CONFIG_HOTSPOT_NXDN` builds; YSF data:
-[hotspot-ysf.md](hotspot-ysf.md) in `CONFIG_HOTSPOT_YSF` builds).
+[hotspot-ysf.md](hotspot-ysf.md) in `CONFIG_HOTSPOT_YSF` builds; D-Star data: [hotspot-dstar.md](hotspot-dstar.md) in
+`CONFIG_HOTSPOT_DSTAR` builds).
 
 ### 2.15 The transmit guard
 
@@ -570,8 +578,9 @@ Columns: **Standard host** (Linux / Pi-Star / WPSD class hosts) and **bench** (o
 - Replies whose length is a multiple of 64 must be ended with a zero-length packet so the host sees them at once.
 - Linux ModemManager probes new ACM ports with AT commands: the parser must skip those bytes (they aren't 0xE0) and
   answer the next real frame.
-- The port may be shared with the programming protocol: the first byte 0xE0 selects MMDVM (`open-firmware-cps.md`
-  section 6). Once in hotspot mode, programming commands aren't answered.
+- The port may be shared with the programming protocol: a request starting with 0xE0 and a plausible length and
+  command selects MMDVM (`open-firmware-cps.md` section 6). On a UART host port a lone 0xE0 is line noise and is dropped. Once in hotspot
+  mode, programming commands aren't answered.
 
 ### 5.2 UART
 
@@ -602,6 +611,9 @@ Both exist only for our single frequency repeater (SFR) in hotspot mode and for 
 can't trigger either: SFR turns on only when SET_CONFIG has the simplex flag **clear** and SET_FREQ has **RX = TX**
 (both non-zero), evaluated after each of those commands in either order (gotchas 8.12). A host with `Duplex=0`, and
 Pi-Star, never get there.
+
+Command numbers live in `core/hotspot/mmdvm.h`. Host tools and tests take them by name from
+`tools/bench/mmdvm_cmd.py`; `tools/check_protocol_ids.py` checks that the two agree.
 
 ### 6.1 Detecting them
 
@@ -714,7 +726,7 @@ Example frames (typical host defaults: levels 50 %, CC 1, TX delay 100 ms, simpl
 | C-3 | SET_CONFIG with modes byte 3F (all modes) | ACK (unsupported mode bits ignored) |
 | C-4 | SET_CONFIG with color code 10 hex (16) | `E0 05 7F 02 04` |
 | C-5 | SET_CONFIG with TX delay 64 hex (1 s) | ACK |
-| C-6 | SET_CONFIG with state 01 (D-Star) | `E0 05 7F 02 04` |
+| C-6 | SET_CONFIG with state 01 (D-Star), D-Star not enabled | `E0 05 7F 02 04` |
 | C-7 | SET_CONFIG of 13 payload bytes (old hosts) | ACK, color code taken from payload 6 |
 | C-8 | SET_FREQ of 9 and of 10 payload bytes | ACK each; 9 keeps the radio's own power (as FF) |
 | C-9 | SET_FREQ at 463.2500 MHz with POCSAG 433 MHz, and at 146.52 MHz (if the radio has VHF) | ACK (no amateur-band check, POCSAG frequency ignored) |

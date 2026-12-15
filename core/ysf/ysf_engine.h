@@ -92,6 +92,9 @@ void ysf_engine_set(ysf_engine_t *e, const ysf_engine_cfg_t *cfg);
 // Transmit (the radio core's task), as nxdn_engine.h: prepare, hal_radio_t.tx(), go; stop when the operator lets
 // go; AIR_TX_DONE = switch the transmitter off, then clear
 bool ysf_engine_tx_prepare(ysf_engine_t *e);
+// The same with our position in the call (ysf_call_tx_position), NULL for none. The first prepare of a transmission
+// says which: a retry changes nothing
+bool ysf_engine_tx_prepare_pos(ysf_engine_t *e, const uint8_t *rec);
 // The same for a data transmission (a room command, ysf.md 9.1): the engine ends it by itself, no stop needed
 bool ysf_engine_tx_prepare_data(ysf_engine_t *e, const uint8_t *data, uint8_t len);
 bool ysf_engine_tx_go(ysf_engine_t *e);

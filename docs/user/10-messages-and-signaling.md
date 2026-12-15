@@ -34,6 +34,9 @@ Messages.
    | Call | Makes the sender the talk target for now |
    | Delete | Deletes the message. There is no undo |
 
+An open DMR message stays selected when another arrives. If the inbox fills and replaces it, Delete returns to Messages
+so you can choose another.
+
 **#** on a DMR message opens the actions for its sender. **PTT** in an open DMR message calls the sender. The Call
 action is unavailable for APRS messages, whose sender is a callsign. **#** on an APRS message opens a composer addressed
 to that callsign.
@@ -67,7 +70,7 @@ With confirmed IP data turned off (`tools/rfoundry_debug.py data ip-settings aut
 once, with "Sent to".
 
 In **Write...**, use the number keys to enter letters, **#** to switch between ABC, 123 and abc, and **Back** to
-delete. A DMR message can hold up to 143 characters. Messages you send aren't stored in the radio.
+delete. A DMR message can hold up to 143 characters. DMR messages you send aren't stored in the radio.
 
 ### Sending over APRS
 
@@ -78,7 +81,8 @@ delete. A DMR message can hold up to 143 characters. Messages you send aren't st
 3. Choose **Request acknowledgment** and **Include position** if needed, then pick a preset or **Write...** and press
    **OK** to send. Both choices apply only to this message. APRS messages hold up to 67 characters. Presets use the
    radio's language; accented letters are sent without accents to keep the AX.25 text printable. The radio queues
-   the APRS message on the configured FM frequency. "Sending to ..." means queued, not delivered.
+   the APRS message on the configured FM frequency. "Sending to ..." means queued, not delivered:
+   [Messages sent over APRS](#messages-sent-over-aprs) shows what became of it.
 
 **Request acknowledgment** starts on. The radio retries while waiting for a reply. Turn it off for a one-shot message
 that needs no delivery confirmation. **Include position** starts off. When on, the radio adds the current GPS, computer
@@ -88,6 +92,30 @@ text plus coordinates exceeds 67 characters. The position is part of the message
 The APRS destination is a callsign, not a DMR ID. A new outgoing message replaces one still awaiting an acknowledgment.
 Sending is refused if the callsign or text is invalid or the APRS RF path is unavailable. **Tools > APRS** shows the
 configured frequency and any blocking reason. Received APRS messages appear in Messages; replies go over APRS.
+
+### Messages sent over APRS
+
+**Messages > APRS sent** lists the last four APRS messages you sent, newest first. The number on its row is how many
+there are. Each row shows the recipient, the start of the text and what became of the message. **OK** opens it: the
+whole text, how long ago you sent it, and **Message** to write to the same station again. The list is lost when the
+radio turns off.
+
+<img src="../ux/screens/160x120i5/aprs_sent.png" width="200" alt="APRS sent">
+<img src="../ux/screens/160x120i5/aprs_sent_view.png" width="200" alt="A message sent over APRS">
+
+| It says | Meaning |
+|---|---|
+| Waiting to send | The radio has the message and hasn't transmitted it yet. The APRS frequency may be busy |
+| Waiting for ACK | The radio transmitted it, at least once, and waits for the acknowledgment |
+| Acknowledged | The other station acknowledged it |
+| No ACK | The radio transmitted it and no acknowledgment came after three tries. It may have arrived all the same |
+| Rejected | The other station refused it |
+| Replaced | You sent another message before this one was acknowledged. The radio stopped trying |
+| Sent | You turned **Request acknowledgment** off, and the radio transmitted it. Whether it arrived isn't known |
+| Not sent | The radio gave up without transmitting it: the frequency stayed busy, or the transmission failed |
+
+The radio hears the acknowledgment only on the APRS frequency in FM. Stay there after you send, or the message ends
+as "No ACK" even when it arrived. An acknowledgment that comes late still changes the row to Acknowledged.
 
 ## Message formats
 

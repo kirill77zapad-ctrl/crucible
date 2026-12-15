@@ -72,7 +72,7 @@ the radio firmware if the page or utility asks for it. Profile-only ID changes r
 
 ## Enter a TLE on the radio
 
-Open **OK**, **6** (Tools), then **Satellite**. Choose a pass to open that satellite's details, then press **#**. Enter the complete
+Open **OK**, **6** (Tools), **6** (Satellite). Choose a pass to open that satellite's details, then press **#**. Enter the complete
 69-character first TLE line and press **OK**, then enter the complete second line and press **OK** again. The radio
 keeps the existing catalog ID and name. It validates both lines and commits the replacement as one transaction; a
 bad or incomplete pair does not replace the installed data. This edits both lines from scratch, so keep the original
@@ -80,7 +80,7 @@ TLE available while entering it.
 
 ## Track a satellite
 
-Open **OK**, **6** (Tools), then choose **Satellite**. The radio uses the selected position source for coordinates
+Open **OK**, **6** (Tools), **6** (Satellite). The radio uses the selected position source for coordinates
 and altitude, and the radio's UTC clock for the time, to predict passes for the installed TLEs. A GPS or computer fix
 sets the clock, or you type it in Settings > Location > **Date & time** ([Settings](17-settings.md#date--time)), so a
 radio indoors without a fix can still predict passes from a fixed position and a typed time. A fixed position typed
@@ -94,7 +94,7 @@ leave. Until the new prediction finishes, the last list stays, with its countdow
 **Predicting passes** row. Up and Down select a pass; **OK** opens its details and starts tracking. The selected
 satellite is remembered across power cycles.
 
-A key set to **Satellite** in [Settings > Keys](17-settings.md#keys-key-8) opens the pass list from any screen, and
+A key set to **Satellite** in [Settings > Keys](17-settings.md#keys-key-4) opens the pass list from any screen, and
 **Back** returns to where you were. While a satellite is tracked and the TLE editor or Quick settings is open, the key
 goes back to the tracking screen. Pressed on a satellite screen, it goes to Home and stops tracking.
 The firmware image contains no TLEs. Load selected records into the radio's flash store from the site's Satellite TLE
@@ -124,9 +124,13 @@ each press shows "Power" and the new level, and the TX row changes with it. On 1
 
 The screen reports receive and transmit Doppler offsets, the current Doppler-adjusted RX and TX frequencies,
 and the next pass's AOS and LOS countdowns. The north-up circular sky plot shows the predicted path from horizon to
-zenith and marks the satellite's current position while it is visible. On 128x64 displays, the plot is on the right of the
-screen, beside the text. The frequencies leave out "MHz". Under the countdowns, a large number shows the
-satellite's elevation now, for example `33°`. Before the satellite rises, the number is negative (below the horizon).
+zenith and marks the satellite's current position while it is visible. The large number under **Elev**, in the lower
+left corner, is the satellite's elevation now, for example `33°`. Before the satellite rises, the number is dimmed and its
+label is **Max**: how high the coming pass will get, as in the pass list. When the top of the coming pass is not
+known yet, the number is the elevation now, negative (below the horizon). While the radio predicts the next pass, there
+is no number. On 128x64 displays, the plot is on the right of the
+screen, beside the text. A diamond marks the live position on this display. The frequencies leave out "MHz".
+The elevation is under the countdowns, without a label; the maximum has **Max** before it.
 The screen has no key hint, but the keys work as usual: **Up** and **Down** pick the satellite, **OK** starts or
 stops tracking, hold **OK** to arm SO-50, and **Back** goes back. Rise is left-aligned and set is right-aligned. While the satellite is up,
 the rise countdown shows `Now`.

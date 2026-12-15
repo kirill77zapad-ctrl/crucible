@@ -184,8 +184,10 @@ void dstar_radio_decode(const uint8_t *b, int len, dstar_radio_t *out)
 			end--;
 		memcpy(out->msg, b + DSTAR_REC_MSG, end);
 	}
-	if (len > (int)DSTAR_REC_FLAGS)
+	if (len > (int)DSTAR_REC_FLAGS) {
 		out->dprs = (b[DSTAR_REC_FLAGS] & DSTAR_REC_DPRS) != 0;
+		out->dprs_tx = (b[DSTAR_REC_FLAGS] & DSTAR_REC_DPRS_TX) != 0;
+	}
 }
 
 // The text fields space padded, as they go on air
@@ -195,7 +197,7 @@ void dstar_radio_encode(const dstar_radio_t *r, uint8_t out[DSTAR_REC_BYTES])
 	memcpy(out + DSTAR_REC_MY, r->my, strnlen(r->my, DSTAR_CALL_CHARS));
 	memcpy(out + DSTAR_REC_SUFFIX, r->suffix, strnlen(r->suffix, DSTAR_SUFFIX_CHARS));
 	memcpy(out + DSTAR_REC_MSG, r->msg, strnlen(r->msg, DSTAR_MSG_CHARS));
-	out[DSTAR_REC_FLAGS] = r->dprs ? DSTAR_REC_DPRS : 0u;
+	out[DSTAR_REC_FLAGS] = (uint8_t)((r->dprs ? DSTAR_REC_DPRS : 0u) | (r->dprs_tx ? DSTAR_REC_DPRS_TX : 0u));
 }
 
 void dstar_radio_load(dstar_radio_t *out)
@@ -214,7 +216,7 @@ bool dstar_radio_save(const dstar_radio_t *r)
 
 	dstar_radio_encode(r, rec);
 	if (len > (int)DSTAR_REC_FLAGS)
-		rec[DSTAR_REC_FLAGS] |= (uint8_t)(old[DSTAR_REC_FLAGS] & ~DSTAR_REC_DPRS);
+		rec[DSTAR_REC_FLAGS] |= (uint8_t)(old[DSTAR_REC_FLAGS] & ~DSTAR_REC_OURS);
 	bool blank = rec[DSTAR_REC_FLAGS] == 0u;
 	for (unsigned i = 0; i < DSTAR_REC_FLAGS && blank; i++)
 		blank = rec[i] == ' ';

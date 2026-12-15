@@ -18,13 +18,14 @@ uint32_t ysf_engine_fit(const hal_air_t *air, bool narrow)
 }
 
 // ── Receive (provider's task) ──
-// Voice this build plays (DN, V/D mode 1, VW with CONFIG_YSF_VW) whose DG-ID is ours, or every call with ours at 0
-// (ysf.md 5.1)
+// Voice this build plays (DN, V/D mode 1, VW with CONFIG_YSF_VW) whose DG-ID is ours, 0 or break-out (127), or every
+// call with ours at 0 (ysf.md 5.1)
 static bool wanted(const ysf_engine_t *e, const ysf_call_t *c)
 {
 	bool voice = c->dt == YSF_DT_VD2 || c->dt == YSF_DT_VD1 || (CONFIG_YSF_VW && c->dt == YSF_DT_VW);
 
-	return voice && (e->cfg.rx_dgid == YSF_DGID_ALL || c->dgid == e->cfg.rx_dgid);
+	return voice && (e->cfg.rx_dgid == YSF_DGID_ALL || c->dgid == e->cfg.rx_dgid || c->dgid == YSF_DGID_ALL ||
+			 c->dgid == YSF_DGID_BREAK_OUT);
 }
 
 // A voice frame for path: asked for (the radio core switches to it), and true when it may go there now, the path
@@ -204,10 +205,18 @@ void ysf_engine_set(ysf_engine_t *e, const ysf_engine_cfg_t *cfg)
 
 bool ysf_engine_tx_prepare(ysf_engine_t *e)
 {
+	return ysf_engine_tx_prepare_pos(e, NULL);
+}
+
+bool ysf_engine_tx_prepare_pos(ysf_engine_t *e, const uint8_t *rec)
+{
 	if (e->cfg.tx_inhibit || !air_voice_tx_can(&e->av, true))
 		return false;
-	if (air_voice_tx_begin(&e->av))
+	if (air_voice_tx_begin(&e->av)) {
 		ysf_call_tx_begin(&e->tx, &e->cfg.tx, ysf_engine_tx_dt(e), e->cfg.narrow);
+		if (CONFIG_YSF_POSITION && rec != NULL)
+			ysf_call_tx_position(&e->tx, rec);
+	}
 	return air_voice_tx_prime(&e->av);
 }
 

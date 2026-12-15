@@ -232,6 +232,11 @@ bool nxdn_engine_tx_leading(const nxdn_engine_t *e)
 	return air_session_tx_leading(&e->av.session);
 }
 
+bool nxdn_engine_tx_failed(const nxdn_engine_t *e)
+{
+	return air_session_tx_failed(&e->av.session);
+}
+
 void nxdn_engine_tx_clear(nxdn_engine_t *e)
 {
 	air_voice_tx_clear(&e->av);

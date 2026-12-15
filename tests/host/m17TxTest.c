@@ -519,6 +519,34 @@ static void test_loopback(void)
 	CHECK(r[1].starts == 1 && in_order(&r[1], &nv, &ns, &gaps) && gaps == 0, "heard in order: %u voice, %u gaps", nv,
 	      gaps);
 
+	// PTT let go with frames still queued (the encoder ahead of the air, as at the start of a call): every one goes out,
+	// in order, before the last frame and EoT
+	r[1].starts = r[1].ends = r[1].nheard = 0;
+	r[0].made = r[0].taken = 0;
+	ncap = 0;
+	CHECK(m17_engine_tx_prepare(&r[0].e) && m17_engine_tx_go(&r[0].e), "drain: go");
+	for (uint16_t n = 0; n < 1000; n++) {
+		if (n < 40)
+			r[0].made = (uint16_t)(r[0].made + 1u + (n & 1u));
+		if (n == 40) {
+			r[0].made = (uint16_t)(r[0].made + 6u);	// six more waiting when the key comes up
+			m17_engine_tx_stop(&r[0].e);
+		}
+		tick(0);
+		tick(1);
+		if (m17_engine_tx_state(&r[0].e) == AIR_TX_DONE) {
+			m17_engine_tx_clear(&r[0].e);
+			break;
+		}
+	}
+	for (int k = 0; k < 20; k++) {
+		tick(0);
+		tick(1);
+	}
+	CHECK(in_order(&r[1], &nv, &ns, &gaps) && gaps == 0 && nv == r[0].made && r[0].taken == r[0].made,
+	      "drain: all %u made heard in order (%u voice, %u gaps)", r[0].made, nv, gaps);
+	CHECK(r[1].ends == 1 && ends_with_eot() && prov[0].underruns == 0, "drain: then the end bit and EoT, no underrun");
+
 	// Another CAN on the far end: sent, not played there
 	c0.tx.can = 2;
 	m17_engine_set(&r[0].e, &c0);

@@ -36,8 +36,9 @@ A frame is 20 ms (160 samples at 8 kHz) of parameters (`mbe_params_t`):
 | `MBE_PHASE_REGEN` | voiced phases from the amplitudes (1.2), not the fixed offsets of 2 |
 
 The last two are built, and defined, only with a front end that sets them: `CONFIG_MBE_OPTS`, derived in
-`core/config.h`, on with `CONFIG_MBE2400`. A build with the full-rate front end alone leaves their code out. Another
-front end that sets one adds its switch to `CONFIG_MBE_OPTS`; without that the flag is not defined and the build stops.
+`core/config.h`, on with `CONFIG_MBE2400` or `CONFIG_P25_RX_SMOOTHING`. The experimental P25 receive option
+uses `MBE_PHASE_REGEN` for full-rate speech. Another front end that uses either option adds its switch to
+`CONFIG_MBE_OPTS`.
 
 ### 1.2 Regenerated phases
 

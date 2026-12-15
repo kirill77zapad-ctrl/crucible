@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The position service (position.h). One state block, p, under LOCK(): the GPS driver writes it, the radio, UI and
 // debug link tasks read it.
 #include <string.h>
@@ -24,6 +25,10 @@ static void (*unlock_fn)(void) = nolock;
 #define LOCK()		lock_fn()
 #define UNLOCK()	unlock_fn()
 
+#if CONFIG_GPS && CONFIG_BEEP
+enum { GPS_FIRST_FIX_WAIT, GPS_FIRST_FIX_PENDING, GPS_FIRST_FIX_DONE };
+#endif
+
 static struct {
 	position_cfg_t cfg;
 #if CONFIG_POSITION_HOST
@@ -36,6 +41,9 @@ static struct {
 	uint32_t gps_heard_ms;
 	uint8_t gps_sats;	// satellites used, from its last GGA
 	uint16_t gps_hdop10;	// ... and its dilution x 10, 0xFFFF unknown
+#if CONFIG_BEEP
+	uint8_t gps_first_fix;
+#endif
 #if CONFIG_GPS_SKY
 	nmea_sky_t sky;		// the satellites (GSV, GSA) for the GPS screen
 #endif
@@ -52,9 +60,58 @@ static void clear_fix(fix_t *f)
 	f->f.course = 0xFFFFu;
 }
 
+// A sample can arrive just after now_ms was read. The periodic tick retires old stamps before their signed age wraps.
+static bool recent(uint32_t stamp_ms, uint32_t now_ms)
+{
+	return (int32_t)(now_ms - stamp_ms) < (int32_t)POSITION_STALE_MS;
+}
+
 static bool fresh(const fix_t *f, uint32_t now_ms)
 {
-	return f->valid && (int32_t)(now_ms - f->f.ms) < (int32_t)POSITION_STALE_MS;	// a fix newer than now_ms too
+	return f->valid && recent(f->f.ms, now_ms);
+}
+
+static bool date_fresh(const fix_t *f, uint32_t now_ms)
+{
+	return f->utc_date_valid && recent(f->utc_date_ms, now_ms);
+}
+
+static bool time_fresh(const fix_t *f, uint32_t now_ms)
+{
+	return f->utc_time_valid && recent(f->utc_time_ms, now_ms);
+}
+
+static void copy_fix(position_fix_t *out, const fix_t *f, uint32_t now_ms)
+{
+	*out = f->f;
+	if (!date_fresh(f, now_ms))
+		out->date = 0;
+	if (!time_fresh(f, now_ms))
+		out->utc_hms = UINT32_MAX;
+}
+
+static void expire_fix(fix_t *f, uint32_t now_ms)
+{
+	f->valid = fresh(f, now_ms);
+	f->utc_date_valid = date_fresh(f, now_ms);
+	f->utc_time_valid = time_fresh(f, now_ms);
+}
+
+void position_tick(uint32_t now_ms)
+{
+	LOCK();
+#if CONFIG_GPS
+	expire_fix(&p.gps, now_ms);
+	p.gps_heard = p.gps_heard && recent(p.gps_heard_ms, now_ms);
+#if CONFIG_BEEP
+	if (!p.gps.valid && p.gps_first_fix == GPS_FIRST_FIX_PENDING)
+		__atomic_store_n(&p.gps_first_fix, GPS_FIRST_FIX_DONE, __ATOMIC_RELAXED);
+#endif
+#endif
+#if CONFIG_POSITION_HOST
+	expire_fix(&p.host, now_ms);
+#endif
+	UNLOCK();
 }
 #endif
 
@@ -95,6 +152,9 @@ void position_init(void)
 static void cfg_from_settings(const settings_t *s, position_cfg_t *c)
 {
 	cfg_default(c);
+#if CONFIG_YSF_POSITION
+	c->ysf_pos = settings_ysf_position(s);	// its own mark, not the block's
+#endif
 	if ((s->aprs_misc & SETTINGS_APRS_MISC_POSITION) == 0 && s->aprs_stored != 1) {
 		return;
 	}
@@ -115,6 +175,9 @@ static void cfg_to_settings(const position_cfg_t *c, settings_t *s)
 	s->aprs_alt_m = c->fix_alt_m;
 	s->aprs_misc = (uint8_t)((s->aprs_misc & 0x0Fu) | ((c->ambiguity & 7u) << 4) | SETTINGS_APRS_MISC_POSITION);
 	s->aprs_flags2 = (uint8_t)((s->aprs_flags2 & ~SETTINGS_APRS2_DMR_GPS) | (c->dmr_gps ? SETTINGS_APRS2_DMR_GPS : 0));
+#if CONFIG_YSF_POSITION
+	settings_ysf_position_set(s, c->ysf_pos);
+#endif
 }
 
 void position_load(const settings_t *s)
@@ -195,13 +258,13 @@ static uint8_t choose(position_fix_t *out, uint32_t now_ms)
 {
 #if CONFIG_GPS
 	if (allows(POSITION_GPS) && board_has_gps() && fresh(&p.gps, now_ms)) {
-		*out = p.gps.f;
+		copy_fix(out, &p.gps, now_ms);
 		return POSITION_SRC_GPS;
 	}
 #endif
 #if CONFIG_POSITION_HOST
 	if (allows(POSITION_HOST) && fresh(&p.host, now_ms)) {
-		*out = p.host.f;
+		copy_fix(out, &p.host, now_ms);
 		return POSITION_SRC_HOST;
 	}
 #endif
@@ -227,7 +290,7 @@ uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms)
 	uint8_t src = POSITION_SRC_NONE;
 #if CONFIG_GPS
 	if (allows(POSITION_GPS) && board_has_gps() && fresh(&p.gps, now_ms)) {
-		*out = p.gps.f;
+		copy_fix(out, &p.gps, now_ms);
 		src = POSITION_SRC_GPS;
 	}
 #endif
@@ -237,7 +300,7 @@ uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms)
 	}
 #if CONFIG_POSITION_HOST
 	if (src == POSITION_SRC_NONE && allows(POSITION_HOST) && fresh(&p.host, now_ms)) {
-		*out = p.host.f;
+		copy_fix(out, &p.host, now_ms);
 		src = POSITION_SRC_HOST;
 	}
 #endif
@@ -261,9 +324,7 @@ bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_
 		return false;
 	LOCK();
 #if CONFIG_GPS
-	if (!p.gps_off && p.gps.utc_date_valid && p.gps.utc_time_valid &&
-	    (int32_t)(now_ms - p.gps.utc_date_ms) < (int32_t)POSITION_STALE_MS &&
-	    (int32_t)(now_ms - p.gps.utc_time_ms) < (int32_t)POSITION_STALE_MS) {
+	if (!p.gps_off && date_fresh(&p.gps, now_ms) && time_fresh(&p.gps, now_ms)) {
 		*date_ddmmyy = p.gps.f.date;
 		*utc_hms = p.gps.f.utc_hms;
 		UNLOCK();
@@ -271,9 +332,7 @@ bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_
 	}
 #endif
 #if CONFIG_POSITION_HOST
-	if (p.host.utc_date_valid && p.host.utc_time_valid &&
-	    (int32_t)(now_ms - p.host.utc_date_ms) < (int32_t)POSITION_STALE_MS &&
-	    (int32_t)(now_ms - p.host.utc_time_ms) < (int32_t)POSITION_STALE_MS) {
+	if (date_fresh(&p.host, now_ms) && time_fresh(&p.host, now_ms)) {
 		*date_ddmmyy = p.host.f.date;
 		*utc_hms = p.host.f.utc_hms;
 		UNLOCK();
@@ -345,6 +404,25 @@ bool position_now(int32_t *lat, int32_t *lon, uint32_t *err_m, bool *dmr_gps, ui
 	return true;
 }
 
+#if CONFIG_YSF_POSITION
+bool position_ysf(int32_t *lat, int32_t *lon, uint32_t now_ms)
+{
+	position_fix_t f;
+	uint32_t err_m;
+	LOCK();
+	uint8_t src = p.cfg.ysf_pos ? choose(&f, now_ms) : POSITION_SRC_NONE;
+	uint8_t amb = p.cfg.ambiguity;
+	UNLOCK();
+	if (src == POSITION_SRC_NONE) {
+		return false;
+	}
+	blur_fix(&f.lat, &f.lon, src, amb, &err_m);
+	*lat = f.lat;
+	*lon = f.lon;
+	return true;
+}
+#endif
+
 #if CONFIG_GPS || CONFIG_POSITION_HOST
 void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
 {
@@ -404,6 +482,13 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
 		f->utc_time_valid = true;
 		f->utc_time_ms = now_ms;
 	}
+#if CONFIG_GPS && CONFIG_BEEP
+	// Keep the first onboard fix for the speaker, even if the active position source is Fixed or Computer.
+	if (gps && x.fix && p.gps_first_fix == GPS_FIRST_FIX_WAIT)
+		__atomic_store_n(&p.gps_first_fix, GPS_FIRST_FIX_PENDING, __ATOMIC_RELAXED);
+	else if (gps && p.gps_first_fix == GPS_FIRST_FIX_PENDING && (!x.fix || !fresh(f, now_ms)))
+		__atomic_store_n(&p.gps_first_fix, GPS_FIRST_FIX_DONE, __ATOMIC_RELAXED);
+#endif
 	if (!x.fix) {
 		f->valid = false;
 	} else {
@@ -440,6 +525,10 @@ void position_gps_enable(bool on)
 	LOCK();
 	p.gps_off = !on;
 	if (!on) {
+#if CONFIG_BEEP
+		if (p.gps_first_fix == GPS_FIRST_FIX_PENDING)
+			__atomic_store_n(&p.gps_first_fix, GPS_FIRST_FIX_DONE, __ATOMIC_RELAXED);
+#endif
 		p.gps.valid = false;
 		p.gps_heard = false;
 		p.gps.utc_date_valid = false;
@@ -456,10 +545,28 @@ bool position_gps_enabled(void)
 	return !p.gps_off;	// one byte, written whole: no lock
 }
 
+#if CONFIG_BEEP
+bool position_gps_first_fix_pending(void)
+{
+	return __atomic_load_n(&p.gps_first_fix, __ATOMIC_RELAXED) == GPS_FIRST_FIX_PENDING;
+}
+
+bool position_gps_take_first_fix(uint32_t now_ms)
+{
+	LOCK();
+	bool pending = p.gps_first_fix == GPS_FIRST_FIX_PENDING;
+	if (pending)
+		__atomic_store_n(&p.gps_first_fix, GPS_FIRST_FIX_DONE, __ATOMIC_RELAXED);
+	bool valid = pending && fresh(&p.gps, now_ms);
+	UNLOCK();
+	return valid;
+}
+#endif
+
 bool position_gps(position_gps_t *out, uint32_t now_ms)
 {
 	LOCK();
-	bool on = !p.gps_off && p.gps_heard && (int32_t)(now_ms - p.gps_heard_ms) < (int32_t)POSITION_STALE_MS;
+	bool on = !p.gps_off && p.gps_heard && recent(p.gps_heard_ms, now_ms);
 	if (on) {
 		out->fix = fresh(&p.gps, now_ms);
 		out->sats = p.gps_sats;
@@ -469,7 +576,7 @@ bool position_gps(position_gps_t *out, uint32_t now_ms)
 		out->hdop10 = p.gps_hdop10;
 		out->speed_kmh = p.gps.f.speed_kmh;
 		out->course = p.gps.f.course;
-		out->utc_hms = p.gps.f.utc_hms;
+		out->utc_hms = time_fresh(&p.gps, now_ms) ? p.gps.f.utc_hms : UINT32_MAX;
 #if CONFIG_GPS_SKY
 		out->mode = p.sky.mode;
 		out->in_view = p.sky.n;

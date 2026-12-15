@@ -16,6 +16,8 @@
 void ui_app_init(void);
 // One logical input event (PTT / MONITOR edges included: the radio core gets those from the input layer directly)
 void ui_app_key(const input_event_t *ev);
+// The view the next key acts on (ui_app_tick sets it too): for a key that comes before the tick
+void ui_app_set_view(const radio_view_t *v);
 // A key pressed with the backlight off only wakes the light, except these: they act at once (ui.c)
 bool ui_app_key_while_dark(const input_event_t *ev);
 // Time passes and the radio view may have changed: timeouts, banners, Recent. True if the screen should be redrawn
@@ -50,6 +52,7 @@ typedef struct {
 	uint16_t count;		// rows on a list screen
 	bool locked;
 	uint8_t gps;		// UI_GPS_*: the status strip's GPS icon
+	uint8_t battery_pct;	// the status strip's battery percent (radio_view_t.battery_pct)
 	const char *unlock_key;	// the key held to unlock: "quick", "back", or "none" (auto lock never locks then)
 	bool field_use;		// the screen is tagged "field use" (depth rule, usability-tests.md 2)
 	const char *banner;	// banner title, "" = none
@@ -62,6 +65,8 @@ typedef struct {
 	const char *knob;	// what a knob turn does on Home: "channel", "volume" or "zone" (docs/spec/ui.md 3)
 	int8_t volbar;		// the knob's volume bar shows this step, -1 = not shown
 	bool volbar_top;	// ... in the status strip: the last frame drew no hint row
+	int8_t volbar_b;	// a second knob's bar (side B's) stacked under it, -1 = one bar
+	uint8_t volbar_side;	// ... the side marked: 0 A, 1 B
 } ui_app_status_t;
 void ui_app_status(ui_app_status_t *st);
 // The label of the focused row on a list screen ("" otherwise), for scripted checks

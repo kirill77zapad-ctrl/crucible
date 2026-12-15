@@ -25,7 +25,7 @@ room. The [Radio reference](23-radios.md) lists them and says where APRS is veri
 
 ## The APRS page
 
-Press **OK**, **6** (Tools), **8** (APRS). The top of the page shows your callsign, the APRS
+Press **OK**, **6** (Tools), **4** (APRS). The top of the page shows your callsign, the APRS
 frequency, your position and its source, and when the next beacon goes out. If the radio can't send, it says why.
 
 | Row | What it does |

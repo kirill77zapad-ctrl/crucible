@@ -16,6 +16,7 @@
  * PERFORMANCE OF THIS SOFTWARE.
  */
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 //
 // Full-rate vocoder decoder front end (imbe.h), in integers. The dequantization follows TIA-102.BABA: the pitch code,
 // the voicing bands, the gain and the DCT blocks of the log amplitudes, and the prediction from the last frame (the
@@ -35,7 +36,7 @@
 typedef imbe_bits_t bits_t;
 
 // one bit between the frame and a quantizer value: out of the frame, or into it when the frame is being built
-static void take(bits_t *c, int b, int pos)
+static MBE_HOT void take(bits_t *c, int b, int pos)
 {
 	int sh = 7 - (c->i & 7);
 
@@ -51,7 +52,7 @@ static int bit_at(const uint8_t *in, int i) { return (in[i >> 3] >> (7 - (i & 7)
 // The frame's bits 6..84 in the order of the standard's prioritized layout: the top three bits of b2; then the bits of
 // b3.. by position, highest first, lowest b first; after the 39th of those the K voicing bits and two more of b2; the
 // last bit is b2's lowest. nb[b] is the bit count of b3..b(L+1).
-void imbe_q_layout(imbe_bits_t *c, int L, int K, const uint8_t *nb)
+MBE_HOT void imbe_q_layout(imbe_bits_t *c, int L, int K, const uint8_t *nb)
 {
 	int n = 0;
 
@@ -82,13 +83,13 @@ void imbe_state_reset(imbe_state_t *s)
 	s->L = 30;
 }
 
-uint32_t imbe_q_w0(int b0)
+MBE_HOT uint32_t imbe_q_w0(int b0)
 {
 	// w0 = 4 pi / (b0 + 39.5) rad per sample, as a 2^32 = one turn phase step
 	return (0xFFFFFFFFu / (uint32_t)(2 * b0 + 79)) << 2;
 }
 
-int imbe_q_alloc(int b0, int *K, uint8_t nb[MBE_MAXL + 2])
+MBE_HOT int imbe_q_alloc(int b0, int *K, uint8_t nb[MBE_MAXL + 2])
 {
 	int L = (9254 * ((b0 + 40) >> 2)) / 10000;	// harmonics up to 4 kHz
 	int L9 = L - 9, off = L9 * (L9 + 5) / 2;
@@ -102,7 +103,7 @@ int imbe_q_alloc(int b0, int *K, uint8_t nb[MBE_MAXL + 2])
 	return L;
 }
 
-void imbe_q_predict(imbe_state_t *s, int L, int32_t pr[MBE_MAXL + 1])
+MBE_HOT void imbe_q_predict(imbe_state_t *s, int L, int32_t pr[MBE_MAXL + 1])
 {
 	int32_t rho;
 
@@ -117,7 +118,7 @@ void imbe_q_predict(imbe_state_t *s, int L, int32_t pr[MBE_MAXL + 1])
 	mbe_predict(s, L, rho, pr);
 }
 
-int imbe_unpack(imbe_state_t *s, const uint8_t imbe[IMBE_BYTES], mbe_params_t *p)
+MBE_HOT int imbe_unpack(imbe_state_t *s, const uint8_t imbe[IMBE_BYTES], mbe_params_t *p)
 {
 	int b0 = (((imbe[0] >> 2) & 0x3F) << 2) | (bit_at(imbe, 85) << 1) | bit_at(imbe, 86);
 	int L, L9, K, q, r, e = 0;
@@ -238,11 +239,14 @@ void imbe_dec_init(const imbe_mem_t *m)
 	m->s->err_rate = 0;
 	m->s->energy = ENERGY_INIT;
 	m->s->amp_max = AMP_MAX_CLEAN;
+#if CONFIG_P25_RX_SMOOTHING
+	m->s->phase_regen = false;
+#endif
 	mbe_synth_init(&m->mbe);
 }
 
 // A decoded frame, model units: the energy, the enhancement, then the smoothing
-static void enhance_and_smooth(imbe_dec_state_t *s, mbe_params_t *p, int total, int c4)
+static MBE_HOT void enhance_and_smooth(imbe_dec_state_t *s, mbe_params_t *p, int total, int c4)
 {
 	uint32_t r0 = 0, am = 0;
 	int L = p->L;
@@ -278,7 +282,8 @@ static void enhance_and_smooth(imbe_dec_state_t *s, mbe_params_t *p, int total, 
 	}
 }
 
-int imbe_dec_frame(const imbe_mem_t *m, const uint8_t imbe[IMBE_BYTES], uint8_t errs, int16_t pcm[MBE_FRAME_LEN])
+MBE_HOT int imbe_dec_frame(const imbe_mem_t *m, const uint8_t imbe[IMBE_BYTES], uint8_t errs,
+			   int16_t pcm[MBE_FRAME_LEN])
 {
 	imbe_dec_state_t *s = m->s;
 	mbe_params_t *p = m->p;
@@ -303,6 +308,10 @@ int imbe_dec_frame(const imbe_mem_t *m, const uint8_t imbe[IMBE_BYTES], uint8_t 
 	if (st == IMBE_FRAME_OK) {
 		enhance_and_smooth(s, p, IMBE_ERRS_TOTAL(errs), IMBE_ERRS_C4(errs));
 		p->flags |= MBE_NO_ENHANCE;
+#if CONFIG_P25_RX_SMOOTHING
+		if (s->phase_regen)
+			p->flags |= MBE_PHASE_REGEN;
+#endif
 		for (int l = 0; l < p->L; l++)
 			p->a[l] = (int16_t)fxp_clamp(p->a[l] + OUT_GAIN, -32767, 32767);
 		return mbe_synth_frame(&m->mbe, p, 0, pcm);

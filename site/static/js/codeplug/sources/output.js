@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // What a contacts source's users become in a codeplug: the DMR ID database, or private-call contacts. Both work on the
 // editing model (model.js); the database is written into a new image that replaces the model's base, so undo can put
 // the old one back.
 
 import * as iddb from "../iddb.js";
+import * as nxdn from "../nxdnid.js";
 import { LIMITS } from "../records.js";
 import { newContact } from "../model.js";
 import { format } from "./radioid.js";
@@ -65,6 +67,21 @@ export function fitIddb(m, end) {
 	m.base = img;
 	m.iddb = iddb.readHeader(img.bytes);
 	return res;
+}
+
+// The model's NXDN ID directory replaced with these units (nxdnid.js parseCsv's), after its DMR ID database: place()'s
+// answer. Throws (nxdn_no_room, nxdn_no_place) with the model unchanged when it doesn't fit before end
+export function writeNxdn(m, units, end = Infinity) {
+	const img = m.base.clone();
+	const res = nxdn.place(img, units, end);
+	m.base = img;
+	return res;
+}
+
+export function eraseNxdn(m) {
+	const img = m.base.clone();
+	nxdn.erase(img);
+	m.base = img;
 }
 
 export function eraseIddb(m) {

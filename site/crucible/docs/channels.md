@@ -34,6 +34,20 @@ The radio does not save a channel without a name or with a receive frequency out
 To write a name, push the number keys as on a telephone. Push **#** to change between ABC, 123 and abc. **Back**
 deletes a character. A name has up to 16 characters.
 
+## Talkaround and repeater reverse
+<!-- requires: REPEATER_OPERATION -->
+
+Assign **Talkaround** or **Repeater reverse** in [Settings > Keys](settings.md#keys). Stop scan or dual watch
+before you use either function.
+
+On a saved FM or conventional DMR repeater channel, **Talkaround** transmits on the receive frequency. Nearby
+stations can hear you directly. On a saved FM repeater channel, **Repeater reverse** swaps the receive and
+transmit frequencies and tones.
+
+Home shows **DIR** or **RVS** when there is room. Push the same key again, push **Back** on Home, or change
+channels to return to the stored settings. A channel save keeps the stored frequencies and tones. **Copy to VFO**
+and **New from current** use the frequencies and tones in use.
+
 ## Zones
 <!-- requires: ZONE_EDIT -->
 
@@ -69,6 +83,24 @@ The VFO lets you write a frequency. To go to the VFO, push **VFO/MR**, or push *
 **Settings > Talk & listen > VFO step** sets the step. To copy a channel to the VFO, push **\***, then **4**. In the
 VFO, **\*** and **4** change the mode. For a repeater offset, push **\*** and **5**.
 
+## Identify a signal
+<!-- requires: MODE_SEARCH -->
+
+The radio can find the digital mode of a signal on the VFO frequency. The radio only receives during the search.
+
+1. Go to the VFO. Stop the scan and dual watch.
+2. Write the frequency of the signal.
+3. Push **OK**, then select **Tools > Identify signal**.
+4. Select **Start search** while a station transmits.
+5. When the screen shows the mode, select **Use on VFO** to keep it.
+
+The screen also shows the code of the signal, for example **P25 NAC 293**. For DMR, **Use on VFO** also sets the color
+code and the timeslot. For the other modes, set the code.
+
+The search stops after 30 seconds and shows **Not identified** if it finds no mode. **PTT** and **BACK** stop the
+search. **PTT** does not transmit during the search.
+<!-- spec: docs/spec/radio-features.md -->
+
 ## The **Codeplug** page
 <!-- requires: CPS_FAST -->
 
@@ -79,6 +111,31 @@ server. Use Google Chrome, Microsoft Edge or Opera on a computer.
 2. Click **Read from Radio** and select the port.
 3. Change the channels, zones and contacts.
 4. Click **Write to Radio**.
+5. Select the data to write, then click **Write to Radio** again.
+
+| Data | Contents |
+|---|---|
+| **Channels, zones, contacts and other data** | Also the group lists, DTMF contacts, APRS and systems |
+| **Identity** | The name, DMR ID, start text and call signs |
+| **Radio settings** | The hang times and tones |
+| **Key mappings** | The functions of the keys |
+| **DMR ID database** | The names for the DMR IDs |
+
+The data that you do not select stays the same on the radio. The page selects the radio settings, the keys or the
+database only if you changed them in the editor. A row that is the same on the radio is not available.
+
+For **Identity**, select one of these options:
+
+| Option | Result |
+|---|---|
+| **The radio's own** | The radio keeps its identity |
+| **This codeplug's** | The radio gets the identity from the editor |
+| **Someone else's, for this write only** | The radio gets the identity that you enter on this page |
+
+The page selects **This codeplug's** if you changed the identity in the editor, or if the radio has no DMR ID.
+
+Use the last option to program the radio of a different person. The data in the editor does not change. Some channels
+can have a DMR ID of their own. The page shows a warning for these channels.
 
 The page writes only the changed data and examines it after the write. The radio does not start again. Errors in
 **Problems** stop the write. Warnings do not stop the write.
@@ -191,14 +248,71 @@ start, for example the manufacturer's CPS or a debug tool.
 1. Click **Read from Radio**.
 2. Open the **Radio** tab. Below **Connected Radio**, click **Power tuning…**.
 3. Read the warnings. Select **I understand these risks**, then click **Continue**.
-4. Select the band. Write your values in the boxes.
-5. Click **Review changes**. Read the list of changes.
-6. Click **Store in radio**.
-7. Measure the power on each level that you changed.
+
+### Guided calibration
+
+The editor opens **Guided calibration** after the warnings. The radio determines the available controls.
+
+#### Radios with one-transmission tests
+
+On the {{boards/dm32}} and {{boards/dm36}}, each range has its own profile.
+
+| Range | Default frequency |
+|---|---:|
+| 144–148 MHz | 146.000 MHz |
+| 430 MHz to below 440 MHz | 436.000 MHz |
+| 440–450 MHz | 446.000 MHz |
+
+1. Connect the wattmeter to the radio. Connect the dummy load to the wattmeter.
+2. Select a calibration range. Enter a frequency in that range.
+3. Set the radio to simplex FM at that frequency. Select **Start measurements**.
+4. Select **Prepare FM test**. Wait for the ready message.
+5. Within 30 seconds, press and hold the push-to-talk (PTT) button. Read the wattmeter when the value is steady.
+6. Release PTT. Enter the value in watts. Select **Record reading**.
+7. To measure again, select **Prepare FM test** again. To accept the result, select **Use this reading**.
+8. Review the power values. Select **Store calibration** to save the profile for this range.
+
+The test value applies to the first transmission only. The next transmission uses the radio's usual power setting.
+Prepare a new test for each measurement.
+
+Aim for 1 W on **L** and 5 W on **H**, within your radio's limit. **M** aims halfway between your measured **L** and
+**H** in watts. For **-L**, seek the lowest reliable output. **H+** uses the highest verified drive. It can be the same
+as **H**. If you use a hotspot, the review screen lets you test **-L** in simplex DMR before you save.
+
+The radio uses the measured drive at your calibration frequency. It estimates drive at other frequencies in
+the same range from its factory data. Measure power at the frequencies you use. A saved profile takes priority
+over the power table in that range. **Remove calibration** clears the selected profile.
+**Back to factory** in the power table clears all profiles and power table changes.
+
+#### Radios with factory frequency points
+
+1. Connect the wattmeter to the radio. Connect the dummy load to the wattmeter.
+2. Select a band, a factory frequency, and a factory power row.
+3. Set the radio to simplex FM at the selected frequency. Select a power level that uses that row.
+4. Adjust the drive. Select **Review changes**. Select **Store in radio**.
+5. Press and hold PTT. Read the wattmeter when the value is steady. Release PTT.
+6. Adjust the drive again if necessary. To restore a row at this frequency, select **Use factory drive**. Review and
+   store the change.
+
+The drive stays in use after measurement. A percentage of factory drive does not specify a percentage of RF power.
+Use the wattmeter to check output at the frequencies and power levels you use.
+
+### Edit the power table
+
+In **Guided calibration**, select **Advanced power table**.
+
+1. Select the band. Write your values in the boxes.
+2. Click **Review changes**. Read the list of changes.
+3. Click **Store in radio**.
+4. Use a wattmeter and dummy load to measure the output at each power level after a change.
 
 The table has a row for each factory power row and a column for each frequency. Each box shows your value. The
 factory value is below the box. An empty box uses the factory value. Each row has the name of its power level and
 the factory name, for example **L (5 W)**. A factory name does not tell you the power of the row.
+
+Some radios show **Radio power levels** above **Factory calibration rows**. An entry in the upper group sets that
+level's drive directly. For a blank box the radio calculates the drive from its calibration and any row overrides
+in the lower group. The radio checks the order of the power levels before it stores changes.
 
 The values are drive steps, not watts. One step does not give the same change in power on each band or on each row.
 For example, the row with the name H (25 W) can give 20 W on one band and 15 W on the other band. A decrease of 8 steps can
@@ -216,41 +330,46 @@ The page checks the values as the radio uses them: your value, or the factory va
 shows each box with a problem in red. Below the table, it tells you the problem in each box and the values that you
 can write in it. **Review changes** stays off while a band that you changed has a problem.
 
-**Set row** sets one row to a percentage of its factory steps, not of the power. For example, 90 % gives a lower power on that row at
-each frequency. **Use factory values for this band** empties all of the boxes of the band.
+**Set row** scales one row by a percentage of its factory drive steps. If the band has only one editable row, the
+**Factory drive (%)** slider does this for that row. Click **Apply** to fill the frequency boxes. You can then
+edit each box. The percentage sets the drive and the measured watts can change by a different amount.
+**Use factory values for this band** empties all of the boxes of the band.
 
 The radio calculates the drive of each power level from the rows. **Drive of each power level now** shows these
 values. They show the values in use now, not the values in the table. A level that cannot transmit at a frequency
 shows **does not transmit**.
+
+On some radios, the lowest power levels have a fixed drive. Your values do not change these levels. The page shows
+these levels as **Fixed**, and gives their numbers above the table.
 
 On some radios, a band has rows that no power level uses. A value in such a row does not change the power, so the
 radio does not accept it. The page shows these rows in gray with **not used**, and their boxes are off. The rows above
 and below such a row must still go up. A value that you load from a file into such a row shows as a problem. Empty
 that box.
 
-On the {{boards/dm32}}, the UHF power levels use only the **High** row. The radio calculates 500 mW from the 1 W and
-2.5 W drives, so your values change 500 mW too. Under a small drive the amplifier stops. Thus the radio keeps 500 mW at
-or above a minimum drive: 994, or the factory drive where that is lower. The radio does not accept a band that puts
-500 mW under this minimum at a frequency.
+The {{boards/dm32}} and {{boards/dm36}} use the factory **Low**, **Mid**, and **High** drives on both bands.
+These are **L**, **M**, and **H**. **-L** follows **L** and **H+** follows **H** until you set a value.
+The letters do not specify watts.
 
-Thus you can only lower the **High** row of UHF a small quantity. On VHF, a lower **Low** row or a much higher **Mid**
-row also lowers 500 mW.
+You can set a value for any of the five levels or any of the three calibration rows at each frequency. Use a
+wattmeter and dummy load to check the output after a change.
 
 To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
 factory values on all bands. The radio does not store a change while it transmits.
 
 ### Keep your values in a file
 
-You can keep a copy of your values in a file on your computer. Then you can put them back after a firmware update or
-after **Back to factory**.
+You can keep a copy of the power table in a file on your computer. Then you can put the table back after a
+firmware update or after **Back to factory**. Guided calibration profiles stay in the radio and are separate from
+the table file.
 
-1. Open **Power tuning…** and accept the warnings.
+1. Open **Power tuning…** and accept the warnings. If guided calibration opens, select **Advanced power table**.
 2. Below the table, click **Save to file**. The file has the values that are in the radio now, and the factory values
    of the radio. It does not have changes that you did not store.
 
 To put the values back:
 
-1. Open **Power tuning…** and accept the warnings.
+1. Open **Power tuning…** and accept the warnings. If guided calibration opens, select **Advanced power table**.
 2. Click **Load from file…** and select the file. The values go into the boxes only. The radio does not get them yet.
 3. Click **Review changes**, then **Store in radio**.
 4. Measure the power on each level that changed.
@@ -268,13 +387,49 @@ air.
 
 The page does not write the factory values from a file to the radio. Only your own values go to the radio.
 
+## Set the keys
+<!-- requires: KEY_ASSIGN -->
+<!-- spec: docs/spec/ui.md#31-key-assignment -->
+
+The **Keys** section of the **Radio** tab is the same as Settings > Keys on the radio. It shows the function of each
+key for a short push and for a long push. **Default** keeps the usual function of the key.
+
+1. Click **Read from Radio**.
+2. Open the **Radio** tab and go to **Keys**.
+3. For each key to change, select a function for a short push or a long push.
+4. Click **Write to Radio**. Make sure that **Key mappings** is selected. The page shows each key that the write
+   changes, with its old and new function.
+5. Make sure that the list is correct, then click **Write to Radio** again.
+
+Each radio has its own keys. The table shows the keys of the radio that you connected. With no radio connected, it
+shows the keys of the radio in **Made for**, or of the radio that you select above the table.
+
+A list shows only the functions that the firmware of that radio has. An older firmware has fewer functions.
+
+| You see | What it tells you |
+|---|---|
+| **(on Home)** after a key | The key does the function on the Home screen only. On other screens, it does its usual function. |
+| "(not on this radio)" | The channel file has a function that this radio does not have. The radio uses **Default** for that key. Select a different function to remove the message. |
+
+To set all keys back to **Default**, click **All keys to Default**. A change that you make on the radio in Settings >
+Keys is in the channel file too. The next read shows it.
+
 ## CSV files
 
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and
 `contacts.csv`. Records refer to each other by name.
 
-An import deletes the rows that are not in the file. Columns that are not in the file keep their values. CSV files
-do not contain systems or keys.
+An import deletes rows absent from the file. Rows the file names keep any values from columns it omits.
+The editor sets a new channel to receive-only if its TX frequency is absent, blank, or invalid. The import report
+lists each affected row. For a new simplex channel that should transmit, enter its RX frequency in **TX Frequency (MHz)** as well.
+CSV files do not contain systems or keys.
+
+For conventional P25, **RX NAC** and **TX NAC** hold the receive and transmit codes. Use hexadecimal digits.
+If **TX NAC** is blank, the editor keeps a separate TX code. A TX code that uses the default follows the RX code.
+To transmit on a receive-only P25 channel, set **RX Only** to **No** and supply a valid **TX Frequency (MHz)**.
+
+If P25 encryption is necessary on a channel, the editor exports its CSV row as receive-only.
+Save a **codeplug file** to keep the encryption requirement.
 
 ## CHIRP files
 

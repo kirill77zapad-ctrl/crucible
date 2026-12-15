@@ -65,6 +65,10 @@ void gfx_fb_rect(gfx_fb_rect_t *r);
 // bpp 4 the palette (0 for an entry not set), bpp 1 the paper (0) and ink (1) of the UI gallery's screenshots, bpp 16
 // 0
 color_t gfx_palette(uint8_t i);
+// bpp 4: colors always drawn as they are, so one that means something (a warning, TX, RX) is never shown as the nearest
+// of sixteen others: with the palette full they take the entry of one that isn't kept. At most GFX_KEEP_MAX
+#define GFX_KEEP_MAX	14
+void gfx_palette_keep(const color_t *c, uint8_t n);
 #define GFX_PAPER	RGB565(0xC8, 0xD0, 0xB8)
 #define GFX_INK		RGB565(0x14, 0x18, 0x10)
 
@@ -116,6 +120,10 @@ void gfx_fit_trace(const char *src, const char *out);
 // before clipping) and the clip rectangle in force (x0, y0 inclusive, x1, y1 exclusive), for the layout check
 typedef enum { GFX_TRACE_TEXT, GFX_TRACE_FILL, GFX_TRACE_CLEAR } gfx_trace_kind_t;
 void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int clip[4], const char *s);
+// A text drawn without gfx_text (from its glyphs, at another size): to the same trace, its box w by h
+void gfx_trace_text(int x, int y, int w, int h, const char *s);
+// bpp 4: a color, not a letter's edge, was drawn as the nearest one of a full palette
+void gfx_miss_trace(color_t c);
 #endif
 
 // Icons drawn from primitives
@@ -128,6 +136,12 @@ int gfx_pill(const font_t *f, int x, int y, int h, const char *s, color_t fg, co
 
 // Send the rows that changed since the last flush (compared by a hash per row) to the display
 void gfx_flush(void);
+// Rows sent to the display in one call: a full frame of a large panel on an 8-bit bus costs 30-140 ms of CPU, many times
+// that in wall time while busier tasks share the CPU, so a flush goes out in bands this tall with the rest hook between
+// them
+#define GFX_SEND_ROWS	16
+// Called between bands of a flush (NULL: none): the UI task lets the idle task in there (core/ui/ui.c)
+void gfx_set_rest(void (*rest)(void));
 // Freeze the frame buffer for a screen capture: the UI skips redraws until ms (hal_millis) or gfx_hold(0)
 void gfx_hold(uint32_t until_ms);
 bool gfx_held(uint32_t now_ms);

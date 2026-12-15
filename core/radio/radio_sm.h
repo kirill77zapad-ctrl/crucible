@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 David Behnke
 // The radio core's state machine, without the RTOS: it takes requests and the time, polls board.radio and keeps
 // the view. radio_task.c runs it in a task; the host tests run it against a fake board.
 #ifndef RADIO_SM_H
@@ -10,6 +11,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "radio/radio.h"
+#include "radio/radio_squelch.h"
 #include "radio/scan.h"
 #include "radio/battery.h"
 #include "radio/morse.h"
@@ -17,12 +19,13 @@
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/sigtone.h"	// SIG_STEPS
 #include "radio/tone_search.h"
+#include "radio/mode_search.h"
 #include "radio/noise_floor.h"
+#include "radio/radio_vfo_memory.h"
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
 #if CONFIG_DMR_ROAMING
-#include "radio/roam.h"
 #include "settings/settings.h"	// SETTINGS_ROAM_ZONE_BYTES
 #endif
 #if CONFIG_DMR_TRUNK
@@ -35,6 +38,7 @@
 #define RADIO_POLL_MS		25	// status poll and squelch period
 #define RADIO_RETUNE_SETTLE_MS	400	// RREQ_RETUNE: tune once the reference trim has held this long
 #define RADIO_TICK_MS		10	// DMR call stack poll (radio_sm_tick)
+#define RADIO_FM_MIC_MS		20	// Mic input auto's FM mic reading: one PCM path block (mic_auto.h)
 // The LEDs on a repeater wake-up and a TX deny (docs/spec/radio-features.md 5.7): while the radio waits for a
 // repeater to wake, red blinks once per wake-up burst sent, not solid (a burst is 30 ms: stretched to be seen); a
 // deny flashes red, green, red, green, red, green, RADIO_LED_DENY_STEP_MS each
@@ -42,23 +46,12 @@
 #define RADIO_LED_STUCK_STEP_MS	125	// a stuck PTT line: red and green in turn, to ask for a power cycle
 #define RADIO_LED_DENY_STEP_MS	100
 #define RADIO_LED_DENY_STEPS	6
+#define RADIO_LED_SCAN_STEP_MS	250	// CAP_LED_SCAN_FLASH: green on, then off, this long each
 #define RADIO_TOT_DEFAULT_S	180	// TX time-out
-#define RADIO_SQUELCH_DEFAULT	5
-#define RADIO_SQUELCH_MAX	9
 #define RADIO_VFO_STEP_HZ	12500
 
-// Software squelch on the chip's noise reading (1 dB units, larger = more noise). Level 0 is always open.
-// Level 1..9 opens when noise < RADIO_SQL_OPEN_L1 - (level - 1) * RADIO_SQL_DB_PER_STEP, so 1 = 64 (loose) .. 9 = 40 (tight),
-// and closes once noise rises RADIO_SQL_HYST_DB above that for RADIO_SQL_CLOSE_POLLS polls in a row.
-#define RADIO_SQL_OPEN_L1	64
-#define RADIO_SQL_DB_PER_STEP	3
-#define RADIO_SQL_HYST_DB	3
-#define RADIO_SQL_CLOSE_POLLS	2
-// A carrier that goes: the noise jumps far over the line at once, while a fade crosses it by a little. A reading this
-// far above the close line (open threshold + RADIO_SQL_HYST_DB) closes after one poll, which halves the squelch tail
-// (radio-features.md 3.5)
-#define RADIO_SQL_FAST_CLOSE_DB	12
-// A voice peak: on a 12.5 kHz channel, speech above about 2 kHz (fricatives) raises the noise reading over the close
+// The squelch levels and its close (RADIO_SQUELCH_*, RADIO_SQL_*): radio/radio_squelch.h. The core alone
+// holds through a voice peak: on a 12.5 kHz channel, speech above about 2 kHz (fricatives) raises the noise reading over the close
 // line for 100-300 ms, past the fast close line when the sender deviates wide, while the carrier stays as strong as it
 // was (#906). Noise over the line with the signal strength within RADIO_SQL_PEAK_RSSI_DB of the last poll the squelch
 // held closes only after RADIO_SQL_PEAK_POLLS polls (400 ms: the longest sibilant plus 100 ms; radio-features.md 3.5).
@@ -118,11 +111,28 @@
 #define RADIO_RSSI_HOLD_MS	120
 #define RADIO_RSSI_HOLD_POLLS	((RADIO_RSSI_HOLD_MS + RADIO_POLL_MS - 1) / RADIO_POLL_MS)
 
-// Scan defaults and per-stop timing (docs/spec/radio-features.md 2)
+// Scan defaults and per-stop timing (docs/spec/radio-features.md 2). Overridable board defines: a board whose receiver
+// was measured on the bench overrides them in its board.mk (MCU_DEFS); these are the defaults for one that wasn't
+#ifndef RADIO_SCAN_DWELL_MS
 #define RADIO_SCAN_DWELL_MS	150	// listen per channel (from the retune) with nothing heard
+#endif
+// Dual watch on one receiver: a stop, a look at the other channel and the time back between looks. Main's 150 ms, or
+// the board's dwell if longer: a board's measured dwell is for scan stops, and a shorter one wasn't checked here
+#define RADIO_DUAL_DWELL_MS	(RADIO_SCAN_DWELL_MS > 150 ? RADIO_SCAN_DWELL_MS : 150)
+#ifndef RADIO_SCAN_FM_PROBE_MS
 #define RADIO_SCAN_FM_PROBE_MS	350	// FM: a carrier without the RX tone yet (CTCSS detection takes 100-250 ms)
+#endif
+// FM with a CTCSS RX tone: the least time from the retune a carrier gets to match its tone, on every radio. A live
+// 151.4 Hz signal took about 510 ms on one receiver (gotchas 17.5), past the default dwell and probe; a board with a
+// shorter dwell is further short. Empty channels keep their dwell, and the probe ends when the carrier drops.
+// hal_radio_t.scan_ctcss_min_ms may ask for more
+#ifndef RADIO_SCAN_CTCSS_MIN_MS
+#define RADIO_SCAN_CTCSS_MIN_MS	700
+#endif
+#ifndef RADIO_SCAN_DMR_PROBE_MS
 #define RADIO_SCAN_DMR_PROBE_MS	700	// DMR: a carrier, waiting for bursts with the channel's color code (they come
 					// within a superframe of the modem's lock)
+#endif
 #define RADIO_SCAN_DMR_SYNC_MS	1500	// DMR: such bursts heard, waiting for the call to play (a late entry takes its
 					// LC from the second complete superframe at worst: about 1.1 s from the retune)
 // Early exit (radio-features.md 2, early exit): a stop clearly empty for this many polls in a row past the settle moves on before
@@ -148,8 +158,10 @@
 #define RADIO_SCAN_QUIET_FLOOR_DB	6
 #define RADIO_SCAN_DMR_CARRIER_MS 150	// DMR: a carrier this recent still counts (direct mode: 30 ms on air in 60)
 #define RADIO_SCAN_DMR_SYNC_AGE_MS 400	// DMR: bursts this recent are sync (a superframe and a slot)
+#ifndef RADIO_SCAN_AIR_PROBE_MS
 #define RADIO_SCAN_AIR_PROBE_MS	700	// P25, NXDN: a carrier, waiting for a call of the channel's NAC or RAN (the engine
 					// starts at the retune; a P25 voice frame and its NID come every 180 ms)
+#endif
 #define RADIO_SCAN_AIR_SYNC_MS	1500	// P25, NXDN: such a call heard, waiting for the field its squelch needs (a P25
 					// late entry's link control comes every 360 ms, an NXDN VCALL in each SACCH superframe)
 // Dual watch with a second receiver (board.rx2): how often its settings go again (the link drops repeats), how long
@@ -157,6 +169,9 @@
 #define RADIO_RX2_REFRESH_MS	2000
 #define RADIO_RX2_TUNE_MS	1500
 #define RADIO_RX2_RETRY_MS	10000
+// ... one that only senses a DMR channel (rx2_status_t.sense): after a look there found no call for us, the next look
+// waits for its carrier to drop or this long
+#define RADIO_RX2_RELOOK_MS	5000
 
 // Battery monitor: one reading a second, none while transmitting and for a while after (the load sags the voltage)
 #define RADIO_BATT_PERIOD_MS	1000
@@ -177,8 +192,10 @@
 #define RADIO_VOX_RX_GUARD_MS	500
 
 // Receiver battery saving: awake RADIO_SAVE_WAKE_MS (the first RADIO_SAVE_SETTLE_MS of it ignored), asleep
-// RADIO_SAVE_SLEEP_MS x 1, 2 or 4
-#define RADIO_SAVE_WAKE_MS	100
+// RADIO_SAVE_SLEEP_MS x 1, 2 or 4. The wake gives three squelch polls 25 ms apart: 50 ms, more than the 30 ms gap
+// between a DMR portable's bursts, so a wake always reads its carrier once (two polls, at 100 ms, could both fall in
+// gaps, and with the cycle then a multiple of the 60 ms frame, every later wake too)
+#define RADIO_SAVE_WAKE_MS	125
 #define RADIO_SAVE_SETTLE_MS	50
 #define RADIO_SAVE_SLEEP_MS	200
 
@@ -197,6 +214,7 @@ typedef enum {
 	RREQ_BANDWIDTH,		// arg: radio_bw_t
 	RREQ_TONE,		// arg: radio_tone_arg()
 	RREQ_TONE_SEARCH,	// arg: radio_tone_search_t (CONFIG_TONE_SEARCH)
+	RREQ_MODE_SEARCH,	// arg: radio_mode_search_t (CONFIG_MODE_SEARCH)
 	RREQ_REPLY_CANCEL,	// DMR: end the reply window
 	RREQ_DMR_TARGET,	// DMR: arg = ID (bits 23:0) | private (bit 24)
 	RREQ_DMR_CONTACT,	// DMR: arg = contact index
@@ -253,6 +271,7 @@ typedef enum {
 	RREQ_VFO_SWAP,		// select the other standalone VFO memory; never starts dual watch
 	RREQ_YSF_SET,		// radio_task.c: the same for YSF (radio_ysf_set_settings)
 	RREQ_YSF_WX,		// radio_task.c: a room command was armed (radio_ysf_wx_arm): send it as a short transmission
+	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
@@ -260,6 +279,11 @@ typedef enum {
 	RREQ_M17_SET,		// radio_task.c: the same for M17 (radio_m17_set_settings)
 	RREQ_DUAL_HEAR_ALL,	// dual watch: arg = the channel (0 A, 1 B) to latch hear all on, while the receiver is on it
 	RREQ_MIC_TEST,		// the mic level tester (CONFIG_MIC_TEST): arg RADIO_MIC_TEST_*; never keys the transmitter
+#if CONFIG_REPEATER_OPERATION
+	RREQ_REPEATER_OPERATION,	// arg RADIO_REPEATER_*
+#endif
+	RREQ_SAY,		// voice prompts (CONFIG_VOICE_PROMPTS): arg radio_say_t, arg2 RADIO_SAY_KEY's key hash or
+				// RADIO_SAY_TEXT's slot seq (voice_text.h)
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -285,6 +309,14 @@ typedef struct {
 	uint8_t type;		// radio_req_type_t
 	int32_t arg;
 	uint32_t arg2;
+#if CONFIG_AIR
+	union {
+		radio_p25_settings_t p25;
+		radio_nxdn_settings_t nxdn;
+		radio_ysf_settings_t ysf;
+		radio_m17_settings_t m17;
+	} air_settings;	// RREQ_*_SET carries its own payload and VFO target (arg2)
+#endif
 } radio_req_t;
 
 #if CONFIG_DMR
@@ -318,6 +350,13 @@ typedef struct {
 	uint8_t power, squelch, temp_ts;
 	uint8_t bw, mode, color_code, timeslot;
 	subtone_t rx_tone, tx_tone;
+#if CONFIG_REPEATER_OPERATION
+	uint32_t repeater_rx_hz, repeater_tx_hz;
+	subtone_t repeater_rx_tone, repeater_tx_tone;
+	uint16_t repeater_channel;
+	uint8_t repeater_operation;
+#endif
+	uint8_t split;			// talkaround or reverse
 	bool manual, manual_private, hear_all_latch;	// DMR: a talk target for now, hear all latched
 	uint8_t manual_ts;
 	uint32_t manual_id;
@@ -360,6 +399,11 @@ typedef struct {
 	uint32_t vfo_talk_id;		// the DMR VFO's talk target (CONFIG_VFO_DMR), 0 = none chosen: talkgroup 9
 	bool vfo_talk_private;
 	uint8_t vfo_idx;		// which VFO the four above are: 0 or 1 (view.vfo_index)
+	uint32_t vfo_import_serial;	// the CPS VFO A settings read by the radio
+	radio_vfo_memory_t vfo_memory[CONFIG_DUAL_WATCH ? 2 : 1];
+#if CONFIG_AIR
+	uint32_t vfo_memory_generation[CONFIG_DUAL_WATCH ? 2 : 1];
+#endif
 #if CONFIG_DUAL_WATCH
 	radio_vfo_t vfo_other;		// the other VFO, swapped in by vfo_use
 #endif
@@ -375,7 +419,12 @@ typedef struct {
 	uint8_t base_cc;		// the channel's own color code, timeslot and mode (temporary changes)
 	uint8_t base_ts;
 	uint8_t base_mode;
+#if CONFIG_REPEATER_OPERATION
+	subtone_t repeater_rx_tone, repeater_tx_tone;	// tones before the temporary operation
+#endif
 	uint8_t temp_ts;		// a timeslot chosen for now (RREQ_DMR_TS), 0 = none
+	uint32_t base_rx_hz;		// the channel's own frequencies: talkaround and reverse (view.split) start from them
+	uint32_t base_tx_hz;
 	uint8_t ts_pending;		// RREQ_DMR_TS that came during a transmission without PTT: applied at its end
 	uint8_t board_mode;		// radio_mode_t the board was last put in
 	uint8_t vol_step;		// the volume step of a radio without a knob
@@ -396,6 +445,13 @@ typedef struct {
 	uint8_t tone_count;		// polls in a row disagreeing with view.tone_ok (debounce)
 #if CONFIG_TONE_SEARCH
 	tone_search_t tone_search;	// Tools > Tone search (radio/tone_search.h)
+#endif
+#if CONFIG_MODE_SEARCH
+	mode_search_t mode_search;	// Tools > Mode search (radio/mode_search.h)
+	bool ms_tuning;			// tune() runs for the search: it doesn't end it, and the VFO's own state stays
+	uint8_t ms_score;		// DMR bursts heard in this try: 2 for one with a good CRC, 1 for an idle one
+	uint8_t ms_cc;			// their color code
+	uint8_t ms_ts;			// the last one's timeslot, 0 unknown
 #endif
 	int16_t rssi_published;
 	int16_t sql_rssi;		// the signal strength on the last poll the squelch held (close_need)
@@ -420,6 +476,7 @@ typedef struct {
 #endif
 	int8_t green_out;
 	int8_t red_out;
+	int8_t blue_out;
 	// The LEDs' timed signals (outputs()): led_now is the time of the entry point that runs last (poll, tick,
 	// request), since outputs() is called from everywhere without one
 	uint32_t led_now;
@@ -439,6 +496,10 @@ typedef struct {
 	bool air_permit_due;		// a PTT transmission: the talk permit plays when its voice goes on air
 	bool air_played;		// the reception showing played: the call end tone when it ends
 	uint32_t air_hold_ms;		// when the talk permit hold before keying began (CAP_BEEP_NOT_ON_AIR); 0: none
+#if CONFIG_P25
+	uint8_t p25_open_tries;		// retries left of a refused P25 receiver start on this tune (air_begin); 0: none
+	uint32_t p25_open_ms;		// when the last start was tried
+#endif
 #endif
 #if CONFIG_P25_PARROT
 	uint16_t p25_parrot_progress;
@@ -453,6 +514,10 @@ typedef struct {
 	uint32_t mic_test_blocks;	// the stream's block count at the last poll
 #endif
 	int8_t mic_input_steps;		// the last RREQ_MIC input (hal mic_input), applied again by the mic tester
+#if CONFIG_MIC_AUTO
+	bool fm_mic_on;			// Mic input auto reads the board's FM mic in this transmission (fm_mic_auto)
+	uint32_t fm_mic_ms;		// ... its latest reading
+#endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
 	bool p25_req;			// PTT on a trunked channel: a voice request waits for its grant
@@ -489,6 +554,11 @@ typedef struct {
 	uint32_t rx2_try_ms;		// last time it was given the other channel, or found down
 	uint32_t rx2_refresh_ms;	// last time its settings went again
 	int8_t rx2_audio_out;		// last board.rx2->audio(), -1 = none yet
+	bool rx2_look;			// the second receiver only senses its channel: the main one went there to decode
+	bool rx2_relook;		// ... its carrier dropped since the last look ended, or that look played a call: the
+					// next one goes at once
+	bool rx2_look_call;		// ... this look played a call for us
+	uint32_t rx2_look_ms;		// ... when the last look ended
 	// One receiver, in the wait after a signal: on the other channel for a look (scan.tuned_ms its start), the wait's
 	// start to go back to, and whether this look heard a signal
 	bool dual_peek;
@@ -503,6 +573,14 @@ typedef struct {
 #if CONFIG_BEEP
 	uint8_t beep_due;		// a beep asked for later (RREQ_BEEP arg2), BEEP_NONE = none
 	uint32_t beep_due_ms;		// when it plays
+#endif
+#if CONFIG_VOICE_PROMPTS
+	// A prompt the radio starts by itself (voice-prompts.md 10): it waits for the speaker (say_due_poll)
+	uint8_t say_due;		// SAY_DUE_*, SAY_DUE_NONE = none
+	uint32_t say_due_ms;		// when it was set: dropped after RADIO_SAY_DUE_MS
+	uint32_t say_id;		// SAY_DUE_CALLER: the caller's number when there is no text
+	char say_text[CODEPLUG_NAME_LEN + 1];	// SAY_DUE_CALLER: the callsign or name, "" none
+	uint32_t voice_area_seen;	// voice_area_serial() when the pack was last opened or closed (voice_area_poll)
 #endif
 #if CONFIG_FM_TX_TONES
 	bool burst_timed, burst_held;
@@ -540,6 +618,7 @@ typedef struct {
 #if CONFIG_BATTERY_SAVE
 	bool save_on;			// duty cycling now
 	bool save_asleep;
+	bool save_tone_wait;		// last poll heard a carrier while waiting for the RX tone
 	uint32_t save_ms;		// start of the current sleep / wake
 #endif
 	uint32_t codeplug_serial;	// codeplug_serial() when the zone and channel were last read
@@ -597,6 +676,7 @@ typedef struct {
 	uint16_t latch_ch;
 	bool latch_vfo;
 	bool scan_hear_all;	// ... and carried by a scan (not dual watch) started with it on: on at every stop
+	bool dmon_press;	// the monitor key went down on DMR: its release toggles digital monitor
 	// The focused row's target (RREQ_DMR_FOCUS) and the one-shot target PTT took from it: the talk target until
 	// one_shot_until (0 = while the call goes on), on channel one_shot_ch
 	uint32_t focus_id;
@@ -609,6 +689,9 @@ typedef struct {
 	uint8_t win_group_s, win_private_s;	// reply windows in effect (dmr_configure)
 	uint8_t privacy_type;		// dmrPrivacyType_t, 0 = off
 	uint16_t privacy_key;
+	bool privacy_pending;		// RREQ_DMR_PRIVACY during a transmission: applied at its end (privacy_fold)
+	uint8_t privacy_pending_type;
+	uint16_t privacy_pending_key;
 	char radio_name[CODEPLUG_RADIO_NAME_LEN + 1];	// our talker alias text
 	uint16_t group_hang_ms, private_hang_ms;	// codeplug hang times, 0 = the stack's default reply window
 	uint32_t hs_rx_hz, hs_tx_hz;	// hotspot frequencies
@@ -751,11 +834,18 @@ void radio_sm_t3_brief(radio_sm_t *sm);
 extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
 #endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
+#if CONFIG_AIR
+uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);
+#endif
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+#if CONFIG_AIR
+// Zero for radio-wide settings; otherwise the active VFO and the revision of its copied profile.
+#endif
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
 
-// Every RADIO_TICK_MS: the DMR call stack (poll, PTT keying, TX done, the DMR view). Nothing without CONFIG_DMR
+// Every RADIO_TICK_MS with monotonic time, including without DMR: live position and APRS deadlines, radio
+// timers and the DMR call stack when built.
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms);
 
 // Hotspot frequencies the board can use: RX in a band, TX in a band that allows transmit (the amateur band plan does
@@ -784,8 +874,5 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 // site, docs/spec/dmr-roaming.md 4.9) it still shows the site the radio returns to. radio_task.c applies it when it
 // publishes
 void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v);
-
-// Squelch thresholds for a level (exposed for the tests)
-uint8_t radio_sm_squelch_open_below(uint8_t level);
 
 #endif

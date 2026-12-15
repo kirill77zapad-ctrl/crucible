@@ -45,30 +45,13 @@ level**, **P25 TX level** and **M17 TX level**. Each row is off or -40 to -10 dB
 Push **OK** to open a row. Push **Up** or **Down** to change the level. The radio uses the new level at once, also if
 you push PTT before you close the row. Push **OK** to close the row. Push **Back** to return to the old level.
 
-- **Mic input** sets the input level, from -7 to +8. The default is 0.
-- **Mic gain** sets the gain, from 0 to 10. The default is 5. Each step is 2 dB.
+- **Mic input** sets the analog input for FM and digital voice, from -3 to +12. The default 0 is four hardware
+  steps below the original factory level. Updates keep the gain you saved. Set it in **Mic test**.
+- **Mic gain** sets the gain, from 0 to 10. The default is 5. Each step requests 2 dB. FM uses this setting even
+  while **Mic AGC** is on for DMR.
 - A limiter stops peaks in digital voice.
 
 The radio removes the DC part of the microphone signal before the digital gain. This applies to all digital modes.
-
-### Mic input auto
-<!-- requires: MIC_AUTO -->
-
-**Settings > Talk & listen > Mic input auto** sets **Mic input** for you. The default is on. The radio changes the
-level while you talk in a digital mode:
-
-| Condition | Result |
-|---|---|
-| The microphone signal touches the limit. | The level goes down one step at once. |
-| You speak quietly for 1 s. | The level goes up one step. The target is -25 dBFS. |
-| You speak loudly for 1 s. | The level goes down one step. |
-| You do not talk. | The level stays the same. |
-
-The radio keeps the level after power-off. FM uses the same level. The radio does not measure the level in FM.
-When **Mic input auto** is on, the radio dims the **Mic input** row.
-
-**Settings > My radio > Mic level** shows the level and your speech level in the last transmission. To start again,
-select **Settings > My radio > Reset mic level**, then select **Yes, reset**. The level goes back to 0.
 
 ### Mic test
 <!-- requires: MIC_TEST -->
@@ -79,17 +62,19 @@ transmit. Speak into the microphone at your usual distance. The screen shows a b
 | Word | Cause |
 |---|---|
 | **Talk now** | The radio did not hear speech in the last 2 s. |
-| **Too quiet** | The speech is below -45 dBFS. The screen shows **Raise Mic gain**. |
+| **Too quiet** | The speech is below -45 dBFS. |
 | **Good** | The speech is -45 to -20 dBFS. |
-| **Too loud** | The speech is above -20 dBFS. The screen shows **Lower Mic gain**. |
-| **Clipping** | A peak touched the limit in the last 2 s. The screen shows **Lower Mic gain**. |
+| **Too loud** | The speech is above -20 dBFS. |
+| **Clipping** | A peak touched the limit in the last 2 s. |
 
-The screen shows **Raise Mic gain** or **Lower Mic gain** only while **Mic AGC** is off.
+1. Select a digital channel and open **Mic test**.
+2. Speak at your usual distance. If the screen shows **Too quiet**, push **Up** one step. If it shows **Too loud**
+   or **Clipping**, push **Down** one step.
+3. Speak again and check the result. Push **Back** when you finish. The radio saves the input step and starts to
+   receive again.
 
-The mark on the bar is -30 dBFS, the level that Digital AGC TX gives. Change **Mic gain** on the screen with **Up**
-and **Down**. The level follows the new gain at once. The radio stops the receiver while the screen is open, and
-starts it again when you push **Back**. On an FM channel the screen does not measure, because FM audio does not go
-through the digital path.
+The mark on the bar is -30 dBFS. If the screen shows **Mic gain**, use the same keys while **Mic AGC** is off.
+The meter measures digital voice. On an FM channel the screen says **FM isn't measured**.
 <!-- spec: docs/spec/radio-features.md -->
 
 ## Beeps
@@ -105,6 +90,28 @@ tone plays when a digital call that you hear stops. A call that the radio only s
 - **Settings > Sound > Talk permit tone** turns the talk permit tone on or off.
 - **Settings > Sound > Call end tone** turns the call end tone on or off.
 - On a DMR channel, set **Talk permit beeps** to off in the channel editor to stop both tones on that channel.
+
+## Voice prompts
+<!-- requires: VOICE_PROMPTS -->
+
+The radio can speak the channel, the mode and the menu rows. It speaks only when it has a voice pack. A firmware
+update does not include a pack. Without a pack, the radio is silent and shows no error.
+
+1. Connect the radio to your computer with the USB cable.
+2. Open the [Voice prompts page](../tools/voice/index.html) and select a pack.
+3. Push **Load**. The radio continues to operate while the page writes the pack.
+
+When the radio gets a pack and **Voice prompts** is off, the radio sets it to 1.
+<!-- spec: docs/spec/voice-prompts.md -->
+
+| Setting | What it does |
+|---|---|
+| **Settings > Sound > Voice prompts** | Off, 1, 2 or 3. At 1 the radio speaks the channel number, the mode and the menu rows. At 2 it also speaks the zone, the channel name, the frequency and the scan stop. At 3 it also speaks the caller. |
+| **Settings > Sound > Callsigns** | **Letters** speaks each letter. **Phonetic** speaks the NATO word for each letter. |
+
+**Say again** and **Say status** are key functions. Set them to a key in the key settings. They speak at all levels,
+also when **Voice prompts** is off. Without a pack, they give one error beep. **About** shows the language and the
+version of the pack.
 
 ## Volume bar
 <!-- requires: VOLUME_BAR -->

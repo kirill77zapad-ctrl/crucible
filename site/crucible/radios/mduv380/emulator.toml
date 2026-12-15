@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The web emulator's face for this radio: the simulator's key map and the keys on its front (tools/crucible_emulator.py)
+map = "SIM_MAP_K"
+layout = "handheld"
+start = "callerdb:on gps:fix"
+
+# token: what the simulator is sent; hold: what it is sent while the key is held instead of a short and a long press
+keys = [
+  { id = "ptt", label = "PTT", hold = ["pttdown", "pttup"], key = " " },
+  { id = "sk1", label = "SK1", hold = ["mondown", "monup"], key = "m" },
+  { id = "sk2", label = "SK2", token = "abkey", key = "b" },
+  { id = "enc-", label = "Knob left", icon = "ccw", token = "enc-", key = "[" },
+  { id = "enc+", label = "Knob right", icon = "cw", token = "enc+", key = "]" },
+  { id = "ok", label = "Green", sub = "Menu", token = "ok", key = "Enter" },
+  { id = "up", label = "Up", icon = "up", token = "up", repeat = true, key = "ArrowUp" },
+  { id = "down", label = "Down", icon = "down", token = "down", repeat = true, key = "ArrowDown" },
+  { id = "back", label = "Red", sub = "Back", token = "back", key = "Backspace" },
+  { id = "1", label = "1", token = "1", key = "1" },
+  { id = "2", label = "2", sub = "ABC", token = "2", key = "2" },
+  { id = "3", label = "3", sub = "DEF", token = "3", key = "3" },
+  { id = "4", label = "4", sub = "GHI", token = "4", key = "4" },
+  { id = "5", label = "5", sub = "JKL", token = "5", key = "5" },
+  { id = "6", label = "6", sub = "MNO", token = "6", key = "6" },
+  { id = "7", label = "7", sub = "PQRS", token = "7", key = "7" },
+  { id = "8", label = "8", sub = "TUV", token = "8", key = "8" },
+  { id = "9", label = "9", sub = "WXYZ", token = "9", key = "9" },
+  { id = "quick", label = "*", sub = "Quick", token = "quick", key = "*" },
+  { id = "0", label = "0", token = "0", key = "0" },
+  { id = "ctx", label = "#", sub = "Caller", token = "ctx", key = "#" },
+]
+
+# The photo view (tools/emulator_photo.py), in the photo's pixels: x, y, width, height. width: how wide the page shows
+# it; tab: a key beside the radio, with its name on it
+[photo]
+crop = [248, 0, 480, 953]
+screen = [401, 486, 226, 183]
+width = 540
+tabs = ["ptt", "sk1", "sk2"]
+
+[photo.keys]
+"enc-" = [480, 104, 47, 84]
+"enc+" = [527, 104, 47, 84]
+"sk1" = [256, 300, 76, 52]
+"ptt" = [256, 372, 76, 116]
+"sk2" = [256, 508, 76, 52]
+"ok" = [383, 703, 56, 40]
+"up" = [451, 703, 56, 40]
+"down" = [520, 703, 56, 40]
+"back" = [589, 703, 57, 40]
+"1" = [383, 751, 56, 40]
+"2" = [451, 751, 56, 40]
+"3" = [520, 751, 56, 40]
+"quick" = [589, 751, 57, 40]
+"4" = [383, 799, 56, 40]
+"5" = [451, 799, 56, 40]
+"6" = [520, 799, 56, 40]
+"0" = [589, 799, 57, 40]
+"7" = [383, 844, 56, 40]
+"8" = [451, 844, 56, 40]
+"9" = [520, 844, 56, 40]
+"ctx" = [589, 844, 57, 40]

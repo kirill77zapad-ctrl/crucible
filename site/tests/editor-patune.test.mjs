@@ -36,6 +36,7 @@ class El {
 	getAttribute(k) { return this.attrs[k] ?? null; }
 	removeAttribute(k) { delete this.attrs[k]; }
 	addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
+	removeEventListener(ev, f) { this.listeners[ev] = (this.listeners[ev] || []).filter((listener) => listener !== f); }
 	dispatch(ev) { for (const f of this.listeners[ev] || []) f({ target: this, preventDefault() {} }); }
 	click() { if (!this.disabled) this.dispatch("click"); }
 	focus() {}
@@ -89,6 +90,11 @@ test("the link reads the description and a band's factory, own and level values"
 	assert.ok(uhf.own.every((r) => r.every((v) => v === null)), "no own values yet");
 	assert.equal(uhf.levels.length, 6);
 	assert.ok(uhf.levels.every((r) => r.length === 9 && r.every((v) => v > 0)));
+});
+
+test("the link reads which levels have a fixed drive; none when the radio lists none", async () => {
+	assert.deepEqual((await radio({ fixed: [0, 1] }).link.patuneInfo()).fixed, [0, 1]);
+	assert.deepEqual((await radio().link.patuneInfo()).fixed, []);
 });
 
 test("a radio without power tuning answers none, not an error", async () => {
@@ -180,11 +186,16 @@ const RADIO = { board: "RADIO-A", name: "Test Radio A", firmware: "v0.7.0" };
 
 async function open(before = async () => {}, { radio: who = RADIO, fake = {}, factory } = {}) {
 	const { pt, link } = radio({ ...fake, ...(factory ? { factory } : {}) });
-	await before(link);
+	await before(link, pt);
 	const info = await link.patuneInfo();
 	const data = await readAll(link, info);
 	const calls = [], files = [];
 	const dlg = patuneDialog({ info, data, t, reload: () => readAll(link, info), radio: who,
+		guide: {
+			read: (point, hz) => link.patuneGuideRead(point, hz, info.levels),
+			test: (point, hz, step, dmr) => link.patuneGuideTest(point, hz, step, dmr),
+			store: (point, hz, steps) => link.patuneGuideSet(point, hz, steps),
+		},
 		download: (name, bytes, type) => files.push({ name, type, text: new TextDecoder().decode(bytes) }),
 		store: (b, own) => (calls.push(["store", b, own.map((r) => [...r])]), link.patuneSet(b, own)),
 		clear: () => (calls.push(["clear"]), link.patuneClear()),
@@ -204,17 +215,230 @@ test("the dialog shows the warnings first: nothing to edit until they are accept
 	ok.dispatch("change");
 	assert.ok(!go.disabled);
 	go.click();
+	assert.ok(find(dlg, (e) => e.id === "guide-factory-drive"), "guided calibration opens first");
+	assert.equal(find(dlg, (e) => e.className === "patune-in"), null, "the table is under Advanced");
+	buttonNamed(dlg, "editor.patune.advanced").click();
 	assert.ok(find(dlg, (e) => e.className === "patune-in"), "the table");
 });
 
-function accept(dlg) {
+function accept(dlg, advanced = true) {
 	const ok = find(dlg, (e) => e.tagName === "INPUT" && e.attrs.type === "checkbox");
 	ok.checked = true;
 	ok.dispatch("change");
 	buttonNamed(dlg, "editor.patune.continue").click();
+	if (advanced && find(dlg, (e) => e.id === "guide-factory-band")) buttonNamed(dlg, "editor.patune.advanced").click();
 }
 
 const cell = (dlg, band, r, i) => find(dlg, (e) => e.id === `patune-${band}-${r}-${i}`);
+
+test("the factory-point guide reviews, stores and restores a single adjustment", async () => {
+	const { pt, link, info, dlg, calls } = await open();
+	accept(dlg, false);
+	const part = (id) => find(dlg, (e) => e.id === `guide-factory-${id}`);
+	const select = (id, i) => {
+		const el = part(id);
+		el.value = String(i);
+		el.dispatch("change");
+	};
+	select("band", 1);
+	select("point", 4);
+	select("row", 2);
+	assert.equal(Number(part("drive").value), pt.bands[1].factory[2][4]);
+	part("drive").value = "84";
+	part("drive").dispatch("input");
+	assert.equal(calls.length, 0);
+	buttonNamed(dlg, "editor.patune.review").click();
+	assert.match(dlg.textContent, /"row":"25 W"/);
+	assert.equal(calls.length, 0);
+	buttonNamed(dlg, "editor.patune.store").click();
+	await tick();
+	assert.equal(calls.length, 1);
+	assert.equal(pt.bands[1].own[2][4], 84);
+	assert.equal(pt.bands[1].factory[2][4], 93);
+	assert.equal((await readAll(link, info))[1].own[2][3], null);
+	assert.ok(info.bands[1].hz.includes(440e6));
+	assert.equal(Number(part("drive").value), 84);
+	buttonNamed(dlg, "editor.patune.guide_factory_reset").click();
+	buttonNamed(dlg, "editor.patune.review").click();
+	buttonNamed(dlg, "editor.patune.store").click();
+	await tick();
+	assert.equal((await readAll(link, info))[1].own[2][4], null);
+	assert.equal(Number(part("drive").value), 93);
+});
+
+test("the factory-point guide identifies the neighboring row that blocks an adjustment", async () => {
+	const { dlg, pt, calls } = await open();
+	accept(dlg, false);
+	const drive = find(dlg, (e) => e.id === "guide-factory-drive");
+	drive.value = String(pt.bands[0].factory[1][1]);
+	drive.dispatch("input");
+	assert.equal(buttonNamed(dlg, "editor.patune.review").disabled, true);
+	assert.match(dlg.textContent, /why_order/);
+	assert.match(dlg.textContent, /145\.5/);
+	assert.equal(calls.length, 0);
+});
+
+test("the guide keeps factory frequencies exact when returning from a different Advanced band", async () => {
+	const { dlg } = await open((_link, pt) => {
+		pt.bands[0].hz = [136000000, 146125000, 155000000, 164500000, 174000000];
+	});
+	accept(dlg, false);
+	const part = (id) => find(dlg, (e) => e.id === `guide-factory-${id}`);
+	part("band").value = "1";
+	part("band").dispatch("change");
+	part("point").value = "8";
+	part("point").dispatch("change");
+	buttonNamed(dlg, "editor.patune.advanced").click();
+	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("VHF")).click();
+	buttonNamed(dlg, "editor.patune.guide_title").click();
+	assert.ok(part("point").textContent.includes("146.125"));
+	assert.equal(Number(part("drive").value), 66);
+	part("drive").value = "65";
+	part("drive").dispatch("input");
+	buttonNamed(dlg, "editor.patune.review").click();
+	assert.match(dlg.textContent, /"mhz":"146\.125"/);
+});
+
+test("guided calibration measures at a custom frequency, confirms PTT, and stores only the selected range", async () => {
+	const { pt, link, info, dlg } = await open(undefined, { fake: { guided: true } });
+	assert.deepEqual(info.guided.map((p) => p.hz), [146000000, 446000000, 436000000]);
+	assert.deepEqual(info.guided[2], { hz: 436000000, low: 430000000, high: 439999990 });
+	accept(dlg);
+	await tick();
+	assert.equal(find(dlg, (e) => e.className === "patune-in"), null, "the drive table is hidden by default");
+	assert.equal(buttonNamed(dlg, "editor.patune.guide_bench_title"), null);
+	const click = async (name) => {
+		const b = buttonNamed(dlg, `editor.patune.guide_${name}`);
+		assert.ok(b && !b.disabled, name);
+		b.click();
+		await tick();
+	};
+	const field = (name) => find(dlg, (el) => el.id === `guide-${name}`);
+	assert.equal(field("frequency").value, "146.000");
+	buttonNamed(dlg, "editor.patune.advanced").click();
+	assert.ok(cell(dlg, 0, 0, 0), "Advanced opens the drive table");
+	await click("title");
+	field("slot").value = "1";
+	field("slot").dispatch("change");
+	await tick();
+	assert.equal(field("frequency").value, "446.000");
+	field("frequency").value = "436";
+	await click("start");
+	assert.match(dlg.textContent, /guide_bad_frequency/);
+	const hz = 446012500;
+	field("frequency").value = "446.0125";
+	await click("start");
+	await click("arm");
+	await click("back");
+	assert.equal(pt.consumeTrial(hz), 0, "going back cancels the prepared test");
+	assert.equal(field("frequency").value, "446.0125");
+	await click("start");
+	await link.patuneGuideSet(2, 436000000, [12, 20, 53, 120, 141]);
+	const measure = async (step, watts, missed = false) => {
+		field("drive").value = String(step);
+		await click("arm");
+		assert.match(dlg.textContent, /guide_one_transmission/);
+		assert.match(dlg.textContent, /guide_armed/);
+		field("watts").value = String(watts);
+		if (missed) {
+			await click("read");
+			assert.match(dlg.textContent, /guide_missed_trial/);
+			assert.equal(buttonNamed(dlg, "editor.patune.guide_use").disabled, true);
+		}
+		assert.equal(pt.consumeTrial(hz), step);
+		assert.equal(pt.consumeTrial(hz), 0, "the next transmission cannot reuse the test value");
+		await click("read");
+		await click("use");
+	};
+	await measure(16, 1, true);
+	await measure(154, 5);
+	assert.match(dlg.textContent, /guide_target \{"watts":3\}/);
+	await measure(98, 3);
+	await measure(8, 0.5);
+	assert.match(dlg.textContent, /guide_review/);
+	await click("dmr_arm");
+	assert.equal(pt.consumeTrial(hz, true), 8);
+	await click("dmr_check");
+	assert.match(dlg.textContent, /guide_dmr_done/);
+	assert.equal(pt.profiles.size, 1);
+	await click("save");
+	assert.match(dlg.textContent, /guide_saved/);
+	assert.deepEqual(await link.patuneGuideRead(1, 0, 5),
+		{ hz, max: 154, steps: [8, 16, 98, 154, 154], tested: false, saved: true });
+	assert.deepEqual((await link.patuneGuideRead(2, 0, 5)).steps, [12, 20, 53, 120, 141]);
+	assert.equal(find(field("slot"), (e) => e.tagName === "OPTION" && "selected" in e.attrs).attrs.value, 1);
+	assert.equal(field("frequency").value, "446.0125");
+	await click("remove");
+	assert.equal(pt.profiles.size, 2, "removal waits for confirmation");
+	await click("remove");
+	assert.match(dlg.textContent, /guide_removed/);
+	assert.equal((await link.patuneGuideRead(1, 0, 5)).saved, false);
+	assert.equal((await link.patuneGuideRead(2, 0, 5)).saved, true);
+	assert.ok(pt.requests.every((n) => n <= REQ_MAX));
+	await link.patuneClear();
+	assert.equal((await link.patuneGuideRead(1, 0, 5)).saved, false);
+	assert.equal((await link.patuneGuideRead(2, 0, 5)).saved, false);
+	dlg.close();
+});
+
+test("bench firmware offers the full drive byte only for temporary FM trials", async () => {
+	const { pt, link, info, dlg } = await open(undefined, { fake: { guided: true, benchMax: 255 } });
+	const hz = 146000000;
+	assert.equal(info.benchMax, 255);
+	const click = async (name) => {
+		const control = buttonNamed(dlg, `editor.patune.guide_${name}`);
+		assert.ok(control && !control.disabled);
+		control.click();
+		await tick();
+	};
+	accept(dlg);
+	await tick();
+	await click("bench_title");
+	const drive = find(dlg, (el) => el.id === "guide-bench-drive");
+	assert.equal(drive.value, 154);
+	drive.value = "255";
+	await click("arm");
+	assert.equal(pt.consumeTrial(hz), 255);
+	assert.equal(pt.consumeTrial(hz), 0);
+	await click("bench_check");
+	assert.match(dlg.textContent, /guide_bench_used/);
+	await click("arm");
+	drive.value = "0";
+	await click("arm");
+	assert.match(dlg.textContent, /guide_bench_cleared/);
+	assert.equal(pt.consumeTrial(hz), 0);
+	await assert.rejects(link.patuneGuideTest(0, hz, 256), (e) => e.status === 2);
+	await assert.rejects(link.patuneGuideTest(0, hz, 255, true), (e) => e.status === 2);
+	await assert.rejects(link.patuneGuideSet(0, hz, [10, 20, 30, 40, 255]), (e) => e.status === 2);
+	assert.equal(pt.profiles.size, 0);
+	dlg.close();
+});
+
+test("five power levels and the raw calibration rows are editable in separate groups", async () => {
+	const rows = ["Low", "Mid", "High", "-L", "L", "M", "H", "H+"];
+	const unordered = [3, 4, 5, 6, 7];
+	const factory = [5, 9].map((n) => [62, 90, 179, 70, 70, 95, 125, 125].map((v) => Array(n).fill(v)));
+	const { dlg, info, calls } = await open(undefined, { fake: { rows, unordered }, factory });
+	assert.deepEqual(info.unordered, unordered);
+	accept(dlg);
+	assert.ok(dlg.textContent.indexOf("editor.patune.presets") < dlg.textContent.indexOf("editor.patune.calibration_rows"));
+	assert.match(dlg.textContent, /editor\.patune\.default_n/);
+	const min = cell(dlg, 0, 3, 0), max = cell(dlg, 0, 7, 0);
+	min.value = "65";
+	min.dispatch("input");
+	max.value = "140";
+	max.dispatch("input");
+	const review = buttonNamed(dlg, "editor.patune.review");
+	assert.ok(!review.disabled);
+	assert.match(review.textContent, /"n":2/);
+	review.click();
+	buttonNamed(dlg, "editor.patune.store").click();
+	await tick();
+	assert.equal(calls[0][2][3][0], 65);
+	assert.equal(calls[0][2][7][0], 140);
+	assert.equal(calls[0][2][2][0], null);
+	dlg.close();
+});
 
 test("a changed value is reviewed, then the whole band is stored; the table shows the radio's values after", async () => {
 	const { pt, dlg, calls } = await open();
@@ -489,6 +713,19 @@ test("after a load the band with a problem shows first; from another band, the e
 	assert.equal(buttonNamed(dlg, "editor.patune.review").disabled, true);
 });
 
+test("levels with a fixed drive are marked in the level table and named under the range; none without them", async () => {
+	const { dlg } = await open(async () => {}, { fake: { fixed: [0, 1] } });
+	accept(dlg);
+	assert.ok(dlg.textContent.includes('editor.patune.fixed_note {"levels":"1, 2"}'));
+	const rows = [];
+	dlg.find((e) => { if (e.tagName === "TR" && e.className === "patune-fixed") rows.push(e); return false; });
+	assert.equal(rows.length, 2);
+	assert.ok(rows.every((r) => r.textContent.includes("editor.patune.fixed")));
+	const plain = await open();
+	accept(plain.dlg);
+	assert.ok(!plain.dlg.textContent.includes("editor.patune.fixed"));
+});
+
 // A VHF table from a real radio (u120): its factory L row is 53 at 136 MHz and 54 at 155 MHz, under the 56 the L level
 // needs to drive over the fixed -L level, so the radio refused every store of the band and the editor marked only the
 // cell the person typed
@@ -593,23 +830,42 @@ test("the simulated radio refuses an own value on an unused row and doesn't comp
 	assert.equal(pt.bands[1].own[1][4], 0xFFFF, "nothing stored");
 });
 
-test("unused rows are greyed and off, named under the range, left out of the scale helper; the row in use stores", async () => {
-	const { pt, dlg, calls } = await open(async () => {}, { fake: { unused: UNUSED_ROWS } });
+test("a single active row has a band-scale slider and keeps its per-frequency inputs", async () => {
+	const { pt, dlg, calls, data } = await open(async () => {}, { fake: { unused: UNUSED_ROWS } });
 	accept(dlg);
 	assert.ok(!dlg.textContent.includes("editor.patune.unused_note"), "VHF uses every row");
 	assert.ok(dlg.textContent.includes("editor.patune.how_first"), "VHF's first row has its minimum");
 	assert.ok(!cell(dlg, 0, 0, 0).disabled);
+	assert.equal(find(dlg, (e) => e.attrs.type === "range"), null, "VHF keeps the row picker");
 	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("UHF")).click();
+	assert.match(dlg.textContent, /editor\.patune\.how_single \{"band":"UHF","row":"40 W"/);
 	assert.ok(dlg.textContent.includes('editor.patune.unused_note {"band":"UHF","rows":"5\u00a0W, 10\u00a0W, 25\u00a0W"}'));
 	assert.ok(!dlg.textContent.includes("editor.patune.how_first"), "UHF's first row is unused: no minimum to name");
 	assert.match(cell(dlg, 1, 0, 4).attrs["aria-describedby"], /patune-unused-note/, "a screen reader hears why");
 	for (let r = 0; r < 3; r++) assert.ok(cell(dlg, 1, r, 4).disabled, `row ${r} off`);
 	assert.ok(!cell(dlg, 1, 3, 4).disabled, "the top row is in use");
+	const grid = find(dlg, (e) => e.className === "patune-table");
+	assert.equal(grid.find((e) => e.tagName === "TBODY").children[0].children[0].textContent, "40 W", "the editable row is first");
 	const rows = dlg.all((e) => e.tagName === "TR" && e.className === "patune-unused");
 	assert.equal(rows.length, 3);
 	assert.ok(rows[0].textContent.includes("editor.patune.unused"), "each off cell says so");
-	const opts = find(dlg, (e) => e.id === "patune-scale-row").all((e) => e.tagName === "OPTION");
-	assert.deepEqual(opts.map((o) => o.textContent), ["40 W"]);
+	assert.equal(find(dlg, (e) => e.id === "patune-scale-row"), null, "the active row is already known");
+	const slider = find(dlg, (e) => e.attrs.type === "range");
+	const pct = find(dlg, (e) => e.id === "patune-scale-pct");
+	assert.equal(slider.value, "100");
+	pct.value = "95";
+	pct.dispatch("input");
+	assert.equal(slider.value, "95");
+	slider.value = "90";
+	slider.dispatch("input");
+	assert.equal(pct.value, "90");
+	assert.ok(buttonNamed(dlg, "editor.patune.review").disabled, "dragging doesn't change the table until Apply");
+	buttonNamed(dlg, "editor.apply").click();
+	for (const [i, f] of data[1].factory[3].entries()) {
+		assert.equal(cell(dlg, 1, 3, i).value, String(Math.round(f * 0.9)));
+		assert.equal(cell(dlg, 1, 2, i).value, "");
+	}
+	assert.deepEqual(calls, [], "Apply only stages the edits");
 	// the top row under the unused rows' factory values: no error, Review, Store
 	const c = cell(dlg, 1, 3, 4);
 	c.value = "80";
@@ -618,6 +874,7 @@ test("unused rows are greyed and off, named under the range, left out of the sca
 	const review = buttonNamed(dlg, "editor.patune.review");
 	assert.ok(!review.disabled);
 	review.click();
+	assert.deepEqual(calls, [], "Review only lists the edits");
 	buttonNamed(dlg, "editor.patune.store").click();
 	await tick();
 	assert.equal(calls.length, 1);

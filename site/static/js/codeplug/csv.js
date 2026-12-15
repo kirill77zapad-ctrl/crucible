@@ -17,6 +17,7 @@ import { VOICES as YSF_VOICES } from "./mode_ysf.js";
 import { RAN_MAX } from "./mode_nxdn.js";
 import { CAN_MAX as M17_CAN_MAX, destOk as m17DestOk } from "./mode_m17.js";
 import { packField as dstarPack } from "./mode_dstar.js";
+import { p25Kind, nacAllowed, nacText, txNacDefault } from "./mode_p25.js";
 
 // --- RFC 4180 ---
 
@@ -174,6 +175,14 @@ const POWER = { ...POWER_NAMES };
 const powerText = (n) => POWER_NAMES[n] || String(n);
 const MODES = { fm: "FM", dmr: "DMR" };
 const YSF = 103, M17 = 7, DSTAR = 9;
+const P25 = p25Kind.id;
+const isP25 = (r) => r.kind === P25 && r.params && !r.opaque;
+export const encryptedP25 = (r) => isP25(r) && !!r.params.encrypted;
+const rxOnly = (r) => r.kind ? !r.tagTx : r.rxOnly;
+function setRxOnly(r, value) {
+	if (r.kind) r.tagTx = !value;
+	else r.rxOnly = value;
+}
 // A file's other words for a mode (the fork and other tools write C4FM for YSF)
 const MODE_WORDS = { c4fm: YSF, fusion: YSF, analog: "fm", digital: "dmr" };
 
@@ -187,6 +196,7 @@ function modeSet(r, s, m) {
 	if (!v || v === modeText(r).toLowerCase()) return;
 	const plain = Object.keys(MODES).find((k) => MODES[k].toLowerCase() === v) ?? (typeof MODE_WORDS[v] === "string" ? MODE_WORDS[v] : null);
 	if (plain) {
+		if (encryptedP25(r)) r.tagTx = false;
 		if (r.kind) setKind(m, r, 0, plain);
 		r.mode = plain;
 		return;
@@ -196,6 +206,7 @@ function modeSet(r, s, m) {
 	if (!row) throw new Bad("bad_value", { value: s.trim(), allowed });
 	if (r.kind === row.id) return;
 	if (needsSystem(row)) throw new Bad("mode_system", { mode: row.short });
+	if (encryptedP25(r)) r.tagTx = false;
 	setKind(m, r, row.id);
 }
 const needsSystem = (k) => !!k.module.systemType && !k.module.optionalSystem;
@@ -222,6 +233,17 @@ const kindCol = (kind, notCode) => (header, aliases, get, put, { blank = null, l
 const NXDN = 4;
 const ysfCol = kindCol(YSF, "not_ysf"), m17Col = kindCol(M17, "not_m17"), nxdnCol = kindCol(NXDN, "not_mode");
 const dstarCol = kindCol(DSTAR, "not_dstar");
+const p25Col = kindCol(P25, "not_mode");
+const TX_NAC = "TX NAC";
+const TX_NAC_KEY = `k${P25}.${TX_NAC}`;
+const asNac = (s, tx) => {
+	const v = s.trim().replace(/^0x/i, "");
+	const n = parseInt(v, 16);
+	if (!/^[0-9a-f]{1,3}$/i.test(v) || !nacAllowed(n, tx)) {
+		throw new Bad("bad_value", { value: s.trim(), allowed: tx ? "000–F7D, F80–FFF" : "000–F7E, F80–FFF" });
+	}
+	return n;
+};
 // A D-STAR route field as typed (mode_dstar.js packField): UR up to 8 of A-Z 0-9 / and space (CQCQCQ, E, U, REF001CL);
 // RPT a callsign and its module (N0ABC B). Stored as typed; the editor packs it as the radio does on save
 const asDstar = (ur) => (s) => {
@@ -445,10 +467,8 @@ export const TABLES = {
 			ref("APRS", "aprs", "aprs", ["APRS Configuration"]),
 			c("DMR ID", "dmrId", asId, (r) => r.dmrId || "", ["Channel DMR ID"]),
 			// a channel of a kind transmits by its tag (the record's bit is the safe stand-in), as the channel form shows it
-			{ header: "RX Only", aliases: [], key: "rxOnly", get: (r) => yesNo(r.kind ? !r.tagTx : r.rxOnly), set: (r, s) => {
-				const v = asBool(s);
-				if (r.kind) r.tagTx = !v;
-				else r.rxOnly = v;
+			{ header: "RX Only", aliases: [], key: "rxOnly", get: (r) => yesNo(rxOnly(r) || encryptedP25(r)), set: (r, s) => {
+				if (s.trim()) setRxOnly(r, asBool(s));
 			} },
 			c("All Skip", "allSkip", asBool, (r) => yesNo(r.allSkip), ["Scan Skip"]),
 			c("Zone Skip", "zoneSkip", asBool, (r) => yesNo(r.zoneSkip)),
@@ -483,6 +503,13 @@ export const TABLES = {
 			ysfCol("YSF Voice Mode", ["YSF DT", "Data Type", "YSF Data Type", "Voice Mode"], (p) => YSF_VOICE[p.voice] ?? "DN",
 				(p, s) => { p.voice = asYsfVoice(s); }),
 			ysfCol("YSF Deviation", ["Deviation"], (p) => (p.narrow ? "Narrow" : "Wide"), (p, s) => { p.narrow = asNarrow(s); }),
+			p25Col("RX NAC", ["P25 RX NAC"], (p) => nacText(p.rxNac), (p, s) => {
+				const rx = asNac(s, false);
+				// The native encoding stores equal-to-default TX as inherited.
+				if (p.txNac === txNacDefault(p.rxNac)) p.txNac = txNacDefault(rx);
+				p.rxNac = rx;
+			}),
+			p25Col(TX_NAC, ["P25 TX NAC"], (p) => nacText(p.txNac), (p, s) => { p.txNac = asNac(s, true); }, { late: true }),
 			// the TX RAN follows a changed RX RAN when it was the RX RAN's default; a blank TX RAN is that default
 			nxdnCol("NXDN RX RAN", ["RX RAN", "RAN"], (p) => p.rxRan, (p, s) => {
 				const rx = asRan(s);
@@ -509,6 +536,13 @@ export const TABLES = {
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],
+		// A new channel the file gave no TX frequency transmits where it listens, never on the blank channel's default.
+		// With a TX cell that can't be read it is receive only, as a CHIRP row without a usable transmit frequency is
+		fresh: (r, set, bad) => {
+			if (set.has("txHz")) return;
+			r.txHz = r.rxHz;
+			if (bad.has("txHz")) r.rxOnly = true;
+		},
 	},
 	zones: {
 		file: "zones.csv",
@@ -596,7 +630,7 @@ export function importTable(m, text, table = detect(text)) {
 	return out;
 }
 
-function importOne(m, text, table, pending) {
+function importOne(m, text, table, pending, protectedChannels = new Map(), blockedNacs = new Set()) {
 	if (!table) throw new Bad("not_a_table");
 	const spec = TABLES[table];
 	const rows = parse(text);
@@ -630,16 +664,25 @@ function importOne(m, text, table, pending) {
 		else taken.add(rec);
 		const work = { ...rec };
 		let skip = false;
+		let validTx = false;
+		let txProblem, txNacProblem;
+		const set = new Set(), bad = new Set();	// the columns this row gave a value, and those it gave a bad one
 		for (const { col, index } of ordered) {
 			try {
 				col.set(work, row[index] ?? "", m, (e) => problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params }));
+				if (col.key === "txHz") validTx = true;
+				set.add(col.key);
 			} catch (e) {
 				if (!(e instanceof Bad)) throw e;
+				bad.add(col.key);
 				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it. So
 				// would a new channel whose Mode can't be used (an unknown word, a trunked kind without its system): it
 				// would be saved as FM
 				const lost = fresh && (spec.required.includes(col.key) || (table === "channels" && col.key === "mode"));
-				problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params, skipped: lost });
+				const problem = { row: i + 1, column: col.header, code: e.code, params: e.params, skipped: lost };
+				problems.push(problem);
+				if (col.key === "txHz") txProblem = problem;
+				if (col.header === TX_NAC) txNacProblem = problem;
 				skip ||= lost;
 			}
 		}
@@ -648,6 +691,38 @@ function importOne(m, text, table, pending) {
 			skip = true;
 		}
 		if (skip) continue;
+		if (table === "channels") {
+			const wasP25 = isP25(rec), p25 = isP25(work);
+			const wasRxOnly = rxOnly(rec);
+			const convertedRxOnly = wasP25 && !p25 && (wasRxOnly || encryptedP25(rec));
+			const placeholder = fresh || protectedChannels.get(rec) === "placeholder";
+			if (validTx) protectedChannels.delete(rec);
+			else if (placeholder) protectedChannels.set(rec, "placeholder");
+			else if (convertedRxOnly) protectedChannels.set(rec, "converted");
+			const reenable = !rxOnly(work) && (protectedChannels.has(rec) || ((p25 || wasP25) && wasRxOnly));
+			if (!validTx && (placeholder || reenable)) {
+				// Only channels without a supplied TX frequency use RX as a placeholder.
+				if (placeholder) {
+					work.txHz = work.rxHz;
+					work.rxOnly = true;
+				}
+				setRxOnly(work, true);
+				if (txProblem) txProblem.txRxOnly = true;
+				else problems.push({ row: i + 1, column: "TX Frequency (MHz)", code: "tx_rx_only", params: {} });
+			}
+			if (p25) {
+				const enablingNac = fresh || !wasP25 || wasRxOnly;
+				if (txNacProblem && enablingNac) blockedNacs.add(rec);
+				else if (!txNacProblem && cell(TX_NAC_KEY)?.trim()) blockedNacs.delete(rec);
+				if (txNacProblem && !enablingNac) work.params.txNac = rec.params.txNac;
+				if (blockedNacs.has(rec) && !rxOnly(work)) {
+					setRxOnly(work, true);
+					if (txNacProblem) txNacProblem.txNacRxOnly = true;
+					else problems.push({ row: i + 1, column: TX_NAC, code: "tx_nac_rx_only", params: {} });
+				}
+			}
+		}
+		if (fresh && spec.fresh) spec.fresh(work, set, bad);
 		Object.assign(rec, work);
 		if (PRIO in rec) {
 			pending.set(rec, rec[PRIO]);
@@ -671,8 +746,10 @@ export function importAll(m, files) {
 	const results = [], skipped = [];
 	const tagged = files.map((f) => ({ ...f, table: detect(f.text) }));
 	const pending = new Map();	// channels' Priority Zones, applied again once zones.csv made its zones
+	const protectedChannels = new Map();	// a later table may match a channel created or converted without TX
+	const blockedNacs = new Set();	// a later table must supply a valid TX NAC to clear an earlier rejection
 	for (const table of ORDER) for (const f of tagged.filter((x) => x.table === table)) {
-		results.push({ name: f.name, ...importOne(m, f.text, table, pending) });
+		results.push({ name: f.name, ...importOne(m, f.text, table, pending, protectedChannels, blockedNacs) });
 		applyPriority(m, pending);
 	}
 	for (const f of tagged) if (!f.table) skipped.push(f.name);

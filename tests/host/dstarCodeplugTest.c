@@ -227,17 +227,28 @@ static void test_record_save(void)
 	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES);
 	CHECK(memcmp(raw, "KF8S    ", 8) == 0 && raw[DSTAR_REC_FLAGS] == 0u);
 	// A flag bit this firmware doesn't know, set by another writer, survives a D-PRS change
-	raw[DSTAR_REC_FLAGS] = 0x82u;
+	raw[DSTAR_REC_FLAGS] = 0x84u;
 	set_rec(CODEPLUG_KIND_DSTAR, raw, DSTAR_REC_BYTES);
 	dstar_radio_load(&r);
 	r.dprs = true;
 	CHECK(dstar_radio_save(&r));
 	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
-	      raw[DSTAR_REC_FLAGS] == 0x83u);
+	      raw[DSTAR_REC_FLAGS] == 0x85u);
 	r.dprs = false;
 	CHECK(dstar_radio_save(&r));
 	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
-	      raw[DSTAR_REC_FLAGS] == 0x82u);
+	      raw[DSTAR_REC_FLAGS] == 0x84u);
+	// Send D-PRS: its own bit, read back
+	r.dprs_tx = true;
+	CHECK(dstar_radio_save(&r));
+	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
+	      raw[DSTAR_REC_FLAGS] == 0x86u);
+	dstar_radio_load(&r);
+	CHECK(r.dprs_tx && !r.dprs);
+	r.dprs_tx = false;
+	CHECK(dstar_radio_save(&r));
+	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
+	      raw[DSTAR_REC_FLAGS] == 0x84u);
 	// Blank text with a flag kept: still a record; blank and no flag: none
 	r.my[0] = '\0';
 	CHECK(dstar_radio_save(&r));

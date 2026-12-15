@@ -55,7 +55,7 @@ static const uint8_t dev_desc[18] = {
 static const uint8_t cfg_desc[CFG_LEN] = {
 	9, 2, CFG_LEN, 0, 2, 1, 0, 0xC0, 50,		// configuration: 2 interfaces, self powered, 100 mA
 	8, 11, 0, 2, 0x02, 0x02, 0x00, 0,		// interface association: interfaces 0-1, CDC ACM
-	9, 4, 0, 0, 1, 0x02, 0x02, 0x00, 4,		// interface 0: communications, ACM, one endpoint, string 4
+	9, 4, 0, 0, 1, 0x02, 0x02, 0x00, 0,		// interface 0: communications, ACM, one endpoint
 	5, 0x24, 0x00, 0x20, 0x01,			// header functional descriptor, CDC 1.20
 	5, 0x24, 0x01, 0x00, 1,				// call management: none, data interface 1
 	4, 0x24, 0x02, 0x02,				// ACM: line coding and serial state
@@ -66,7 +66,7 @@ static const uint8_t cfg_desc[CFG_LEN] = {
 	7, 5, 0x80 | EP_DATA, 0x02, DATA_SIZE, 0, 0,	// bulk IN 0x81
 };
 
-static const char *const strings[] = { NULL, "RadioFoundry", "RadioFoundry flash stub", NULL, "RadioFoundry flash stub serial" };
+static const char product[] = "RadioFoundry flash stub";
 
 // ---- state
 
@@ -199,15 +199,14 @@ static uint32_t string_desc(uint8_t index)
 		desc_buf[3] = 0x04;
 		return 4;
 	}
-	const char *s = index == 3 ? serial_str : (index < sizeof(strings) / sizeof(strings[0]) ? strings[index] : NULL);
+	const char *s = index == 3 ? serial_str : (index <= 2 ? product : NULL);
 	if (s == NULL) {
 		return 0;
 	}
-	uint32_t n = 0;
-	while (s[n] != '\0' && n < 32u) {
-		desc_buf[2u + 2u * n] = (uint8_t)s[n];
-		desc_buf[3u + 2u * n] = 0;
-		n++;
+	uint32_t n = index == 1 ? sizeof("RadioFoundry") - 1u : index == 2 ? sizeof(product) - 1u : 24u;
+	for (uint32_t i = 0; i < n; i++) {
+		desc_buf[2u + 2u * i] = (uint8_t)s[i];
+		desc_buf[3u + 2u * i] = 0;
 	}
 	desc_buf[0] = (uint8_t)(2u + 2u * n);
 	desc_buf[1] = 3;

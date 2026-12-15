@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # DMR repeater roaming
 
@@ -57,7 +58,8 @@ A **site** is a channel in the current zone that:
   with no contact both talk to the default talkgroup 9),
 - and, when any channel of the zone has the open-firmware **Roaming** flag set (section 5.2), has that flag set too.
 
-The sites are the first `ROAM_SITES_MAX` (16) such channels in zone order. Roaming is **active** when the zone is a
+The sites are the first `ROAM_SITES_MAX` (32) channels that meet all these rules, in zone order. The codeplug's zone
+capacity is separate. A legacy 16-channel zone can hold at most 16 sites. Roaming is **active** when the zone is a
 roaming zone (section 5.1), the radio is on one of its sites (not the VFO, not an FM channel, not a channel that fails
 the rules above), and the zone has at least two sites.
 
@@ -168,7 +170,8 @@ keeps playing; otherwise the search goes on.
    taken as in section 3.
 3. After the last visit the radio chooses (section 4.6) and tunes the choice, or the origin.
 
-A search over 4 other sites takes about 7.6 s passive, 11.6 s with probes. The status strip says `ROAM` during it
+A search over 4 other sites takes about 7.6 s passive, 11.6 s with probes. A full passive search over 18 sites
+takes about 32 to 34 s, depending on whether it revisits the origin. The status strip says `ROAM` during it
 and the site name on Home follows the visits, as it does for a scan.
 
 ### 4.5 Silent repeaters: the wake probe (optional)
@@ -371,7 +374,7 @@ zone has it, only those channels are sites. Whether qdmr exposes this bit for th
 - **Home**: in DMR chips, `Roam` after the repeater chip when roaming is active (`Lock` when locked, amber `Roam?`
   when the current site is below the threshold). The status strip shows `ROAM` (amber) during a search, as it shows
   `SCAN`.
-- **Tools > Roaming** (Hub 6, last row: 8, or 7 in a build without diagnostics, which keeps 7): 1 "Roam in this
+- **Tools > Roaming** (Hub 6, 7): 1 "Roam in this
   zone" On/Off (the zone flag), 2 "Roam now" (goes Home, where `ROAM` shows the search), 3 "Lock to this site"
   On/Off, and a body with the state: the site (its position in the list and the channel name), its signal, or why
   roaming is not available here ("Turn it on for this zone", "This channel is not a repeater site", "Needs two sites
@@ -394,9 +397,10 @@ View section 12 `roam` (`docs/spec/debuglink.md` 3.7): `roam.built roam.zone_on 
 roam.blocked roam.weak roam.sites roam.site roam.home roam.channel roam.rssi_dbm roam.searches roam.roams roam.stays roam.aborts roam.probes
 roam.triggers roam.visit roam.win_conf roam.win_next_ms roam.confirm roam.surveys roam.visits roam.cuts roam.beacons
 roam.confirms set.roam_rssi_dbm set.roam_hyst_db set.roam_probe set.roam_check_s set.roam_beacon_s
-set.roam_beacon_len_s set.roam_survey set.rpt_beacon`, `site.<i>=<channel>:<rssi>` for each site (rssi 0 = not
+set.roam_beacon_len_s set.roam_survey set.rpt_beacon`. Per-site keys `site.<i>=<channel>:<rssi>` (rssi 0 = not
 measured) and `surv.<i>=<dbm>:<age_s>:<phase_ms>:<fresh>` (dbm 0 = never surveyed, age -1 = never, phase -1 =
-unknown, fresh 0/1). `roam.visit` is the site being visited (-1 at home); `roam.win_next_ms` is the time to the next
+unknown, fresh 0/1) use `roam` for indices 0–15 and section 49 `roam_extra` for indices 16–31.
+`roam.visit` is the site being visited (-1 at home). `roam.win_next_ms` is the time to the next
 window start (-1 unknown). RADIO op 26 `cmd u8` = `radio_req_roam`; settings 21 `roam_rssi_dbm` (i16 as u16, two's
 complement), 22 `roam_hyst_db`, 23 `roam_probe`, 24 `roam_check_s`, 25 `roam_beacon_s`, 26 `roam_beacon_len_s`, 27
 `roam_survey`, 28 `rpt_beacon` through op 24.
@@ -419,7 +423,7 @@ later. MMDVM duplex hosts send their own beacons (the host's setting), not throu
 
 | Name | Value | Why |
 |---|---|---|
-| `ROAM_SITES_MAX` | 16 | RAM; a wide-area zone rarely has more |
+| `ROAM_SITES_MAX` | 32 | one bit per site in the search and survey masks |
 | `ROAM_SETTLE_MS` | 400 | the call stack's 300 ms repeater hold plus the retune |
 | `ROAM_LISTEN_MS` | 1500 | four superframes: a busy repeater is heard, an idle one is not |
 | `ROAM_PROBE_MS` | 2500 | three wake-up attempts of 600 ms plus the measurement |

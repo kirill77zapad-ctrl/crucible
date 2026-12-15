@@ -36,6 +36,7 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `codeplug/sources/` | Contacts sources: `radioid.js` (RadioID.net's `user.csv` and API), `regions.js` (generated region names), `output.js` (users to the ID database or contacts) |
 | `editor/app.js` | The page: tabs, the file menu, radio read and write, the draft |
 | `editor/grid.js`, `views.js` | The table (in-place edit, sort, filter, selection, keyboard) and each record kind's columns, form and membership editor |
+| `editor/writeparts.js`, `writedialog.js` | Write to Radio: the parts of a codeplug and the dialog that offers them |
 | `editor/undo.js` | Snapshots of every table's order and every record's fields |
 | `editor/modesview.js`, `modefields.js` | The Systems tab, its dialogs (system, entries, key) and the Radio tab's mode settings; the fields a mode module declares turned into form fields |
 | `editor/files.js` | What an opened file holds (codeplug image, backup bundle, `codeplug.bin`), and the draft in IndexedDB |
@@ -79,9 +80,31 @@ radio's own settings (0x6000). It verifies, then ends with `C 5` so the radio re
 
 The radio's bytes a write compares with (`S.conn.image`) belong to one radio. A programming cable stays open while the
 radio on it is swapped, so before every read and write the page asks `who(radios)`: the board again and the chip UID
-(INFO_CHIP). A different UID, or none, drops the image and the write reads the radio first. `keepIdentity(want, have)`
-copies the radio's name, DMR ID and boot text (`IDENTITY`) into the image it writes, for one codeplug written to
-several radios.
+(INFO_CHIP). A different UID, or none, drops the image. A write always reads the codeplug's regions again first (with
+the fast protocol only the blocks that changed), since keys and settings may have been changed on the radio.
+
+**What a write sends** (`editor/writeparts.js`, the dialog in `editor/writedialog.js`). The dialog has a box for each
+part. A part left out goes as the radio's own bytes (`mergeParts`), so the plan, the write and the verify know nothing
+of parts. The settings area (0xE000) is merged by key.
+
+| Part | What it is | Starts ticked |
+|---|---|---|
+| Channels, zones, contacts and other data | Everything in no other part | When it differs |
+| Identity | The radio name and DMR ID (0x00E0-0x00EB), the boot text, settings-area keys 0x0A00-0x0AFF (each mode's callsign or ID) | When changed in the editor since it was loaded or last written, or the radio has no DMR ID, or no name with the same ID or none in the codeplug |
+| Radio settings | 0x00EC-0x0107, settings-area keys 0x0001-0x0009 | When changed in the editor |
+| Key mappings | The quick-key slots (0x7524), settings-area key 0x000A | When changed in the editor |
+| DMR ID database | The database's regions, sent only on request (`iddb`) | When changed in the editor |
+
+The identity has no box but a choice: the radio's own, the codeplug's (ticked above), or another person's for this write
+only. The last is a form (`editor/personform.js`) that starts as the radio's identity; `withPerson` puts it in what goes
+out, and nothing of it reaches the codeplug, so an identity changed in the editor stays an unsaved change. The
+codeplug's identity is always its own settings-area keys (`ownIdentity`), where the other parts keep a key the radio
+changed since the read.
+
+A part that is the same on the radio can't be ticked, nor a database the codeplug doesn't have, unless it was removed
+in the editor. After a write `model.base` stays the codeplug's own bytes, so a part left out is still there to save or
+send, and `S.areaBase` (the settings area's merge baseline) takes only the keys of the parts sent. `transport.js`'s
+`keepIdentity` is RadioFoundry's way to keep a radio's name, DMR ID and boot text; the editor no longer calls it.
 
 A browser can't reach the radio's UDP port or its http server (see USB network mode above), so for a radio in USB
 network mode the editor saves `codeplug.bin` for `tftp put` instead.

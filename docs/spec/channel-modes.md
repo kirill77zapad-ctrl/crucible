@@ -90,6 +90,10 @@ channel is a plain one from then on, never a mix of the two.
 The radio takes from a live tag: the kind, the system, and transmit allowed (flag bit 0) in place of the record's
 receive-only bit.
 
+The Codeplug Editor uses RX as the stored TX frequency when a new channel from a CSV table has no usable explicit
+TX frequency. It sets receive-only on the base record and clears transmit allowed on the tag, if present. The same
+rule applies across tables in a single CSV ZIP import, until a row supplies a usable TX frequency.
+
 ### 2.4 Writes
 
 A writer stores the base record first, then the tag, so a cut between the two leaves a harmless record. When a channel

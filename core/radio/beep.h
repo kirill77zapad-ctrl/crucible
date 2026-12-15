@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "hal_audio.h"
+#include "hal_traits.h"
 
 typedef enum {
 	BEEP_NONE,
@@ -32,15 +33,18 @@ typedef enum {
 	BEEP_EMERGENCY,		// DMR: someone's emergency heard (alarm or emergency call; core/dmr/dmr_emergency.h)
 	BEEP_MESSAGE,		// a text message arrived (the UI, if Settings > Sound > Message tone)
 	BEEP_TX_PERMIT_SHORT,	// digital modes: talk now, played before keying (CAP_BEEP_NOT_ON_AIR): the same tones as BEEP_TX_PERMIT
-	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ
+	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ; PCM route only
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
+	BEEP_GPS_FIX,		// the board GPS's first fix after power-on
 	BEEP_COUNT
 } beep_t;
 
 // A signaling tone (sigtone.h): steps handed to beep_play_custom, not a fixed pattern. Not in the enum: it has no entry
 // in the pattern table, and the beep reel and the debug link go through that
 #define BEEP_CUSTOM	((beep_t)BEEP_COUNT)
+// A PCM source handed to beep_play_pcm (the voice prompts), as BEEP_CUSTOM is: no pattern table entry
+#define BEEP_PCM	((beep_t)(BEEP_COUNT + 1))
 
 typedef struct {
 	uint16_t hz;		// 0 = silence, BEEP_HZ_SWEEP = the sweep
@@ -54,7 +58,7 @@ typedef struct {
 
 typedef struct {
 	uint32_t played;	// patterns started
-	uint32_t no_stream;	// patterns dropped: no PCM audio, or the stream would not start (no codec clock)
+	uint32_t no_stream;	// patterns dropped: no PCM audio, the stream would not start (no codec clock), or a sweep on the tone route
 	uint32_t blocks;	// 20 ms blocks with a beep in them
 	uint32_t stalls;	// own streams given up: no block for STALL_POLLS polls (the codec clock stopped)
 	uint32_t shared;	// patterns mixed into the voice stream (no lead-in of their own)
@@ -66,7 +70,6 @@ typedef struct {
 #define BEEP_SEGS_MAX	13	// steps of a fixed pattern (the call alert ring is the longest)
 #define BEEP_CUSTOM_MAX	10	// steps of a custom pattern (SIG_STEPS)
 
-// audio NULL: beeps are counted as dropped
 // The tone generator both the beep engine and the signaling tones (the DMR tone frames, ambeVoice.c) use: 8 kHz mono,
 // phase continuous across steps, 2 ms fades at each step's edges. It reads the steps where they are (they must stay
 // until it is done); BEEP_HZ_SWEEP is a step too
@@ -82,7 +85,34 @@ void beep_gen_start(beep_gen_t *g, const beep_seg_t *s, uint8_t n, int32_t amp_q
 // Fill count samples; the unplayed rest is zero. True while the sequence still has samples after this call
 bool beep_gen_block(beep_gen_t *g, int16_t *pcm, unsigned count);
 
+// audio NULL: beeps are counted as dropped, unless beep_init_tone gave a tone hook
 void beep_init(const hal_audio_t *audio);
+#if RFOUNDRY_NO_PCM
+// Without PCM audio: play the patterns as tones through tone(hz, level) (hal_radio_t.beep_tone; hz 0 = off), each
+// segment for its length to the millisecond (beep_tone_run, beep_tone_wait). lead_ms (hal_radio_t.beep_lead_ms):
+// each tone starts that long ahead silent, tone(hz, 0), and a gap before a tone runs it silent. NULL: none
+void beep_init_tone(void (*tone)(uint16_t hz, uint8_t level), uint8_t lead_ms);
+// Radio task, each pass of its loop: the tones' changes now due (beep_service runs it too)
+void beep_tone_run(uint32_t now_ms);
+// Milliseconds until beep_tone_run has a change to make, -1 for none: the radio task wakes for it
+int32_t beep_tone_wait(uint32_t now_ms);
+#else
+// No board in this build plays tones (hal_traits.h)
+static inline void beep_init_tone(void (*tone)(uint16_t hz, uint8_t level), uint8_t lead_ms)
+{
+	(void)tone;
+	(void)lead_ms;
+}
+static inline void beep_tone_run(uint32_t now_ms)
+{
+	(void)now_ms;
+}
+static inline int32_t beep_tone_wait(uint32_t now_ms)
+{
+	(void)now_ms;
+	return -1;
+}
+#endif
 // Start a pattern at level 1..100 (0 or BEEP_NONE: nothing). shared: the DMR voice stream is running and mixes the
 // beep in; otherwise the beep starts its own stream. Replaces a pattern still playing
 void beep_play(beep_t b, uint8_t level, bool shared);
@@ -90,6 +120,14 @@ void beep_play(beep_t b, uint8_t level, bool shared);
 // so the caller's array may go. Two copies alternate: a pattern still playing is not rewritten under the audio side.
 // Built with CONFIG_SIG_TONES only
 void beep_play_custom(const beep_seg_t *segs, uint8_t n, uint8_t level, bool shared);
+// A PCM source for beep_play_pcm: fill count samples (8 kHz mono, full scale), true while it has more after this call.
+// Called from the audio side (the audio block callback), so it must not block, lock or read flash: the voice player
+// fills a ring in the radio task and this takes from it (core/voice/voice_play.c)
+typedef bool (*beep_pcm_fn)(int16_t *pcm, unsigned count);
+// Play a PCM source on the beep path, as beep_play plays a pattern (the same streams, lead-in, route and mic echo
+// rules), scaled by level 1..100: level 100 plays the source at about half of full scale, as the tones. Replaces a
+// pattern still playing. Built with CONFIG_VOICE_PROMPTS only
+void beep_play_pcm(beep_pcm_fn fn, uint8_t level, bool shared);
 // Every radio poll: stop the beep's own stream once the pattern is over (shared: the voice stream took over), and
 // let the amplifier go once its hang has run out
 void beep_service(bool shared, uint32_t now_ms);
@@ -99,8 +137,28 @@ void beep_service(bool shared, uint32_t now_ms);
 void beep_warm(uint32_t now_ms);
 // The amplifier is held powered (beep_warm)
 bool beep_warm_on(void);
-// From an audio block callback: add the beep to the block (saturating). True while the beep sounds
+// The board has an amplifier hang (hal_audio_t.speaker_warm and speaker_hang_s): beep_warm does something
+bool beep_has_hang(void);
+// The beeps are tones from the radio's own hook (beep_init_tone), not PCM: no stream, no blocks
+#if RFOUNDRY_NO_PCM
+bool beep_tone_route(void);
+// The tones' silent lead (beep_init_tone's lead_ms): a pattern's shorter gap before a tone plays this long
+uint8_t beep_tone_lead_ms(void);
+#else
+static inline bool beep_tone_route(void)
+{
+	return false;
+}
+static inline uint8_t beep_tone_lead_ms(void)
+{
+	return 0;
+}
+#endif
+// From an audio block callback: add the beep to the block (saturating). True while the beep sounds and for
+// BEEP_ROUTE_HOLD_BLOCKS after: the speaker stays routed until the queued tail has played (a board may drop its speaker
+// queue when the route goes off, and a short beep is all in that queue when the tone ends)
 bool beep_mix(int16_t *spk);
+#define BEEP_ROUTE_HOLD_BLOCKS	4	// 80 ms
 // The speaker's sound reaches the microphone (a handheld's speaker sits next to it): true from the block after a beep
 // first sounded (beep_mix, or the beep's own stream) until its audio has left the board (hal_audio_t.spk_pending) and
 // BEEP_ECHO_BLOCKS more have passed: the stream's delay from the speaker block to the mic block that hears it, and the

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Tools > APRS (docs/spec/aprs.md 10): what APRS is doing (callsign, frequency, position, next beacon, or why nothing
 // can be sent) and the everyday choices, one row each: send now, automatic beacons, the frequency (region), the RF
 // power (as the channel, or a level of its own), the digipeater path (the hops), our SSID, the interval, SmartBeaconing, the
@@ -34,6 +35,8 @@ WEAK bool ui_svc_aprs_msg(uint8_t i, aprs_msg_t *out, bool read)
 	(void)i; (void)out; (void)read; return false;
 }
 WEAK bool ui_svc_aprs_msg_delete(uint8_t i) { (void)i; return false; }
+WEAK uint8_t ui_svc_aprs_sent_count(void) { return 0; }
+WEAK bool ui_svc_aprs_sent(uint8_t i, aprs_msg_t *out) { (void)i; (void)out; return false; }
 WEAK uint8_t ui_svc_aprs_station_count(void) { return 0; }
 WEAK bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out) { (void)i; (void)out; return false; }
 WEAK bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out) { (void)call; (void)out; return false; }
@@ -325,11 +328,22 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 	}
 }
 
-static void aprs_select(uint16_t i, bool hold)
+// Why RF sends nothing (aprs_block_t), with the view in a frame of its own: on aprs_select's frame it sat under a
+// setting's save, the UI task's deepest chain. False: no APRS in this build
+static __attribute__((noinline)) bool aprs_block(uint8_t *block)
 {
 	aprs_view_t v;
+	if (!ui_svc_aprs_view(&v))
+		return false;
+	*block = v.block;
+	return true;
+}
+
+static void aprs_select(uint16_t i, bool hold)
+{
+	uint8_t block;
 	aprs_cfg_t c;
-	if (!ui_svc_aprs_view(&v)) {
+	if (!aprs_block(&block)) {
 		ui_toast(TR(WHY_APRS_NOT_IN_BUILD, "APRS: not in this build"));
 		return;
 	}
@@ -339,7 +353,7 @@ static void aprs_select(uint16_t i, bool hold)
 		if (ui_svc_aprs_send_now()) {
 			ui_toast(TR(APRS_TOAST_SENDING_POSITION, "Sending position"));
 		} else {
-			ui_toast(v.block == APRS_NO_CALL ?
+			ui_toast(block == APRS_NO_CALL ?
 				TR(APRS_TOAST_SET_CALLSIGN_FIRST, "Set your callsign first") :
 				TR(APRS_TOAST_CANT_SEND_NOW, "Can't send now"));
 		}

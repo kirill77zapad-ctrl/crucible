@@ -17,6 +17,10 @@
 #include "radio/radio.h"
 #include "audio/rx_agc.h"
 #include "audio/mic_test.h"
+
+// The Mic input menu shows steps relative to the default and preserves the hardware's full range.
+#define UI_MIC_INPUT_MIN	(HAL_MIC_INPUT_MIN - HAL_MIC_INPUT_DEFAULT)
+#define UI_MIC_INPUT_MAX	(HAL_MIC_INPUT_MAX - HAL_MIC_INPUT_DEFAULT)
 #include "codeplug/zone_edit.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
@@ -77,6 +81,7 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_YSF		(1u << 24)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
 #define UI_FEAT_M17		(1u << 25)	// M17 on this board (CONFIG_M17, radio_m17_fits): the same
 #define UI_FEAT_DSTAR		(1u << 26)	// D-STAR receive on this board (CONFIG_DSTAR, radio_dstar_fits): the same
+#define UI_FEAT_SPEAKER_SELECT	(1u << 27)	// a speaker besides the radio's own (speaker_out_available): its Sound row
 uint32_t ui_svc_features(void);
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
@@ -235,6 +240,13 @@ void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1]);
 // record. False: a job is pending
 bool ui_svc_dstar_dprs(void);
 bool ui_svc_set_dstar_dprs(bool on);
+// The last message and position heard, past their calls (radio_dstar_last; Tools > D-STAR heard)
+bool ui_svc_dstar_last(radio_dstar_last_t *out);
+#if CONFIG_DSTAR_TX
+// ... and its Send D-PRS setting (dstar.md 11.4: send our position), the same way
+bool ui_svc_dstar_dprs_tx(void);
+bool ui_svc_set_dstar_dprs_tx(bool on);
+#endif
 #endif
 #if CONFIG_NXDN
 // The radio-wide NXDN unit ID (nxdn-codeplug.md 1) as stored, 0 = none (the DMR ID is used), and setting it: a
@@ -288,6 +300,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call);
 // --- Scan (radio-features). Whether a scan runs is radio_view_t.scan ---
 bool ui_svc_scan(bool on);			// on: the zone (in the VFO: the band); off: stop where it is
 bool ui_svc_scan_skip(void);			// nuisance delete of the channel that stopped the scan
+void ui_svc_scan_last_heard(void);		// stop the zone scan on the last channel it heard
 // Dual watch (docs/ux/dual-watch.md): two channels, each a channel of any zone or the VFO. ref[sel] is the selected
 // one: PTT transmits on it (and the watch goes on after), keys and quick settings act on it. NULL refs stop the
 // watch on the selected one. False: the radio can't watch this pair (today's radio core: two channels of one zone)
@@ -301,7 +314,8 @@ bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel);
 // How many channels the radio hears at once: 1 = dual watch alternates between them (no radio in the tree has more)
 uint8_t ui_svc_receivers(void);
 // On a radio with a receiver per dual watch channel (ui_svc_receivers() > 1): what pane's receiver hears. Both can
-// receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates)
+// receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates). v is
+// the radio's view the UI task holds (radio_get_view, not the dual watch mix): the selected pane's call is read from it
 typedef struct {
 	bool active;		// a call or a signal now
 	bool heard;		// its audio is the one playing
@@ -314,7 +328,7 @@ typedef struct {
 	uint32_t src, dst;
 	char src_name[24];
 } ui_dual_rx_t;
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out);
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out);
 // VFO `index`'s settings (0 or 1) while something else is on view (a dual watch pane). False: not known
 bool ui_svc_vfo_get(uint8_t index, channel_t *out);
 
@@ -340,6 +354,16 @@ bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len);
 // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---
 typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT } ui_beep_t;
 void ui_svc_beep(uint8_t beep);
+// A voice prompt the user asked for (CONFIG_VOICE_PROMPTS): radio_say_t RADIO_SAY_AGAIN or RADIO_SAY_STATUS. The radio
+// task builds and plays it (radio_req_say), so the UI only posts
+void ui_svc_say(uint8_t what);
+// A key stops the prompt playing, at once and without a request: a flag the audio side reads (voice_stop)
+void ui_svc_say_stop(void);
+// A sentence the UI wrote in voice_text.h's slot, published as seq: the radio task says it (RADIO_SAY_TEXT)
+void ui_svc_say_text(uint32_t seq);
+// The voice pack in force for About: its language and version ("en 202612031"), false with no pack. Fields the pack
+// holds in RAM since boot: no flash read in the UI task
+bool ui_svc_voice_pack(char *out, size_t len);
 // --- Vibration (radio-features 4.1): a pattern on the board's motor; the UI asks only when Settings > Sound >
 // Vibrate is on. Weak no-op without CONFIG_VIBRATE ---
 typedef enum { UI_VIBE_MESSAGE, UI_VIBE_CALL, UI_VIBE_EMERGENCY } ui_vibe_t;
@@ -366,12 +390,14 @@ typedef struct {
 } ui_msg_t;
 uint16_t ui_svc_msg_count(void);		// inbox, newest first
 uint16_t ui_svc_msg_unread(void);
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out);
-void ui_svc_msg_read(uint16_t i);		// mark read
-bool ui_svc_msg_delete(uint16_t i);
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out);	// inbox ID, or zero; out may be NULL
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read);	// current index or -1
+// Only how long ago message i came: no copy of the message and no contact lookup (the Messages list sorts by it)
+bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms);
+bool ui_svc_msg_delete(uint16_t id);
 // Queue a text message; the result comes back as a ui_notify() event
 bool ui_svc_msg_send(uint32_t dst, bool group, const char *text);
-bool ui_svc_msg_reply(uint16_t i, const char *text);
+bool ui_svc_msg_reply(uint16_t id, const char *text);
 bool ui_svc_radio_check(uint32_t id);
 bool ui_svc_call_alert(uint32_t id);
 // ARS registration with the presence server (Settings > Connections > Data services), as dmrArsState_t
@@ -545,7 +571,8 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_KNOB_CHANNEL		0
 #define UI_KNOB_VOLUME		1
 #define UI_KNOB_ZONE		2
-#define UI_KNOB_JOBS		3	// a fourth job (Talkgroup) is the next value, and SETTINGS_KNOB_*'s 3
+#define UI_KNOB_TALKGROUP	3	// DMR: the channel's talkgroup list (ADR 010 D1)
+#define UI_KNOB_JOBS		4
 #define UI_DUAL_B_VFO	(CODEPLUG_CHANNELS_MAX + 1)
 #define UI_DUAL_B_VFO2	(UI_DUAL_B_VFO + 1)
 #define UI_DUAL_CODE	0xFFFF
@@ -553,6 +580,22 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_DUAL_B_SEL	0x20000
 
 #define UI_KEY_ROLES	9	// KEYASSIGN_ROLES (core/input/keyassign.h)
+
+// What a number key does on Home with Number keys on Shortcuts (UI_SET_HOME_FN, UI_SET_HOME_HOLD): stored, so only
+// appended. The key n pressed does n, held nothing, until it is changed. None may key the radio, and no new one may: a pocket presses these keys
+enum {
+	UI_HOME_FN_NONE, UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES, UI_HOME_FN_CHANNELS,
+	UI_HOME_FN_CONTACTS, UI_HOME_FN_DUAL, UI_HOME_FN_MONITOR, UI_HOME_FN_SATELLITE, UI_HOME_FN_COUNT
+};
+#define UI_HOME_FN_KEYS	9	// the keys 1 to 9
+#define UI_HOME_FN_SLOTS	(2 * UI_HOME_FN_KEYS)	// their presses, then their holds
+
+// Whether this build has the function
+static inline bool ui_home_fn_built(int32_t fn)
+{
+	return fn >= UI_HOME_FN_NONE && fn < UI_HOME_FN_COUNT && (fn != UI_HOME_FN_DUAL || CONFIG_DUAL_WATCH) &&
+	       (fn != UI_HOME_FN_SATELLITE || CONFIG_SATELLITE_TLE) && (fn != UI_HOME_FN_CHANNELS || CONFIG_CHANNEL_LIST);
+}
 
 // --- Settings persistence (storage-cps). The stub keeps them in RAM (lost at power off) ---
 typedef enum {
@@ -692,9 +735,10 @@ typedef enum {
 	// Speaker (Settings > Sound; hal_audio_t.speakers, radio-features.md 4.6): the SPEAKER_* set in force, 1 to 3.
 	// Shown only on a board with more than one speaker (settings_t.trim_flags SETTINGS_SPEAKER_*)
 	UI_SET_SPEAKER,
-	// The knob's default job on Home (Settings > Keys > Knob): UI_KNOB_CHANNEL (0, the default), UI_KNOB_VOLUME or
-	// UI_KNOB_ZONE. Shown only on a board with an encoder (CAP_ENCODER); Volume is offered only where the radio sets
-	// the volume (UI_FEAT_VOLUME), and works only there (settings_t.trim_flags SETTINGS_KNOB_*)
+	// The knob's default job on Home (Settings > Keys > Knob): UI_KNOB_CHANNEL (0, the default), UI_KNOB_VOLUME,
+	// UI_KNOB_ZONE or UI_KNOB_TALKGROUP. Shown only on a board with an encoder (CAP_ENCODER); Volume is offered only
+	// where the radio sets the volume (UI_FEAT_VOLUME), Talkgroup only in a build with DMR, and each works only there
+	// (settings_t.trim_flags SETTINGS_KNOB_*)
 	UI_SET_KNOB_HOME,
 	// Settings > Keys > Knob sticky: 1 keeps the job the Selector toggle key chose (UI_SET_KNOB_JOB, a UI_KNOB_* value
 	// saved with each press) over Back and a power-off; 0 (the default) goes back to UI_SET_KNOB_HOME. Shown, and in
@@ -708,6 +752,9 @@ typedef enum {
 	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off), and the MDC roger (1 on: the ID at the end in place of the
 	// roger beep). The radio core holds them (radio_settings_t) and saves them
 	UI_SET_MDC_ID, UI_SET_MDC_WHEN, UI_SET_MDC_ROGER,
+	// Settings > Sound > Callsigns (CONFIG_VOICE_PROMPTS, voice-prompts.md 10): 0 letters, 1 the phonetic alphabet.
+	// UI_SET_VOICE_PROMPTS is the level, 0 off .. 3. The radio core holds both (radio_settings_t) and saves them
+	UI_SET_CALLSIGNS,
 	// Mic input Auto (CONFIG_MIC_AUTO; Settings > Talk & listen, radio-features.md 3.6): 1 on, the board's mic input
 	// step learned while transmitting (core/audio/mic_auto.h) in place of Mic input's. settings_t.mic_auto
 	UI_SET_MIC_AUTO,
@@ -716,8 +763,44 @@ typedef enum {
 	UI_SET_TONE_HOLD,
 	// Its On-Manual VHF and UHF floors, dBm (radio_settings_t.sql_floor_dbm; shown only in On-Manual)
 	UI_SET_SQL_FLOOR_VHF, UI_SET_SQL_FLOOR_UHF,
+	UI_SET_SCAN_DISPLAY,	// Settings > Display: 0 Traditional, 1 Last caller (settings_t.scan_last_caller)
+	UI_SET_P25_RX_SMOOTHING,	// Settings > Talk & listen: experimental P25 receive smoothing
+	UI_SET_GPS_FIX_BEEP,	// Settings > Location: beep on the first GPS fix (settings_t.sound_flags)
+	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; SETTINGS_BT_OFF, inverted)
+	// Settings > Location: our position in YSF voice calls, 0 / 1 (CONFIG_YSF_POSITION; position_cfg_t.ysf_pos). Off
+	// after every firmware change
+	UI_SET_POS_YSF_CALLS,
+	// Settings > Keys > Number keys (CONFIG_HOME_KEYS): 0 Search (the default), 1 Shortcuts (settings_t.nxdn_flags
+	// SETTINGS_HOME_KEYS), and what the keys 1 to 9 then do, a UI_HOME_FN_* each (the codeplug's CODEPLUG_KEY_HOME_FN)
+	UI_SET_HOME_KEYS,
+	UI_SET_HOME_FN, UI_SET_HOME_FN_LAST = UI_SET_HOME_FN + UI_HOME_FN_KEYS - 1,
+	// Settings > Display > Menu style (CONFIG_MENU_GRID, a color display): 0 Grid (the default), 1 List
+	// (settings_t.nxdn_flags SETTINGS_MENU_LIST)
+	UI_SET_MENU_LIST,
+	// What the keys 1 to 9 do held, as UI_SET_HOME_FN
+	UI_SET_HOME_HOLD, UI_SET_HOME_HOLD_LAST = UI_SET_HOME_HOLD + UI_HOME_FN_KEYS - 1,
+	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
+	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK). Appended
+	UI_SET_HANDSET_SPK,
 	UI_SET_COUNT
 } ui_setting_t;
+_Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");
+
+// A number key setting's place in the stored record (UI_HOME_FN_SLOTS), or -1 for another setting
+static inline int ui_home_fn_slot(uint8_t id)
+{
+	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST)
+		return id - UI_SET_HOME_FN;
+	if (id >= UI_SET_HOME_HOLD && id <= UI_SET_HOME_HOLD_LAST)
+		return UI_HOME_FN_KEYS + id - UI_SET_HOME_HOLD;
+	return -1;
+}
+
+// What it is until the user changes it
+static inline uint8_t ui_home_fn_default(int slot)
+{
+	return slot < UI_HOME_FN_KEYS && ui_home_fn_built(slot + 1) ? (uint8_t)(slot + 1) : UI_HOME_FN_NONE;
+}
 
 // The RX AGC row's id of an rx_agc_mode_t: DMR to YSF in their range, M17's appended
 static inline uint8_t ui_set_rx_agc(unsigned mode)
@@ -744,12 +827,14 @@ enum {
 int32_t ui_svc_setting_get(uint8_t id);
 bool ui_svc_setting_set(uint8_t id, int32_t value);
 #if CONFIG_NXDN
-// NXDN on the radio's settings calls something other than the stored talk group (a unit, or another group): a
-// temporary talk target, which Back on Home undoes (UI_TALK_DEFAULT)
+// Back on Home restores the stored NXDN destination and call type.
 static inline bool ui_nxdn_talk_temporary(const radio_view_t *v)
 {
-	return ui_nxdn_on_settings(v) && ((v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0 ||
-					  v->nxdn.talk != (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG));
+	if (!ui_nxdn_on_settings(v))
+		return false;
+	bool unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
+	uint16_t saved = v->nxdn.copied ? v->nxdn.saved_talk : (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG);
+	return unit != v->nxdn.saved_unit || v->nxdn.talk != saved;
 }
 #endif
 // The RAM table behind the stub (defaults until set): for the settings no package stores
@@ -782,6 +867,7 @@ typedef enum {
 				// says why
 	UI_EV_CODEPLUG_FOREIGN,	// a codeplug write is held: ask what to do with another firmware's codeplug
 	UI_EV_APRS_MESSAGE,	// an APRS message addressed to us: name = sender callsign, text = message text
+	UI_EV_SAVE_NOTE,	// a save went through, but not all of it is in effect (why: what the user should know)
 } ui_event_kind_t;
 
 typedef struct {
@@ -793,7 +879,7 @@ typedef struct {
 	char name[17];
 	union {
 		char text[40];
-		tr_id_t why;	// UI_EV_SAVE_FAILED, UI_EV_ZONE_IMPORTED: what failed, a key (TR_NONE: none)
+		tr_id_t why;	// UI_EV_SAVE_FAILED, UI_EV_SAVE_NOTE, UI_EV_ZONE_IMPORTED: what failed, a key (TR_NONE: none)
 	};
 } ui_event_t;
 // The owner's two boot screen lines from the codeplug (storage-cps); empty strings when there are none
@@ -816,6 +902,7 @@ void ui_svc_poll(void);
 // Every UI pass: the side key assignment follows a codeplug a CPS wrote, and a change made in Settings goes to the
 // codeplug (CONFIG_KEY_ASSIGN)
 void ui_svc_keys_poll(void);
+void ui_svc_home_keys_poll(void);	// CONFIG_HOME_KEYS: the same for the number keys
 // UI task only: poll deferred caller name lookups; true when cached presentation changed. The getter never reads flash.
 bool ui_svc_caller_poll(const radio_view_t *v);
 // UI task only, after poll: queue an uncached identity from a pane owned by another receiver.

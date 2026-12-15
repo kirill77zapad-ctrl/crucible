@@ -66,13 +66,25 @@ void sim_set_fit_hook(void (*hook)(const char *src, const char *out));
 // Worst-case content (on until the next sim_reset): every channel, zone and contact name at the codeplug's 16
 // characters, 4-digit channel numbers, 8-digit talkgroups, 7-digit IDs, 80-channel zones. Script token "worst"
 void sim_worst(bool on);
+// The board locks with long Back from Home (board.lock_on_back), until set back; sim_reset leaves it
+void sim_lock_on_back(bool on);
+// No key lock (board.no_key_lock, a mobile), until set back; sim_reset leaves it
+void sim_no_key_lock(bool on);
+// In text entry * types a space and 0 starts at + (board.text_star_space), until set back; sim_reset leaves it
+void sim_star_space(bool on);
 
 // The layout check: problems on the screen as last drawn. A text outside the safe area, a text its box (clip) cuts,
 // two texts on top of each other, a box drawn over part of a text. Each problem is one line of text
 #define SIM_LAYOUT_MAX	16
 int sim_layout_issues(char out[][160], int max);
 bool sim_text_has_color(const char *text, uint16_t color);
+// A 16-color display drew a color that means something (a warning, TX, RX, ...) as the nearest of a full palette, since
+// the last call: its name, NULL if none did. sim_color_missed_on: the screen it was on
+const char *sim_color_missed(void);
+const char *sim_color_missed_on(void);
 bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h);
+// The first text whose top is in [y0, y1): NULL when there is none
+const char *sim_text_between(int y0, int y1);
 
 // State for checks
 typedef struct {

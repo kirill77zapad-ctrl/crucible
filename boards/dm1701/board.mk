@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # Baofeng DM-1701 / Retevis RT84: STM32F405VG + HR_C6000 + AT1846S, the UV380 board family (boards/uv380_family has the
 # code; this directory the radio's own data)
 PLATFORM   := stm32f4
@@ -16,3 +17,7 @@ BOARD_HAL_MODULES := hal_i2c
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=9600u -DGFX_MAX_ROWS=120u
 # The lens hides the panel's last 8 rows (boards/uv380_family/display_uvf.c)
 MCU_DEFS   += -DUVF_LCD_HIDDEN_ROWS=8
+# Transmit power tuning of the calibration's power rows (boards/uv380_family/pa_tune_uvf.c, hal/hal_pa_tune.h)
+BOARD_PA_TUNE := y
+# APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
+BOARD_APRS_TAP := y

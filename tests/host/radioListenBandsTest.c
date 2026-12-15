@@ -274,7 +274,7 @@ static radio_sm_t sm;
 
 static void req(uint8_t type, int32_t arg)
 {
-	radio_req_t r = { type, arg, 0 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -351,8 +351,8 @@ static void test_helpers(void)
 		radio_bcast_khz(101125000) == 101150);
 	CHECK(radio_bcast_noise(97) == 0 && radio_bcast_noise(120) == 0 && radio_bcast_noise(45) == 52);
 	// Level 5 opens above 45 (the receiver's units): 46 opens, 45 doesn't
-	CHECK(radio_bcast_noise(46) < radio_sm_squelch_open_below(5) &&
-		!(radio_bcast_noise(45) < radio_sm_squelch_open_below(5)));
+	CHECK(radio_bcast_noise(46) < radio_squelch_open_below(5) &&
+		!(radio_bcast_noise(45) < radio_squelch_open_below(5)));
 	CHECK(radio_bcast_volume(-1) == RADIO_BCAST_VOLUME_FIXED);
 	CHECK(radio_bcast_volume(0) == 0 && radio_bcast_volume(100) == BCAST_VOLUME_MAX &&
 		radio_bcast_volume(50) == 8 && radio_bcast_volume(150) == BCAST_VOLUME_MAX);
@@ -364,7 +364,7 @@ static void test_am_channel(void)
 {
 	start();
 	// Position 0: Tower 118.100, an FM channel in the codeplug, received in AM
-	CHECK(sm.view.am && hw.am && hw.rx_hz == 118100000 && hw.am_bw == RADIO_BW_25K);
+	CHECK(sm.view.am && !sm.view.am_fault && hw.am && hw.rx_hz == 118100000 && hw.am_bw == RADIO_BW_25K);
 	CHECK(hw.am_calls >= 1);
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM);	// the channel itself stays as stored
 
@@ -445,7 +445,7 @@ static void test_fm_and_dmr(void)
 #if CONFIG_DUAL_WATCH
 	// Dual watch back and forth with AirDMR: it comes back FM each time, never a temporary change
 	const radio_dual_ref_t a = { false, 0, 3 }, b = { false, 0, 2 };
-	radio_req_t r = { RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false) };
+	radio_req_t r = { .type = RREQ_DUAL, .arg = (int32_t)radio_dual_arg(&a, true), .arg2 = radio_dual_arg(&b, false) };
 	radio_sm_request(&sm, &r, now);
 	int visits = 0;
 	for (int i = 0; i < 300; i++) {
@@ -473,7 +473,7 @@ static void test_board_refuses(void)
 	hw.am_refuse = true;
 	req(RREQ_ZONE_POS, 1);	// ATIS: the board can't, so FM as before, and still no transmit
 	run(50);
-	CHECK(!sm.view.am && hw.rx_hz == 127850000);
+	CHECK(!sm.view.am && sm.view.am_fault && hw.rx_hz == 127850000);
 	ptt(true);
 	CHECK(sm.view.tx_deny == TXDENY_AM && hw.tx_calls == 0);
 	ptt(false);
@@ -689,7 +689,7 @@ static void test_bcast_vfo(void)
 
 static void scan_vfo(uint32_t lo, uint32_t hi)
 {
-	radio_req_t r = { RREQ_SCAN_VFO, (int32_t)lo, (int32_t)hi };
+	radio_req_t r = { .type = RREQ_SCAN_VFO, .arg = (int32_t)lo, .arg2 = (int32_t)hi };
 	radio_sm_request(&sm, &r, now);
 }
 

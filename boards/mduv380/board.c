@@ -9,7 +9,6 @@
 #include "hrc/dmr_glue.h"
 #include "hrc/vocoder.h"
 #include "pins.h"
-#include "variant_mduv380.h"
 #include "fsmc_keypad/fsmc_keypad.h"
 #include "ui/fmt.h"
 #if CONFIG_GPS
@@ -23,7 +22,6 @@
 #include "hostlink/hostlink_ppp.h"
 #endif
 
-// The Plus 10 W marker (variant_mduv380.h): a disagreement with the image is a warning, never a refusal to transmit
 // Matrix positions, [row][column D0..D7] (hardware-mduv380.md 5): no P1/P2, no top key, no third side key
 const uint8_t uvf_key_matrix[3][8] = {
 	{ KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_0, KEY_STAR },
@@ -32,16 +30,11 @@ const uint8_t uvf_key_matrix[3][8] = {
 	  STM32_KEYPAD_NO_KEY, KEY_SK2, KEY_SK1 },
 };
 
-static uint8_t mark_10w;	// security register 3 byte 0x1C, read at start-up
+static uint8_t power_mark;	// security register 3 byte 0x1C, read at start-up
 static bool mark_read;		// ... and the read worked
 
-static bool variant_mismatch(void)
-{
-	return mduv380_variant_mismatch(mark_read, mark_10w, RFOUNDRY_POWER_10W != 0);
-}
-
-// The support info: the Plus 10 W marker as start-up read it (hardware-mduv380.md 4; "--" unreadable), and the power
-// this image drives
+// Report the installed image's power and the raw security byte ("--" when unreadable). The same byte can occur
+// on either hardware variant, so it cannot establish a mismatch (hardware-mduv380.md 4, issue #773).
 static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 {
 	if (i != 0) {
@@ -56,7 +49,7 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	sb_str(&b, "5 W image, mark ");
 #endif
 	if (mark_read) {
-		sb_hex(&b, mark_10w, 2);
+		sb_hex(&b, power_mark, 2);
 	} else {
 		sb_str(&b, "--");	// unreadable
 	}
@@ -65,7 +58,7 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 
 static void init(void)
 {
-	mark_read = stm32_spi_flash_read_security(3, 0x1C, &mark_10w, 1);
+	mark_read = stm32_spi_flash_read_security(3, 0x1C, &power_mark, 1);
 #if CONFIG_GPS
 	uvf_gps_init();	// the G models' module (hardware-mduv380.md 9)
 #endif
@@ -102,11 +95,11 @@ const uvf_variant_t uvf_variant = {
 	.vol_min = 26, .vol_break = 308, .vol_max = 2054,
 	// One step under the family's DMR mic gain: KF8S's Plus 10 W needed Mic input -1 (2026-12-01), so that is its 0
 	.dmr_mic_steps = -1,
-	.frac = { { 580, 830, 210, 450 }, { 550, 750, 170, 430 } },
+	.upper = { { 210, 450 }, { 170, 430 } },
 	.cal_k = { { 350, 650, 1250, 1400 }, { 400, 700, 1200, 1350 } },
 #else
 	.vol_min = 30, .vol_break = 313, .vol_max = 2020,
-	.frac = { { 350, 700, 340, 610 }, { 400, 700, 250, 550 } },
+	.upper = { { 340, 610 }, { 250, 550 } },
 	.cal_k = { { 630, 1000, 1000, 1100 }, { 720, 1000, 1050, 1250 } },
 #endif
 	.rf_spur_step_hz = 6500000u,	// 26 MHz reference / 4
@@ -131,12 +124,12 @@ static const band_t bands[] = {
 #endif
 };
 
-// The UV380 family's nine levels; the Plus 10 W's top four are 2, 3, 5 and 10 W (hardware-mduv380.md 7)
+// The UV380 family's eight levels (power_uvf.h); the Plus 10 W's top four are 2, 3, 5 and 10 W (hardware-mduv380.md 7)
 #if RFOUNDRY_POWER_10W
-static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "5W", "10W" };
+static const char *const power_names[] = { "250mW", "500mW", "750mW", "1W", "2W", "3W", "5W", "10W" };
 #define BOARD_NAME	"MD-UV380 10W"
 #else
-static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W" };
+static const char *const power_names[] = { "250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W" };
 #define BOARD_NAME	"MD-UV380"
 #endif
 
@@ -144,10 +137,10 @@ static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1
 // are reached from the menus. SK1 is the upper side key (held with PTT at power-on it is the bootloader combination,
 // which the running firmware never sees), SK2 the lower one (hardware-mduv380.md 5)
 static const keymap_entry_t keymap[] = {
-	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 0 },
-	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 0 },
-	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
-	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 0 },
+	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 'A' },
+	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 'D' },
+	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 'B' },
+	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 'C' },
 	{ KEY_STAR, ACT_QUICK, ACT_QUICK, false, false, '*' },
 	{ KEY_HASH, ACT_CONTEXT, ACT_CONTEXT, false, false, '#' },
 	{ KEY_0, ACT_DIGIT_0, ACT_DIGIT_0, false, false, 0 },
@@ -197,7 +190,7 @@ const board_t board = {
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
 	.power_names = power_names,
-	.power_default = 4,	// 1 W
+	.power_default = 3,	// 1 W
 	// Digital AGC defaults (radio/digital_agc.h; docs/crucible/adr/003-digital-agc.md)
 	.rx_agc_default_db = -30,
 	.tx_level_default_db = -30,
@@ -217,12 +210,11 @@ const board_t board = {
 	.diag_line = uvf_diag_line,
 	.diag_reset = uvf_diag_reset,
 #endif
-	.variant_mismatch = variant_mismatch,
 #if CONFIG_DMR
 	.dmr = &stm32_hrc_dmr,
 #if CONFIG_AIR
 	.air = &stm32_hrc_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
-	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+	.baseband = &uvf_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
 #endif
 	.audio = &uvf_audio,
 	.vocoder = &stm32_vocoder,
@@ -250,5 +242,8 @@ const board_t board = {
 #endif
 #if CONFIG_APRS_AFSK
 	.afsk = &uvf_afsk,
+#endif
+#if CONFIG_PA_TUNE
+	.pa_tune = &uvf_pa_tune,
 #endif
 };

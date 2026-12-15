@@ -245,7 +245,7 @@ static void h_voice(const uint8_t v[DSTAR_VOICE_BYTES], bool first, void *ctx)
 }
 static void h_end(void *ctx) { (void)ctx; got.ends++; }
 
-static const dstar_engine_hooks_t hooks = { h_start, h_update, h_voice, h_end, NULL };
+static const dstar_engine_hooks_t hooks = { h_start, h_update, h_voice, h_end, NULL, NULL };
 static dstar_engine_t eng;
 
 static bool field_is(const uint8_t *f, const char *s, unsigned n)

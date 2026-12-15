@@ -108,10 +108,34 @@ digit; OK or # tunes it.
 
 **Which channel PTT uses** (asked for: "easy to tell which one transmits"): the selected pane's tag is filled and has
 the arrow, and its row 1 always has the **PTT** pill. The other pane has neither. While transmitting, the pane expands
-(above): its name and pill turn red, the pill says **TX**, and the pane says TALKING with the time.
+(above): its name row is filled red, its pill says **TX**, and the pane says TALKING with the time. Transmitting
+keeps the dual watch Home on the screen: no other screen opens.
 
-**Where a call is coming in**: that pane expands (above), its name green with an **RX** pill, or the **PTT** pill when
-it is the selected one; the meter stays on the bottom row. The other pane dims.
+**Where a call is coming in**: that pane expands (above), its name row filled green with an **RX** pill, or the
+**PTT** pill when it is the selected one; the meter stays on the bottom row. The other pane dims.
+
+**The filled name row** (asked for: "if row A is receiving the row highlights in green and if transmitting it's red"):
+only the expanded pane's row is filled, full width, in the colors of the status strip's pills:
+
+| Theme | Receiving | Transmitting |
+|---|---|---|
+| Dark, light | The RX green, black text | The TX red, white text |
+| High contrast | Pure green, black text | Pure red, black text (white on it is 4.0:1) |
+| Night | The darkest red, the brightest red text (black on night's RX red is under 3:1) | The brightest red, black text |
+| Monochrome | Inverse | Inverse |
+
+The pill on the row swaps the row's colors. On a monochrome display both rows are inverse; the pill's word (PTT, RX,
+TX) and the strip's RX or TX tell them apart (P5). On a color display the row's top one or two lines stay the
+background, so the row keeps its edge under a filled strip of the same red.
+
+Around the whole expanded pane goes a rounded outline in the same green or red (Dave chose it over outlined cards and
+a filled pane, PR #470): 2 px on a color display, 1 px on a 64-pixel one, in its ink. Night draws it in its second red
+for both, so its brightest red stays for text and the TX row. The name row's top corners follow the outline, and the
+pane's text stays inside it. No line parts the panes any more: the outline does, and on displays under 240 px tall the
+gap between the panes goes to the call. No tint inside: it showed at 1.1-1.4:1 and cost text contrast and palette
+entries. A second call heard by a second receiver
+(section 3.1) is not filled: it keeps its green caller and RX pill, so the filled row is always the one heard.
+Gallery: `home_dual_rx_a`, `home_dual_rx_b`, `home_dual_tx` and their themes and highlight colors.
 
 **Under the panes** (no call): the last calls, newest first, each with its pane's letter: "B Joe
 Smith TG 91 10s ago". Each pane says how long ago its own last call ended, "Heard 7s ago" (or "7s ago") at the right
@@ -133,7 +157,9 @@ whole wait, and with a conversation on one channel it was seldom checked at all.
 The status strip shows **DUAL** (amber) and the selected channel's mode (the radio's own mode alternates). The mode is the one the pane's channel is received in: AM for an FM channel or VFO in the air band on a radio that receives AM there ([airband-and-broadcast.md](../spec/airband-and-broadcast.md) 3), on the pane, in the strip and in the picker. It says RX while a call comes in on either pane. Every color comes with a word (P5).
 
 **Large text** (Settings › Display): one line per channel, "A COUNTY DMR" / "B Metro DMR", as large as fits, the
-selected one marked with an arrow at its left, green while a call comes in on it. The line receiving a call has its letter in a filled box.
+selected one marked with an arrow at its left, green while a call comes in on it. The line of the channel heard, or
+the one transmitting, is filled as the expanded pane's name row; a second call (two receivers) keeps green text and its
+caller line. Gallery: `home_dual_large_text`, `home_dual_tx_large_text`, `home_dual_two_rx_large_text`.
 
 ### 3.1 Two receivers
 
@@ -153,7 +179,8 @@ and both names in one font (the largest both fit, never smaller than row 2; a lo
 
 | Class | Rows per pane | Under the panes |
 |---|---|---|
-| 240x320, 240x320i10x5 (DM-32UV) | name (medium or large), target (medium), details, zone | state and the last calls, as many as fit |
+| 240x320, 240x320i10x5 (DM-32UV), 320x240 (GD-88) | name (medium or large), target (medium), details, zone | state and the last calls, as many as fit |
+| 220x176 (GD-88, 220x176 panel) | name (medium or large), target (medium), details | one line |
 | 160x128 | name, target (medium) | one line: the state, or the last call |
 | 160x120i5 (DM-1701) | name, target (small) | one line |
 | 128x64 (GD-77) | name, target (small) | none: the last call's age is in its pane |

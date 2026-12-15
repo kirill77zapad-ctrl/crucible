@@ -17,9 +17,18 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-static int flushes, flushed_rows;
+static int flushes, flushed_rows, rests;
+static int band_max, band_misaligned;	// the tallest band sent, bands that end off a GFX_SEND_ROWS boundary
+static void d_rest(void) { rests++; }
+static void note_band(uint16_t y0, uint16_t y1, uint16_t h)
+{
+	if (y1 - y0 > band_max)
+		band_max = y1 - y0;
+	if (y1 % GFX_SEND_ROWS != 0 && y1 != h)
+		band_misaligned++;
+}
 static void d_init(void) {}
-static void d_flush(const void *fb, uint16_t y0, uint16_t y1) { (void)fb; flushes++; flushed_rows += y1 - y0; }
+static void d_flush(const void *fb, uint16_t y0, uint16_t y1) { (void)fb; flushes++; flushed_rows += y1 - y0; note_band(y0, y1, 120); }
 static uint16_t sent_pal[16];
 static void d_flush_indexed(const void *fb, const uint16_t *pal, uint16_t y0, uint16_t y1)
 {
@@ -314,6 +323,31 @@ static void test_indexed(void)
 	CHECK(own);
 	gfx_pixel(140, 110, red);
 	CHECK(gfx_get_pixel(140, 110) == red);
+
+	// Edges that took the palette's free entries give them up: sixteen colors drawn as such are all exact, whatever
+	// text was drawn before them, and the text keeps its own
+	gfx_clear(C(0));
+	gfx_text(f, 0, 0, "Wg@", RGB565(255, 255, 255));
+	for (int i = 1; i < 15; i++)
+		gfx_pixel(100 + i, 100, C(i));
+	for (int i = 1; i < 15; i++)
+		CHECK(gfx_get_pixel(100 + i, 100) == C(i));
+	// A color to keep is exact with the palette full of others, drawn first or last, and none else is taken for it
+	const color_t keep[] = { RGB565(240, 168, 0), RGB565(224, 32, 32) };
+	gfx_palette_keep(keep, 2);
+	gfx_clear(C(0));
+	gfx_pixel(0, 0, keep[1]);
+	for (int i = 1; i < 16; i++)
+		gfx_pixel(100 + i, 100, C(i));
+	CHECK(gfx_get_pixel(0, 0) == keep[1]);
+	gfx_pixel(1, 0, keep[0]);
+	CHECK(gfx_get_pixel(0, 0) == keep[1] && gfx_get_pixel(1, 0) == keep[0]);
+	gfx_palette_keep(NULL, 0);
+	gfx_clear(C(0));
+	for (int i = 1; i < 16; i++)
+		gfx_pixel(100 + i, 100, C(i));
+	gfx_pixel(1, 0, keep[0]);
+	CHECK(gfx_get_pixel(1, 0) != keep[0]);	// not kept: the nearest
 	gfx_init(&disp);
 }
 
@@ -550,13 +584,18 @@ static void test_big_text(void)
 {
 	hal_display_t d = disp;
 	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
-	d.width = 240; d.height = 160; d.bpp = 4;	// the 240 px class in 16 colors (the frame buffer here holds 160 rows)
+	d.width = 320; d.height = 240; d.bpp = 4;	// the 240 px class in 16 colors (gfxTest is built for 240 rows)
 	d.flush_indexed = d_flush_indexed;
 	CHECK(gfx_init(&d));
 	ui_layout_init();
 	CHECK(ui_layout.small->w == (CONFIG_FONT_BIG ? 9 : 8) && ui_layout.small->h == (CONFIG_FONT_BIG ? 18 : 16));
 	CHECK(ui_layout.tiny->w == (CONFIG_FONT_BIG ? 8 : 6) && ui_layout.medium->w == 12);
 	CHECK(ui_layout.row_h == ui_layout.small->h + 6);
+	// Wide but short (220x176, large pixels): the 160 px class's fonts
+	d.width = 220; d.height = 176;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	CHECK(ui_layout.small->w == 6 && ui_layout.medium->w == 8);
 	d.width = 160; d.height = 128;
 	CHECK(gfx_init(&d));
 	ui_layout_init();
@@ -621,6 +660,34 @@ static void test_aa_text(void)
 			ink += gfx_get_pixel(x, y) == 1;
 	CHECK(ink >= full && ink < full + edge);
 	gfx_init(&disp);
+}
+
+// A full frame goes out in bands of at most GFX_SEND_ROWS, ending on a multiple of it, with the rest hook after each:
+// the UI task lets the idle task in there, as one frame of a large panel outlasts the hang check while DMR TX keeps
+// the CPU busy (core/ui/ui.c ui_rest)
+static void test_flush_bands(void)
+{
+	hal_display_t d = disp;
+	d.width = 160; d.height = 120;
+	d.bpp = 16;	// a fill in a new color changes the 16-color palette, and with it every row
+	CHECK(gfx_init(&d));
+	gfx_fill(0, 0, 160, 120, 0x0000);
+	gfx_set_rest(d_rest);
+	gfx_invalidate();
+	flushes = flushed_rows = rests = band_max = band_misaligned = 0;
+	gfx_flush();
+	CHECK(flushed_rows == 120 && flushes == (120 + GFX_SEND_ROWS - 1) / GFX_SEND_ROWS);
+	CHECK(rests == flushes && band_max == GFX_SEND_ROWS && band_misaligned == 0);
+	// A changed band that starts mid-way: its first piece ends on the next boundary, its last where the band does
+	gfx_fill(0, GFX_SEND_ROWS / 2, 10, GFX_SEND_ROWS, 0xFFFF);
+	flushes = flushed_rows = rests = band_max = band_misaligned = 0;
+	gfx_flush();
+	CHECK(flushed_rows == GFX_SEND_ROWS && flushes == 2 && rests == 2 && band_misaligned == 1);
+	gfx_set_rest(NULL);
+	flushes = rests = 0;
+	gfx_invalidate();
+	gfx_flush();
+	CHECK(flushes > 0 && rests == 0);
 }
 
 // The UI task's pacing while a capture holds redraws: it waits a frame each pass rather than spinning with a wait of 0,
@@ -706,6 +773,48 @@ static void test_cjk_layout(void)
 #endif
 
 #if CONFIG_LANG_ZH
+// A text page's "Label: value" lines show the label dim, and a CJK catalog's labels end with the fullwidth colon
+// (U+FF1A): About's Chinese labels were drawn bright, as if they were values. The rule is the ASCII one: the colon
+// followed by a space or the line's end, so "NXDN：在..." (a message, no space) stays one bright line
+static void test_cjk_text_page_labels(void)
+{
+	radio_view_t v;
+	ui_state_t s;
+	uint16_t first = 0;
+	CHECK(gfx_init(&disp));
+	uint8_t zh = lang_find('z' << 8 | 'h');
+	CHECK(lang_set(zh));
+	ui_layout_init();
+	ui_theme_set(0);
+	base_view(&v);
+	memset(&s, 0, sizeof s);
+	ui_draw_text_page(&v, &s, "About", "\xE5\x9B\xBA\xE4\xBB\xB6\xEF\xBC\x9A Crucible\n"	// 固件： Crucible
+		"MCU: STM32\n" "NXDN\xEF\xBC\x9A\xE5\x9C\xA8\n", &first, true);	// NXDN：在
+	const font_t *f = ui_layout.tiny;
+	int lab_w = 3 * CJK_FONT_W;	// 固件：
+	// count a row's pixels of each color in [x0, x1)
+	unsigned n[3][2] = { { 0 } };
+	for (int row = 0; row < 3; row++) {
+		int x1 = row == 1 ? 4 * f->w : lab_w;	// "MCU:" or the first three characters
+		for (int y = row * f->h; y < (row + 1) * f->h; y++)
+			for (int x = 0; x < x1; x++) {
+				color_t c = gfx_get_pixel(x, y);
+				n[row][0] += c == ui_col.dim;
+				n[row][1] += c == ui_col.fg;
+			}
+	}
+	CHECK(ui_col.dim != ui_col.fg);
+	// dim text never makes a fully bright pixel (an anti-aliased edge may blend to the dim color, so only bright counts)
+	CHECK(n[0][0] > 0 && n[0][1] == 0);	// 固件： dim
+	CHECK(n[1][0] > 0 && n[1][1] == 0);	// MCU: dim, as before
+	CHECK(n[2][1] > 0);			// NXDN：在 bright: no space after the colon
+	CHECK(lang_set(LANG_ENGLISH));
+	gfx_init(&disp);
+	ui_layout_init();
+}
+#endif
+
+#if CONFIG_LANG_ZH
 // ui_text_cells and sb_cut_text with a CJK catalog: a CJK character is two display cells, and a cut never splits one.
 // A Chinese name the talk line must truncate stays whole or drops whole
 static void test_text_cells(void)
@@ -763,6 +872,7 @@ int main(void)
 	mkdir("out", 0755);
 #if CONFIG_LANG_ZH
 	test_text_cells();
+	test_cjk_text_page_labels();
 #else
 	// without a CJK catalog the text layer draws each UTF-8 byte as one Latin-1 character: a 3-byte one is three cells
 	CHECK(ui_text_cells("\xE4\xB8\xAD") == 3);
@@ -846,7 +956,7 @@ int main(void)
 	ui_draw_home(&v, &s);
 	flushes = flushed_rows = 0;
 	gfx_flush();
-	CHECK(flushes == 1 && flushed_rows == 120);
+	CHECK(flushes == (120 + GFX_SEND_ROWS - 1) / GFX_SEND_ROWS && flushed_rows == 120);
 	ui_draw_home(&v, &s);
 	flushes = flushed_rows = 0;
 	gfx_flush();
@@ -855,7 +965,7 @@ int main(void)
 	ui_draw_home(&v, &s);
 	flushes = flushed_rows = 0;
 	gfx_flush();
-	CHECK(flushes == 1 && flushed_rows > 0 && flushed_rows <= ui_layout.strip_h);
+	CHECK(flushes >= 1 && flushed_rows > 0 && flushed_rows <= ui_layout.strip_h);
 #if CONFIG_NET_WEBCTL
 	// The web control's copy: the rows that changed, kept until taken; not readable while a frame is drawn
 	uint32_t seq, seq2;
@@ -931,6 +1041,7 @@ int main(void)
 	test_aa_text();
 	test_splash_footer();
 	test_pass_wait();
+	test_flush_bands();
 	test_idle_pill_contrast();
 	test_big_text();
 	test_hc_strip_white();

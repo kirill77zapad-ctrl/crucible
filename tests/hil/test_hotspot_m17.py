@@ -12,7 +12,7 @@ import pytest
 
 from rfoundry_hil import skip
 
-GET_VERSION, GET_STATUS, SET_CONFIG, SET_MODE = 0x00, 0x01, 0x02, 0x03
+from mmdvm_cmd import GET_VERSION, GET_STATUS, SET_CONFIG, SET_MODE
 
 
 def config(modes):

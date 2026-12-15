@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The AnyRoad (TYT / Baofeng STM32) DFU bootloader over WebUSB. Protocol: docs/spec/hardware-dm1701.md 15.1-15.3, as
 // tools/rfoundry/rfoundry/dfu.py drives it: only the plan's sectors are erased and written, each 1024-byte block
 // XORed with the model key (every sector starts a multiple of 1024 bytes after the application base, so each block
@@ -124,32 +125,35 @@ export class Dfu {
 // ---------------------------------------------------------------------------------------------------------------
 // WebUSB
 
-// The radio's own firmware, switched on normally, is a DFU device with the bootloader's IDs and strings, but erasing
-// or writing through it can reach the bootloader's sectors (hardware-dm1701.md 15.1). names: the DFU interface strings,
-// alt 0 first. A board with a declared bootloader layout (dfu_layout) accepts only that; any other refuses a layout
-// that shows only the bootloader's sectors (from 0x08000000, at most BOOT_AREA bytes), as every original firmware's
-// does. A bootloader shows the application area, so one that listed the whole flash would still pass. The same rule
-// as rfoundry's dfu.normal_mode.
+// The original firmware and loader share USB IDs. Only alt 0 on the claimed DFU interface can establish the
+// mode. A secondary SPI layout (or an interface of another class) tells us nothing about what a class write will do.
 const BOOT_AREA = 0xC000;
 const UNIT = { K: 1024, M: 1024 * 1024 };
-// The first region of a DfuSe interface string ("@name /0xADDR/NN*SSSKg,..."): [start, bytes], null if it has none
+const normalSpace = (name) => (name || "").trim().replace(/\s+/g, " ");
+
 export function dfuRegion(name) {
-	const m = /\/0x([0-9a-f]+)\/([^/]*)/i.exec(name || "");
+	const m = /^@[^/]+\/0x([0-9a-f]{8})\/([^/]+)$/i.exec(normalSpace(name));
 	if (!m) return null;
 	let bytes = 0;
-	for (const [, n, size, unit] of m[2].matchAll(/(\d+)\*(\d+)\s*([KM]?)/g)) bytes += Number(n) * Number(size) * (UNIT[unit] || 1);
+	for (const sector of m[2].split(",")) {
+		const size = /^([0-9]{1,2})\*([0-9]{1,3})\s*([BKM]?)[a-g]$/i.exec(sector.trim());
+		if (!size || !Number(size[1]) || !Number(size[2])) return null;
+		bytes += Number(size[1]) * Number(size[2]) * (UNIT[size[3].toUpperCase()] || 1);
+	}
 	return [parseInt(m[1], 16), bytes];
 }
 
-export function normalMode(names, board) {
-	const norm = (n) => (n || "").split(/\s+/).filter(Boolean).join(" ");
-	const got = names.filter(Boolean).map(norm);
-	if (!got.length) return false;
-	if (board?.dfu_layout) return got[0] !== norm(board.dfu_layout);
-	return got.some((n) => {
-		const r = dfuRegion(n);
-		return !!r && r[0] === 0x08000000 && r[1] <= BOOT_AREA;
-	});
+export function dfuMode(primary, board) {
+	const name = normalSpace(primary);
+	if (!name) return null;
+	if (name === normalSpace(board.original_version?.interface)) return "original";
+	const region = /^@Internal Flash \//i.test(name) ? dfuRegion(name) : null;
+	if (region && region[0] === board.rom_base && region[1] <= BOOT_AREA) return "original";
+	if (board.dfu_layout) return name === normalSpace(board.dfu_layout) ? "bootloader" : null;
+	// AnyRoad boards without a recorded exact layout still need internal flash spanning the application. A geometry
+	// match establishes mode only. It cannot tell models using the same bootloader apart.
+	if (region && [board.rom_base, board.app_base].includes(region[0]) && region[0] + region[1] === board.flash_end) return "bootloader";
+	return null;
 }
 
 export class NormalModeError extends DfuError {
@@ -174,44 +178,112 @@ function timed(promise, what, ms) {
 	return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
+async function descriptor(device, value, index, len, timeoutMs) {
+	const r = await timed(device.controlTransferIn({ requestType: "standard", recipient: "device", request: 6, value, index }, len),
+		value >> 8 === 2 ? "configuration descriptor" : "string descriptor", timeoutMs);
+	if (r.status !== "ok" || !r.data) throw new DfuError(`USB transfer ${r.status}`);
+	return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+}
+
+async function readString(device, index, timeoutMs) {
+	try {
+		const b = await descriptor(device, 0x0300 | index, 0x0409, 255, timeoutMs);
+		if (b[0] < 4 || b[0] > b.length || b[0] % 2 || b[1] !== 3) return null;
+		return new TextDecoder("utf-16le", { fatal: true }).decode(b.subarray(2, b[0]));
+	} catch (e) {
+		return null;
+	}
+}
+
+// Some hosts omit interfaceName until claim, or leave it blank entirely. Use the selected configuration's
+// iInterface for the DFU interface and alternate only. Classification uses standard requests exclusively.
+async function primaryName(device, intf, timeoutMs) {
+	const configuration = device.configuration;
+	const i = configuration.interfaces.find((entry) => entry.interfaceNumber === intf);
+	const primary = i.alternates.find((alt) => (alt.alternateSetting ?? 0) === 0 && isDfu(alt));
+	if (primary?.interfaceName) return primary.interfaceName;
+	const n = device.configurations?.findIndex((c) => c.configurationValue === configuration.configurationValue) ?? 0;
+	if (n < 0) return null;
+	try {
+		const value = 0x0200 | n;
+		const head = await descriptor(device, value, 0, 9, timeoutMs);
+		const valid = (d) => d.length >= 9 && d[0] === 9 && d[1] === 2 && d[5] === (configuration.configurationValue ?? 1);
+		if (!valid(head)) return null;
+		const len = head[2] | (head[3] << 8);
+		if (len < 9 || len > 4096) return null;
+		const d = await descriptor(device, value, 0, len, timeoutMs);
+		if (!valid(d) || d.length !== len || d[2] !== head[2] || d[3] !== head[3]) return null;
+		let index = 0, seen = false;
+		for (let o = 9; o < len; o += d[o]) {
+			if (d[o] < 2 || o + d[o] > len) return null;
+			if (d[o + 1] !== 4) continue;
+			if (d[o] < 9) return null;
+			if (d[o + 2] !== intf || d[o + 3] !== 0) continue;
+			if (seen || d[o + 5] !== 0xFE || d[o + 6] !== 0x01) return null;
+			seen = true;
+			index = d[o + 8];
+		}
+		return index ? await readString(device, index, timeoutMs) : null;
+	} catch (e) {
+		return null;
+	}
+}
+
+const isDfu = (alt) => alt.interfaceClass === 0xFE && alt.interfaceSubclass === 0x01;
+
+export class UnknownDfuModeError extends DfuError {}
+
 export class WebUsbTransport {
-	constructor(device, intf, timeoutMs = USB_TIMEOUT_MS) {
+	constructor(device, intf, timeoutMs, primary, mode) {
 		this.device = device;
 		this.intf = intf;
 		this.timeoutMs = timeoutMs;
+		this.primary = primary;
+		this.mode = mode;
 	}
 
-	static async request(board) {
+	static async request(board, opts) {
 		const [vendorId, productId] = board.dfu_ids;
 		const device = await navigator.usb.requestDevice({ filters: [{ vendorId, productId }] });
-		return WebUsbTransport.open(device, board);
+		return WebUsbTransport.open(device, board, opts);
 	}
 
-	// board: refuse the radio switched on normally before claiming anything or sending a DFU request
-	// timeoutMs: how long any one USB call may go unanswered
-	static async open(device, board = null, { timeoutMs = USB_TIMEOUT_MS } = {}) {
+	// Original version and backup may open stock firmware. Callers still check the fingerprint before sending
+	// any class request. Every ordinary install, update and restore needs positive loader evidence.
+	static async open(device, board = null, { originalRead = false, timeoutMs = USB_TIMEOUT_MS } = {}) {
+		if (board && (device.vendorId !== board.dfu_ids[0] || device.productId !== board.dfu_ids[1]))
+			throw new UnknownDfuModeError("USB identifiers do not match the selected radio");
 		await timed(device.open(), "open", timeoutMs);
-		if (device.configuration === null) await timed(device.selectConfiguration(1), "select configuration", timeoutMs);
-		const names = [];
-		for (const i of device.configuration.interfaces)
-			for (const alt of i.alternates)
-				if (alt.interfaceClass === 0xFE && alt.interfaceSubclass === 0x01) names.push(alt.interfaceName);
-		if (board && normalMode(names, board)) {
-			try { await device.close(); } catch (e) { /* gone */ }
-			throw new NormalModeError(names[0]);
-		}
-		let intf = null;
-		for (const i of device.configuration.interfaces)
-			for (const alt of i.alternates)
-				if (alt.interfaceClass === 0xFE && alt.interfaceSubclass === 0x01 && intf === null) intf = i.interfaceNumber;
-		if (intf === null) throw new DfuError("the device has no DFU interface");
 		try {
-			await timed(device.claimInterface(intf), "claim interface", timeoutMs);
+			if (device.configuration === null) await timed(device.selectConfiguration(1), "select configuration", timeoutMs);
+			const dfu = device.configuration.interfaces.filter((i) => i.alternates.some((alt) => isDfu(alt) && (alt.alternateSetting ?? 0) === 0));
+			if (dfu.length !== 1) throw new DfuError("the device has no single DFU interface with alternate 0");
+			const intf = dfu[0].interfaceNumber;
+			let primary = await primaryName(device, intf, timeoutMs);
+			let mode = board ? dfuMode(primary, board) : null;
+			if (mode === "original" && !originalRead) throw new NormalModeError(primary);
+			try {
+				await timed(device.claimInterface(intf), "claim interface", timeoutMs);
+			} catch (e) {
+				if (e instanceof DfuError) throw e;
+				throw new DfuError(`cannot open the bootloader (${e.message}). Close other programs that use the radio.`);
+			}
+			if (!primary) {
+				primary = await primaryName(device, intf, timeoutMs);
+				mode = board ? dfuMode(primary, board) : null;
+			}
+			if (board && !originalRead) {
+				if (mode === "original") throw new NormalModeError(primary);
+				if (mode !== "bootloader") throw new UnknownDfuModeError("USB descriptors did not identify update mode");
+			}
+			// The evidence above describes alternate 0. Ensure class requests will reach that same alternate.
+			if (device.configuration.interfaces.find((i) => i.interfaceNumber === intf).alternate?.alternateSetting)
+				await timed(device.selectAlternateInterface(intf, 0), "select DFU alternate", timeoutMs);
+			return new WebUsbTransport(device, intf, timeoutMs, primary, mode);
 		} catch (e) {
-			if (e instanceof DfuError) throw e;
-			throw new DfuError(`cannot open the bootloader (${e.message}). Close other programs that use the radio.`);
+			try { await timed(device.close(), "close", timeoutMs); } catch (closeError) { /* gone */ }
+			throw e;
 		}
-		return new WebUsbTransport(device, intf, timeoutMs);
 	}
 
 	async out(request, value, data) {
@@ -228,27 +300,17 @@ export class WebUsbTransport {
 		return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
 	}
 
-	async stringDescriptor(index) {
-		try {
-			const r = await timed(this.device.controlTransferIn({ requestType: "standard", recipient: "device", request: 6, value: 0x0300 | index, index: 0x0409 }, 255),
-				"string descriptor", this.timeoutMs);
-			const b = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
-			return new TextDecoder("utf-16le").decode(b.subarray(2, b[0]));
-		} catch (e) {
-			return null;
-		}
+	stringDescriptor(index) {
+		return readString(this.device, index, this.timeoutMs);
 	}
 
-	// What the bootloader shows: the strings the model fingerprint table will be built from
 	async fingerprint() {
 		const d = this.device;
-		const names = [];
-		for (const i of d.configuration.interfaces) for (const a of i.alternates) if (a.interfaceName) names.push(a.interfaceName);
 		return { string1: await this.stringDescriptor(1), manufacturer: d.manufacturerName, product: d.productName,
-			serial: d.serialNumber, version: `${d.deviceVersionMajor}.${d.deviceVersionMinor}.${d.deviceVersionSubminor}`, interfaces: names };
+			serial: d.serialNumber, version: `${d.deviceVersionMajor}.${d.deviceVersionMinor}.${d.deviceVersionSubminor}`, primary: this.primary };
 	}
 
 	async close() {
-		try { await this.device.close(); } catch (e) { /* already gone: the radio restarted */ }
+		try { await timed(this.device.close(), "close", this.timeoutMs); } catch (e) { /* already gone: the radio restarted */ }
 	}
 }

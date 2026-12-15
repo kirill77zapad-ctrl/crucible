@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The radio's original firmware version, read over WebUSB before an install, and the hardware option it settles: a
 // port of tools/rfoundry/rfoundry/origversion.py. A board that declares it (board.toml [flash.original_version],
 // flash-boards.json original_version) has revisions RadioFoundry can't tell apart while it runs, and its original
@@ -37,7 +38,7 @@ export function answerKind(data) {
 
 const norm = (x) => String(x || "").split(/\s+/).filter(Boolean).join(" ");
 
-// Whether a DFU device's interface strings (dfu.js fingerprint().interfaces) are the original firmware's, running
+// Whether the supplied DFU interface strings are the original firmware's, running
 // normally (spaces not counted). False for the bootloader's and for strings the browser didn't give
 export function runsOriginal(spec, interfaces) {
 	const want = norm(spec?.interface);

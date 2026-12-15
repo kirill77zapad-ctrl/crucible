@@ -2,12 +2,12 @@
 # Copyright (c) 2026 David Behnke
 # The install card's words for this radio (tools/crucible_site.py install_card, ADR 001 revision 2). Its two images
 # differ by the power class, which the radio cannot check (board.toml flash.notice): the Version step says so
-version_notice = "CAUTION: Select 10 W only if the label on the radio or its box shows 10 W. The installer cannot find an incorrect selection."
+version_notice = "Choose 5 W or 10 W using the output wattage printed on the radio. Plus models come in both wattages."
 need = [
 	{ text = "The programming cable of the radio", note = "A charging cable cannot send data." },
 	{ text = "A charged battery", note = "Charge the battery to more than half." },
 	{ text = "The TYT or Retevis firmware file", note = "Version 18.03 to 219.74. A 5 W or a 10 W file gives the voice codec. The Firmware file step shows each accepted version." },
 ]
 problems = [
-	{ text = "The screen light or transmit does not operate correctly.", note = "You selected the incorrect power class. Do the install again and select the other one." },
+	{ text = "The screen light or transmit does not operate correctly.", note = "Check the output wattage printed on the radio. If it differs from the installed image, install the image for the wattage on the label." },
 ]

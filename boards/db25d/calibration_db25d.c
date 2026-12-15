@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DB25-D PRO factory calibration, the stock "TUNE" page (docs/spec/hardware-db25d.md 6.1 - 6.4): PA drive, RX front-end
 // tuning, TX center and modulation, TX switching delays, squelch thresholds.
 //
 // Two copies exist, one in NAND and one in program flash. The higher save counter wins, as in the stock firmware, and
 // nothing is ever written back. The chosen page is copied into RAM, so the lookups below cost no flash access. Only the
-// NAND copy's header is read before the choice.
+// NAND copy's header is read before the choice. A person's own PA rows (power tuning, pa_tune_db25d.c) are laid over
+// the page's two PA tables here; the page itself never changes.
 #include <string.h>
 #include "db25d.h"
 #include "radio/cal_curve.h"
@@ -43,6 +45,8 @@ static const uint32_t segments_vhf[DB25D_CAL_POINTS - 1] = {
 };
 
 static uint8_t page[DB25D_CAL_LEN];
+// Own PA rows per band (DB25D_PA_VHF, DB25D_PA_UHF): low then high, DB25D_CAL_POINTS each, 0 = the page's value
+static const uint16_t *pa_own[2];
 static bool valid;
 static db25d_cal_source_t source;
 static uint32_t counter;
@@ -122,14 +126,20 @@ static int32_t entry(const uint8_t *table, uint8_t p, uint8_t size, bool byte)
 	return byte ? e[0] : rd16(e);
 }
 
-// 6.2: flat at and below point 1, linear between the two points around hz, rounded half up; point 8 above point 8
-static int32_t interpolate(uint32_t hz, const uint8_t *table, uint8_t size, bool byte)
+// 6.2: flat at and below point 1, linear between the two points around hz, rounded half up; point 8 above point 8.
+// own (DB25D_CAL_POINTS values, 0 = the page's) takes the place of the page's value at a point
+static int32_t interpolate_over(uint32_t hz, const uint8_t *table, uint8_t size, bool byte, const uint16_t *own)
 {
 	int32_t v[DB25D_CAL_POINTS];
 	for (uint8_t p = 0; p < DB25D_CAL_POINTS; p++) {
-		v[p] = entry(table, p, size, byte);
+		v[p] = own != NULL && own[p] != 0u ? own[p] : entry(table, p, size, byte);
 	}
 	return cal_curve_at(is_vhf(hz) ? points_vhf : points_uhf, v, DB25D_CAL_POINTS, hz, CAL_CURVE_ROUND);
+}
+
+static int32_t interpolate(uint32_t hz, const uint8_t *table, uint8_t size, bool byte)
+{
+	return interpolate_over(hz, table, size, byte, NULL);
 }
 
 uint16_t db25d_cal_pa(uint32_t hz, bool high)
@@ -137,9 +147,37 @@ uint16_t db25d_cal_pa(uint32_t hz, bool high)
 	if (!valid) {
 		return 0;
 	}
-	int32_t v = interpolate(hz, at(hz, high ? OFF_PA_HIGH : OFF_PA_LOW), 2, false);
+	const uint16_t *own = pa_own[is_vhf(hz) ? DB25D_PA_VHF : DB25D_PA_UHF];
+	int32_t v = interpolate_over(hz, at(hz, high ? OFF_PA_HIGH : OFF_PA_LOW), 2, false,
+		own != NULL ? own + (high ? DB25D_CAL_POINTS : 0u) : NULL);
 	// 0 or an erased 0xFFFF is no calibration; anything above the DAC's range isn't one either
 	return v > 0 && v <= (int32_t)DAC_MAX ? (uint16_t)v : 0;
+}
+
+const uint32_t *db25d_cal_points(uint8_t band)
+{
+	return band == DB25D_PA_VHF ? points_vhf : points_uhf;
+}
+
+bool db25d_cal_pa_factory(uint8_t band, uint8_t row, uint8_t point, uint16_t *v)
+{
+	if (!valid || band > DB25D_PA_UHF || row >= DB25D_PA_ROWS || point >= DB25D_CAL_POINTS) {
+		return false;
+	}
+	const uint8_t *t = page + (row != 0u ? OFF_PA_HIGH : OFF_PA_LOW) + (band == DB25D_PA_VHF ? HALF : 0u);
+	int32_t e = entry(t, point, 2, false);
+	if (e <= 0 || e > (int32_t)DAC_MAX) {
+		return false;	// as db25d_cal_pa: 0, erased or past the DAC is no calibration
+	}
+	*v = (uint16_t)e;
+	return true;
+}
+
+void db25d_cal_pa_own(uint8_t band, const uint16_t *own)
+{
+	if (band <= DB25D_PA_UHF) {
+		pa_own[band] = own;
+	}
 }
 
 bool db25d_cal_tx_plan(uint32_t hz, bool high, uint8_t drive_pct, db25d_tx_plan_t *p)

@@ -16,6 +16,8 @@
 #include "sim/dmr_sim_modem.h"
 #include "settings/settings.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
+#include "debuglink/debuglink.h"
+#include "debuglink/dl_frame.h"
 
 static int failures;
 static int checks;
@@ -367,26 +369,26 @@ static void test_survey_window(void)
 static void test_survey_jitter_and_rotation(void)
 {
 	roam_t r;
-	// 12 sites, beacons up to 400 ms early or late: the schedule holds, every site gets measured in turn
-	int16_t lv[12];
-	for (int i = 0; i < 12; i++) {
+	// At capacity, every site still gets measured in turn with beacons up to 400 ms early or late.
+	int16_t lv[ROAM_SITES_MAX];
+	for (int i = 0; i < ROAM_SITES_MAX; i++) {
 		lv[i] = (int16_t)(-80 - i);
 	}
 	roam_init(&r, &cfg_sync);
-	bs_window(12, 5000, lv, 400);
-	sites_n(&r, 12, 0, 1000);
-	uint32_t t = drive(&r, 1000, 10 * 60000, 0);
+	bs_window(ROAM_SITES_MAX, 5000, lv, 400);
+	sites_n(&r, ROAM_SITES_MAX, 0, 1000);
+	uint32_t t = drive(&r, 1000, 20 * 60000, 0);
 	CHECK(roam_window(&r, t, NULL) && r.win_conf >= 2);
 	int measured = 0;
-	for (int i = 1; i < 12; i++) {
+	for (int i = 1; i < ROAM_SITES_MAX; i++) {
 		measured += r.site[i].surv_ms != 0 && iabs_t(r.site[i].surv_dbm - lv[i]) <= 1;
 	}
-	CHECK(measured == 11);
-	for (int i = 1; i < 12; i++) {
+	CHECK(measured == ROAM_SITES_MAX - 1);
+	for (int i = 1; i < ROAM_SITES_MAX; i++) {
 		CHECK(roam_site_fresh(&r, (uint8_t)i, t));
 	}
 	CHECK(st_away.away_max <= 4000);
-	CHECK(r.surveys >= 3);		// 11 sites over windows of about 9
+	CHECK(r.surveys >= 3);
 }
 
 static void test_survey_weak_confirm(void)
@@ -718,7 +720,7 @@ const board_t board = {
 };
 
 // ---- fake codeplug: one zone ----
-#define NCH 8
+#define NCH 34
 static channel_t chans[NCH + 1];
 static bool used[NCH + 1];
 static zone_t zone;
@@ -855,9 +857,12 @@ static void site(int i, int16_t dbm, bool beacon)
 
 static radio_sm_t sm;
 
+void radio_get_settings(radio_settings_t *out) { *out = sm.set; }
+void radio_with_roam_detail(void (*fn)(const radio_roam_detail_t *, void *), void *ctx) { fn(&radio_roamd, ctx); }
+
 static void req2(uint8_t type, int32_t arg, uint32_t arg2)
 {
-	radio_req_t r = { type, arg, arg2 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2 };
 	radio_sm_request(&sm, &r, now);
 }
 static void req(uint8_t type, int32_t arg) { req2(type, arg, 0); }
@@ -920,14 +925,11 @@ static void run(uint32_t ms)
 #define RD (&radio_roamd)
 static uint16_t on_ch(void) { return sm.view.vfo ? 0 : sm.view.channel_number; }
 
-static void start(bool zone_on)
+static void start_radio(bool zone_on)
 {
 	ambeVoiceStop();
 	memset(&aud, 0, sizeof(aud));
 	sim_reset();
-	memset(&hw, 0, sizeof(hw));
-	setup_codeplug();
-	setup_repeaters();
 	now = 1000;
 	settings_init();
 	radio_sm_init(&sm, now);
@@ -938,6 +940,14 @@ static void start(bool zone_on)
 		req(RREQ_ROAM, RROAM_ZONE_ON);
 		run(50);
 	}
+}
+
+static void start(bool zone_on)
+{
+	memset(&hw, 0, sizeof(hw));
+	setup_codeplug();
+	setup_repeaters();
+	start_radio(zone_on);
 }
 
 static void set_probe(radio_settings_t *s) { s->roam_probe = 1; }
@@ -1017,6 +1027,53 @@ static void test_sites_and_zone_flag(void)
 	radio_sm_init(&sm, now);
 	run(200);
 	CHECK(RV->zone_on);
+}
+
+static void test_large_roam_zone(void)
+{
+	memset(&hw, 0, sizeof(hw));
+	setup_codeplug();
+	zone.count = 18;
+	for (uint16_t i = 0; i < NCH; i++) {
+		uint32_t rx = 438500000u + i * 25000u;
+		add(i + 1, "Site", rx, rx - 5000000u, RADIO_MODE_DMR, 1);
+		zone.channels[i] = i + 1;
+	}
+	hw.rpt[A] = (rpt_t){ .out_hz = chans[18].rx_hz, .cc = 1, .rssi_dbm = -80, .beacon = true };
+	start_radio(true);
+	CHECK(RV->sites == 18 && RD->site_number[17] == 18);
+	req(RREQ_ROAM, RROAM_NOW);
+	until_search(ROAM_QUIET_MS + 100);
+	until_watch(18 * (ROAM_SETTLE_MS + ROAM_LISTEN_MS) + 1000);
+	CHECK(RV->state == ROAM_WATCH && on_ch() == 18 && RV->site == 17 && RD->probes == 0);
+	char text[DL_REPLY_MAX - 6 - 16];
+	dl_text_t t;
+	dl_text_init(&t, text, sizeof(text));
+	dl_text(&t, "section=roam\n");
+	debuglink_view_roam(&sm.view, &t);
+	CHECK(strstr(text, "site.15=16:") != NULL && strstr(text, "surv.0=") != NULL);
+	CHECK(strstr(text, "site.16=") == NULL && strstr(text, "surv.16=") == NULL);
+	dl_text_init(&t, text, sizeof(text));
+	dl_text(&t, "section=roam_extra\n");
+	debuglink_view_roam_extra(&sm.view, &t);
+	CHECK(!t.full && strstr(text, "site.16=17:") != NULL && strstr(text, "site.17=18:") != NULL);
+	CHECK(strstr(text, "surv.16=") != NULL && strstr(text, "surv.17=") != NULL);
+	CHECK(strstr(text, "site.15=") == NULL && strstr(text, "surv.15=") == NULL && strstr(text, "site.18=") == NULL);
+
+	zone.count = NCH;
+	start_radio(true);
+	CHECK(RV->sites == 32 && RD->site_number[31] == 32);
+	dl_text_init(&t, text, sizeof(text));
+	dl_text(&t, "section=roam_extra\n");
+	debuglink_view_roam_extra(&sm.view, &t);
+	CHECK(!t.full && strstr(text, "site.31=32:0\n") != NULL && strstr(text, "surv.31=0:-1:-1:0\n") != NULL);
+	// The flag must narrow the candidates before the cap is applied.
+	chans[33].roam = chans[34].roam = true;
+	start_radio(true);
+	req(RREQ_ZONE_POS, 32);
+	run(100);
+	CHECK(RV->state == ROAM_WATCH && RV->sites == 2 && RV->home == 0);
+	CHECK(RD->site_number[0] == 33 && RD->site_number[1] == 34);
 }
 
 // Site A fades; B and C are heard (C stronger), D louder still but with another color code
@@ -1363,7 +1420,7 @@ static void test_rc_survey(void)
 	run(5000);
 	CHECK(sm.roam.state == ROAM_WATCH && on_ch() == 1 && RD->surveys == 1);
 	CHECK(RD->site_surv[1] == -80 && RD->site_surv[2] == -95 && RD->site_surv[3] == 0);
-	CHECK((RD->site_fresh16 & 0x6) == 0x6);
+	CHECK((RD->site_fresh & 0x6) == 0x6);
 	run(3 * 60000);
 	CHECK(RD->site_age_s[3] != 0xFFFF && RD->site_surv[3] == 0);	// D: missed twice, "not heard"
 	CHECK(hw.tx_calls == 0 && RD->searches == 0 && RV->roams == 0);	// listening only
@@ -1467,6 +1524,7 @@ int main(void)
 	test_survey_discovery();
 	test_survey_defaults_off_without_beacons();
 	test_sites_and_zone_flag();
+	test_large_roam_zone();
 	test_weak_roams_to_strongest();
 	test_hysteresis_stays();
 	test_block_list();

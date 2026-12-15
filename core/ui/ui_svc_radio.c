@@ -8,6 +8,7 @@
 #include "ui_svc.h"
 #include "board.h"
 #include "hal_time.h"
+#include "radio/speaker_out.h"
 #include "radio/radio.h"
 #include "radio/beep.h"
 #include "radio/vibe.h"
@@ -18,6 +19,10 @@
 #include "codeplug/codeplug_modes.h"	// channel kinds: a trunked one is never watched
 #include "input/input.h"
 #include "settings/settings.h"
+#include "fmt.h"
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_play.h"
+#endif
 #include "radio/digital_agc.h"
 #include "audio/mic_auto.h"
 #include <string.h>
@@ -99,7 +104,7 @@ bool ui_svc_monitor(bool on)
 #if CONFIG_VOX
 // VOX on every FM channel, or off (radio_settings_t.vox; saved by the radio core). view.vox_on says whether it listens.
 // False on a radio that can't measure the mic (no mic_level): the radio core would never key, so "VOX on" would be wrong
-bool ui_svc_vox(bool on)
+__attribute__((noinline)) bool ui_svc_vox(bool on)	// its copy of the settings stays off the Quick key's frame
 {
 	if (on && (board.power == NULL || board.power->mic_level == NULL)) {
 		return false;
@@ -117,7 +122,7 @@ bool ui_svc_vox(bool on)
 // Outside the DMR block: an FM-only build has a VFO too, and the weak stub would refuse every copy as "no VFO"
 uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
-	radio_vfo_copy_t r = radio_vfo_copy_check(&v->ch, v->vfo);
+	radio_vfo_copy_t r = radio_vfo_copy_check(v);
 	if (r == VFO_COPY_OK) {
 		radio_req_vfo_copy();
 	}
@@ -195,34 +200,35 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 
 bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan)
 {
-	radio_ysf_settings_t s;
-
 	if (dgid > RADIO_YSF_DGID_MAX)
 		return false;
-	radio_ysf_settings(&s);
+	radio_ysf_settings_t s = { 0 };
+	uint32_t target = radio_get_selected_vfo_memory(RADIO_MODE_YSF, NULL);
+	uint32_t fields;
 	if (chan == 0) {
 		s.tx_dgid = dgid;
 		s.rx_dgid = dgid;
+		fields = RADIO_AIR_FIELD(radio_ysf_settings_t, tx_dgid) | RADIO_AIR_FIELD(radio_ysf_settings_t, rx_dgid);
 	} else {
 		s.temp_chan = chan;
 		s.temp_dgid = dgid;
+		fields = RADIO_AIR_FIELD(radio_ysf_settings_t, temp_chan) | RADIO_AIR_FIELD(radio_ysf_settings_t, temp_dgid);
 	}
-	radio_req_ysf_settings(&s);
+	radio_req_ysf_settings(&s, target, fields | RADIO_AIR_SELECTED | RADIO_AIR_TEMPORARY);
 	return true;
 }
 
-bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)
+__attribute__((noinline)) bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)
 {
-	radio_ysf_settings_t s;
-
 	if (voice > YSF_CP_VOICE_VD1 || (!CONFIG_YSF_VW && voice == YSF_CP_VOICE_VW))
 		return false;
 	if (chan == 0)
-		return ui_svc_setting_set(UI_SET_YSF_VOICE, voice);	// the VFO's sticks, as the Settings row
-	radio_ysf_settings(&s);
-	s.temp_voice_chan = chan;
-	s.temp_voice = voice;
-	radio_req_ysf_settings(&s);
+		return ui_svc_setting_set(UI_SET_YSF_VOICE, voice);
+	radio_ysf_settings_t s = { .temp_voice_chan = chan, .temp_voice = voice };
+	uint32_t target = radio_get_selected_vfo_memory(RADIO_MODE_YSF, NULL);
+	uint32_t edit = RADIO_AIR_FIELD(radio_ysf_settings_t, temp_voice_chan) |
+			RADIO_AIR_FIELD(radio_ysf_settings_t, temp_voice) | RADIO_AIR_SELECTED | RADIO_AIR_TEMPORARY;
+	radio_req_ysf_settings(&s, target, edit);
 	return true;
 }
 
@@ -317,6 +323,7 @@ uint32_t ui_svc_feat_radio(void)
 	       (knob ? UI_FEAT_VOLUME_KNOB : 0) |
 	       (radio_bcast_capable() ? UI_FEAT_BCAST : 0) | (CONFIG_POSITION && board_has_gps() ? UI_FEAT_GPS : 0) |
 	       (ref_trim_available() ? UI_FEAT_REF_TRIM : 0) |
+	       (speaker_out_available() != 0 ? UI_FEAT_SPEAKER_SELECT : 0) |
 #if CONFIG_P25
 	       (radio_p25_fits() ? UI_FEAT_P25 : 0) |
 #endif
@@ -341,14 +348,17 @@ uint32_t ui_svc_feat_radio(void)
 // unit stays a call for now: the radio default holds a group); DEFAULT goes back to the stored talk group
 static bool nxdn_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
-	radio_nxdn_settings_t n;
+	radio_vfo_memory_t memory;
+	radio_nxdn_settings_t n = { 0 };
 	uint16_t dst;
 
-	radio_nxdn_settings(&n);
+	uint32_t target = radio_get_selected_vfo_memory(RADIO_MODE_NXDN, &memory);
+	uint32_t edit = RADIO_AIR_FIELD(radio_nxdn_settings_t, tx_dst) |
+			RADIO_AIR_FIELD(radio_nxdn_settings_t, unit_call) | RADIO_AIR_SELECTED | RADIO_AIR_TEMPORARY;
 	if (life == UI_TALK_DEFAULT) {
-		n.tx_dst = (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG);
-		n.unit_call = false;
-		radio_req_nxdn_settings(&n);
+		n.tx_dst = target != 0 ? memory.air.nxdn.settings.tx_dst : (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG);
+		n.unit_call = target != 0 && memory.air.nxdn.settings.unit_call;
+		radio_req_nxdn_settings(&n, target, edit);
 		return true;
 	}
 	if ((life != UI_TALK_TEMPORARY && life != UI_TALK_PERMANENT) || !ui_nxdn_talk_id(id, &dst))
@@ -357,7 +367,7 @@ static bool nxdn_talk_to(uint32_t id, bool private_call, uint8_t life)
 		return ui_svc_setting_set(UI_SET_NXDN_TG, dst);	// stored, and in force at once
 	n.tx_dst = dst;
 	n.unit_call = private_call;
-	radio_req_nxdn_settings(&n);
+	radio_req_nxdn_settings(&n, target, edit);
 	return true;
 }
 #endif
@@ -368,14 +378,17 @@ static bool nxdn_talk_to(uint32_t id, bool private_call, uint8_t life)
 // back to the stored talk group (ADR 009 3.7, 7)
 static bool p25_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
-	radio_p25_settings_t p;
+	radio_vfo_memory_t memory;
+	radio_p25_settings_t p = { 0 };
 	uint32_t dst;
 
-	radio_p25_settings(&p);
+	uint32_t target = radio_get_selected_vfo_memory(RADIO_MODE_P25, &memory);
+	uint32_t edit = RADIO_AIR_FIELD(radio_p25_settings_t, tx_dst) |
+			RADIO_AIR_FIELD(radio_p25_settings_t, unit_call) | RADIO_AIR_SELECTED | RADIO_AIR_TEMPORARY;
 	if (life == UI_TALK_DEFAULT) {
-		p.tx_dst = (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
-		p.unit_call = false;
-		radio_req_p25_settings(&p);
+		p.tx_dst = target != 0 ? memory.air.p25.tx_dst : (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
+		p.unit_call = target != 0 && memory.air.p25.unit_call;
+		radio_req_p25_settings(&p, target, edit);
 		return true;
 	}
 	if ((life != UI_TALK_TEMPORARY && life != UI_TALK_PERMANENT) || !ui_p25_talk_id(id, private_call, &dst))
@@ -386,7 +399,7 @@ static bool p25_talk_to(uint32_t id, bool private_call, uint8_t life)
 		return ui_svc_setting_set(UI_SET_P25_TG, (int32_t)dst);	// stored, and in force at once
 	p.tx_dst = dst;
 	p.unit_call = private_call;
-	radio_req_p25_settings(&p);
+	radio_req_p25_settings(&p, target, edit);
 	return true;
 }
 #endif
@@ -440,6 +453,11 @@ bool ui_svc_scan_skip(void)
 	radio_req_scan(RSCAN_NUISANCE);
 	return true;
 }
+
+void ui_svc_scan_last_heard(void)
+{
+	radio_req_scan(RSCAN_LAST_HEARD);
+}
 #endif
 
 #if CONFIG_DUAL_WATCH
@@ -491,18 +509,15 @@ uint8_t ui_svc_receivers(void)
 }
 
 // Each pane's own receiver: the main one on the selected pane, the second on the other. False while the second
-// receiver doesn't have its channel (down, or not yet): the screens then show the main receiver alone
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out)
+// receiver doesn't have its channel (down, or not yet): the screens then show the main receiver alone. The main
+// receiver's state comes from the UI task's own copy of the view (v), not a fresh one: a second copy here is 700 bytes
+// of RAM, and the UI's is renewed at every view change
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 {
-	radio_view_t *const v = &ui_svc_view;
 	radio_dual_ref_t ref[2];
 	uint8_t sel, at;
 	memset(out, 0, sizeof(*out));
-	if (board.rx2 == NULL || pane > 1 || !radio_get_dual(ref, &sel, &at)) {
-		return false;
-	}
-	radio_get_view(v);
-	if (!v->rx2) {
+	if (board.rx2 == NULL || pane > 1 || !radio_get_dual(ref, &sel, &at) || !v->rx2) {
 		return false;
 	}
 	if (pane == sel) {
@@ -558,6 +573,39 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out)
 #endif
 
 #if CONFIG_BEEP
+void ui_svc_say(uint8_t what)
+{
+	radio_req_say(what, 0);
+}
+#endif
+
+#if CONFIG_VOICE_PROMPTS
+void ui_svc_say_text(uint32_t seq)
+{
+	radio_req_say(RADIO_SAY_TEXT, seq);
+}
+
+void ui_svc_say_stop(void)
+{
+	if (voice_busy()) {
+		voice_stop();
+	}
+}
+
+bool ui_svc_voice_pack(char *out, size_t len)
+{
+	const voice_pack_t *p = voice_play_pack();
+	if (p == NULL) {
+		return false;
+	}
+	sbuf_t b;
+	sb_init(&b, out, len);
+	sb_str(&b, p->lang);
+	sb_chr(&b, ' ');
+	sb_u32(&b, p->version, 1);
+	return true;
+}
+
 void ui_svc_beep(uint8_t beep)
 {
 	static const uint8_t map[] = {
@@ -643,7 +691,7 @@ static void mic_input_apply(void)
 	if (board.radio == NULL || board.radio->mic_input == NULL)
 		return;
 	bool on = CONFIG_MIC_AUTO && ui_svc_setting_get(UI_SET_MIC_AUTO) != 0;
-	int8_t step = (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
+	int8_t step = (int8_t)(ui_svc_setting_get(UI_SET_MIC_INPUT) + HAL_MIC_INPUT_DEFAULT);
 #if CONFIG_MIC_AUTO
 	if (on)
 		step = settings_mic_auto_step(SETTINGS_FIELD(mic_auto));
@@ -661,7 +709,7 @@ int8_t ui_svc_mic_level(int8_t *avg_db, bool *have_avg)
 	mic_auto_view(&v);
 	*avg_db = v.avg_db;
 	*have_avg = v.have_avg;
-	return v.on ? v.step : (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
+	return v.on ? (int8_t)(v.step - HAL_MIC_INPUT_DEFAULT) : (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
 }
 
 #if CONFIG_MIC_AUTO
@@ -690,7 +738,7 @@ void ui_svc_mic_auto_poll(bool transmitting)
 void ui_svc_mic_auto_reset(void)
 {
 #if CONFIG_MIC_AUTO
-	mic_auto_store(0);
+	mic_auto_store(HAL_MIC_INPUT_DEFAULT);
 	mic_input_apply();
 #endif
 }
@@ -785,6 +833,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		if (radio_set_ref_trim_vhf(value))
 			radio_req_retune();
 		return;
+#if CONFIG_SPEAKER_SELECT
+	case UI_SET_HANDSET_SPK:	// the hand microphone's speaker beside the radio's own (radio/speaker_out.h)
+		radio_set_speaker_out(value != 0 ? SPK_OUT_HANDSET : 0u);
+		return;
+#endif
 #if CONFIG_DMR
 	case UI_SET_MIC_AGC:
 	case UI_SET_NOISE_REDUCTION: {	// tone frames stay on (no setting)
@@ -817,6 +870,14 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		break;
 	case UI_SET_MDC_ROGER:
 		rs.fm_mdc_roger = value != 0;
+		break;
+#endif
+#if CONFIG_VOICE_PROMPTS
+	case UI_SET_VOICE_PROMPTS:	// in range: ui_svc_setting_set
+		rs.voice_level = (uint8_t)value;
+		break;
+	case UI_SET_CALLSIGNS:
+		rs.voice_phonetic = value != 0;
 		break;
 #endif
 #if CONFIG_BCAST_FM
@@ -891,6 +952,9 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.roam_probe = value != 0;
 		break;
 #endif
+	case UI_SET_BLUETOOTH:		// use the Bluetooth module or ignore it, now (not a radio core setting)
+		board_bt_enable(value != 0);
+		return;
 	case UI_SET_GPS:		// the module's power and the position sources, now (not a radio core setting)
 		board_gps_enable(value != 0);
 #if CONFIG_GPS
@@ -940,5 +1004,12 @@ void ui_svc_p25_parrot_view(p25_parrot_view_t *out)
 		out->state = state;
 		out->input_db10 = out->encoder_db10 = out->output_db10 = out->conditioned_db10 = -960;
 	}
+}
+#endif
+
+#if CONFIG_DSTAR
+bool ui_svc_dstar_last(radio_dstar_last_t *out)
+{
+	return radio_dstar_last(out);
 }
 #endif

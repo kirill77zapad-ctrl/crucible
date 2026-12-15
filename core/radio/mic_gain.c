@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Microphone gain (mic_gain.h; docs/spec/radio-features.md 3.6)
 #include "radio/mic_gain.h"
 #include "dsp/mic_gain.h"
@@ -10,7 +11,7 @@
 #include "p25/p25Voice.h"
 #endif
 
-static volatile uint8_t mic_step = MIC_GAIN_UNITY;
+static volatile uint8_t mic_step = MIC_GAIN_UNITY, fm_mic_step = MIC_GAIN_UNITY;
 #if CONFIG_P25 && CONFIG_IMBE
 static volatile uint8_t p25_step = MIC_GAIN_UNITY;
 
@@ -20,16 +21,24 @@ static bool p25_mic_gain_on_board(void)
 }
 #endif
 
+void radio_set_fm_mic_gain(uint8_t step)
+{
+	fm_mic_step = step > MIC_GAIN_STEPS ? MIC_GAIN_STEPS : step;
+	if (fm_mic_gain_on_board()) {
+		board.radio->fm_mic_gain(mic_gain_offset_db(fm_mic_step));
+	}
+}
+
 static void apply_steps(uint8_t step, bool ambe_agc)
 {
 	if (step > MIC_GAIN_STEPS) {
 		step = MIC_GAIN_STEPS;
 	}
 	mic_step = ambe_agc ? MIC_GAIN_UNITY : step;
-	bool hw = mic_gain_on_board();
-	if (hw) {
+	if (mic_gain_on_board()) {
 		board.radio->mic_gain(mic_gain_offset_db(mic_step));
 	}
+	radio_set_fm_mic_gain(step);
 #if CONFIG_DMR
 	ambeVoiceSetMicGainQ8(radio_mic_pcm_q8());
 #endif
@@ -62,6 +71,11 @@ void radio_p25_mic_gain_apply(void)
 uint8_t radio_mic_gain(void)
 {
 	return mic_step;
+}
+
+uint8_t radio_fm_mic_gain(void)
+{
+	return fm_mic_step;
 }
 
 int radio_mic_pcm_db(void)

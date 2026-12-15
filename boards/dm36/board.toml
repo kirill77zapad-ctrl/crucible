@@ -10,18 +10,20 @@ kind = "handheld"
 order = 21
 # the sixth character of the APRS tocall, APRDF6 (docs/spec/aprs.md 4.2): one per radio, never reused
 aprs_tocall = "6"
+iddb_small = "the open-firmware region ends at 0xE00000 and the MiB after it holds the voice prompt pack (hardware-dm36.md 10.3)"
 
 [docs]
 hardware = "docs/spec/hardware-dm36.md"
 
 [hardware]
 bands = "136-174 / 400-470 MHz rated, UHF tuning to 480 MHz"
-power = "4.4 W VHF / 4.1 W UHF (FCC); the levels are the factory calibration's, checked on frequency at the lowest only"
+power = "4.4 W VHF / 4.1 W UHF (FCC); five relative levels derived from the factory calibration"
 display = "2.0 inch 240x320 color, ST7789-class"
 # Shared renderer; bezel-safe insets remain unverified.
 gallery = "240x320i10x5"
 clock = { rtc = "backed", note = "RTC coin cell visible in the board photo; wiring unverified" }
 
+unconfirmed = { BT_PTT = "whether a Bluetooth module is fitted is not known (docs/spec/hardware-dm36.md)" }
 [status]
 level = "bring-up"
 summary = "Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build."
@@ -71,6 +73,12 @@ start = 0x6DC000
 end = 0x6E8000
 what = "sparse radio-owned sectors (hardware-dm36.md 10)"
 
+[[flash.protect]]
+mem = "data"
+start = 0x71F000
+end = 0x720000
+what = "power tuning records: the restore keeps the radio's own values (hardware-dm36.md 10.3)"
+
 [flash.bootloader]
 keys = "PTT and SK1 (the bottom side key)"	# confirmed on the owner's radio (2026-12-01)
 hold = ["ptt", "sk1"]
@@ -86,7 +94,7 @@ sign = "The green LED lights"
 # The universal HR_C7000 stub's board profile: the radio's backup was read through it (hardware-dm36.md 2); no
 # data flash write test region until a writable area is established (hardware-dm36.md 10)
 [flash.stub]
-id = 5
+id = 8		# 5 until 0.10.x, when an upstream board took 5; the id only tags the stub's CONFIG
 hold_power = false
 progmem = 0x100000
 tested = true		# flashed through the stub on the owner's radio (2026-12-01)

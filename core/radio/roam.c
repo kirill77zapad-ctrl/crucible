@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DMR repeater roaming engine (roam.h, docs/spec/dmr-roaming.md 4)
 #include <string.h>
 #include "radio/roam.h"
@@ -381,7 +382,7 @@ void roam_sample(roam_t *r, uint32_t now_ms, bool heard, int16_t rssi_dbm, bool 
 			r->best = rssi_dbm;
 		}
 		r->site[r->visit].heard_ms = now_ms;
-		r->heard |= (uint16_t)(1u << r->visit);
+		r->heard |= 1u << r->visit;
 		return;
 	}
 	if (r->state == ROAM_SURVEY) {
@@ -469,7 +470,7 @@ static bool next_visit(roam_t *r, uint32_t now_ms)
 {
 	for (uint8_t i = 0; i < r->count; i++) {
 		if (r->todo & (1u << i)) {
-			r->todo &= (uint16_t)~(1u << i);
+			r->todo &= ~(1u << i);
 			r->visit = i;
 			r->tuned_ms = now_ms;
 			r->best = 0;
@@ -575,7 +576,7 @@ static roam_act_t begin(roam_t *r, uint32_t now_ms)
 	bool origin_known = roam_signal(r, now_ms) != 0 && r->why != ROAM_WHY_TX_FAIL;
 	for (uint8_t i = 0; i < r->count; i++) {
 		if (i != r->cur || !origin_known) {
-			r->todo |= (uint16_t)(1u << i);
+			r->todo |= 1u << i;
 		}
 		if (i != r->cur) {
 			r->site[i].rssi_dbm = 0;	// measured afresh
@@ -615,7 +616,7 @@ static bool survey_quiet(const roam_t *r, uint32_t now_ms)
 }
 
 // The other site whose survey data is oldest (never measured first), not in the mask
-static int oldest_site(const roam_t *r, uint16_t mask)
+static int oldest_site(const roam_t *r, uint32_t mask)
 {
 	int best = -1;
 	for (uint8_t i = 0; i < r->count; i++) {
@@ -735,7 +736,7 @@ static roam_act_t try_survey(roam_t *r, uint32_t now_ms)
 			if (i < 0) {
 				break;
 			}
-			r->todo |= (uint16_t)(1u << i);
+			r->todo |= 1u << i;
 		}
 		if (r->todo == 0) {
 			return ROAM_ACT_NONE;
@@ -751,7 +752,7 @@ static roam_act_t try_survey(roam_t *r, uint32_t now_ms)
 		if (i < 0) {
 			return ROAM_ACT_NONE;
 		}
-		r->todo = (uint16_t)(1u << i);
+		r->todo = 1u << i;
 		r->vlive = false;
 		if (site_phase_known(r, (uint8_t)i, now_ms)) {
 			// Tuned in early enough for the keyup's start to be seen (it refines the schedule), half the tolerance
@@ -775,7 +776,7 @@ static roam_act_t try_survey(roam_t *r, uint32_t now_ms)
 			return ROAM_ACT_NONE;
 		}
 		r->learn_ms = now_ms;
-		r->todo = (uint16_t)(1u << i);
+	r->todo = 1u << i;
 		r->vlive = false;
 		return start_visits(r, ROAM_VISIT_DISCOVER, now_ms + ROAM_SURVEY_SETTLE_MS + p + d + ROAM_WIN_TOL_MS, now_ms);
 	}
@@ -987,7 +988,7 @@ roam_act_t roam_poll(roam_t *r, uint32_t now_ms, uint8_t blocked, bool call)
 				return ROAM_ACT_NONE;
 			}
 			r->confirms++;
-			r->todo = (uint16_t)(1u << b);
+			r->todo = 1u << b;
 			return start_visits(r, ROAM_VISIT_CONFIRM, now_ms + ROAM_SURVEY_SETTLE_MS + ROAM_CONFIRM_MS, now_ms);
 		} else {
 			return ROAM_ACT_NONE;	// waiting for it: no survey meanwhile

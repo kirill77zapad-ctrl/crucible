@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Board descriptions for flashing: flash sectors, where the application and the codec live, how the bootloader is
 reached. Read from registry.json, which tools/boards.py generates from boards/*/board.toml, the boards' board.mk and
 linker scripts (docs/dev/release.md "Sector maps"). The flashing tools (rfoundry, tools/release.py, stub/stubtool.py,
@@ -68,7 +69,7 @@ class Board:
         self.codec_layouts = {}
         self.codec_former = []
         self.codec_codes = [self.codec_code] if self.codec_code is not None else []
-        if c["id"] is None:
+        if self.codec_stock:
             # a stock-file placement (STM32): each listed stock file puts its codec where its own layout says. The board's
             # windows are the union of them all: what the image must stay out of and what keeping the codec protects. A
             # merge plans against the layout of the file it merges (merge_windows)
@@ -89,7 +90,33 @@ class Board:
             # where each file's codec code starts (its first word is the codec signature), first file first
             self.codec_codes = [self.codec_layouts[h][0][0] for h in self.codec_stock]
             self.codec_code = self.codec_codes[0]
+        # codec_tool None: the radio needs no codec in flash; the profile has no id and no windows
         self.codec = CodecProfile(c["id"], [tuple(w) for w in c["windows"]], c["installed"], c["sources"] or [])
+
+    @property
+    def variant_boards(self):
+        """{variant code: the board id whose image it runs, or None}"""
+        return {c: v[1] for c, v in self.variants.items()}
+
+    def variant_blocked(self, code):
+        """Why no installer may write RadioFoundry on this variant yet, or None"""
+        v = self.variants.get(code)
+        return v[2] if v and len(v) > 2 else None
+
+    def variant_notice(self, code):
+        """What to tell the user before installing on this variant: its notice unless the variant is supported"""
+        v = self.variants.get(code)
+        if not v or len(v) < 5 or not v[4] or v[3] == "supported":
+            return None
+        return v[4]
+
+    def variant_confirm(self, code):
+        """What the user accepts before an install on this variant ({title, points, ack}), or None"""
+        v = self.variants.get(code)
+        return v[5] if v and len(v) > 5 else None
+
+    def variant_name(self, code):
+        return self.variants[code][0] if code in self.variants else code
 
     @property
     def releasable(self):
@@ -118,9 +145,14 @@ class Board:
         with a stock-file placement (STM32) has the one id of its profile. A board with a codec slot (codec_tool
         hrc7000_codec) reports "<board>-<tag>", the tag being the build number of the stock file the slot was made from
         (<board>-049, <board>-050): every build's slot holds a working codec, so any tag counts, and
-        "<board>-unknown" (no valid slot) does not."""
-        if reported == self.codec.id:
+        "<board>-unknown" (no valid slot) does not. A board with no codec in flash, whose modem plays the voice, reports
+        the modem's version, "<chip>-<version>"; "<chip>-unknown" (no answer yet) does not count."""
+        if reported is not None and reported == self.codec.id:
             return True
+        if self.codec_tool is None and isinstance(reported, str):
+            # no codec in flash: a modem that plays the voice reports its own version, "<chip>-<version>"
+            # ("<chip>-unknown" until it answers)
+            return bool(re.fullmatch(r"[a-z0-9]+-[\w.]+", reported)) and not reported.endswith("-unknown")
         return bool(self.codec_tool == "hrc7000_codec" and isinstance(reported, str)
                     and re.fullmatch(re.escape(self.id) + r"-\d{3,5}", reported))
 
@@ -198,24 +230,50 @@ def _load():
     return {bid: Board(e) for bid, e in data["boards"].items()}
 
 
-def _warn_if_stale():
+def _warn_if_stale(registry=REGISTRY, root=None):
     """From a source tree: warn when a registry source is newer than registry.json (it was edited and not regenerated;
-    the build regenerates it, tools/boards.py check fails on it)."""
+    the build regenerates it, tools/boards.py check fails on it). A newer source alone is not enough: git writes files
+    in no set order, so a checkout can leave a board.toml newer than an up-to-date registry.json. Then the registry is
+    generated again in memory (tools/boards.py json --check) and the warning given only when its bytes differ; when they
+    are the same, registry.json's time is moved up, so the check runs once. Returns the warning, or None."""
     import glob
     import sys
-    root = os.path.normpath(os.path.join(os.path.dirname(REGISTRY), "..", "..", ".."))
+    if root is None:
+        root = os.path.normpath(os.path.join(os.path.dirname(registry), "..", "..", ".."))
     if not os.path.isfile(os.path.join(root, "tools", "boards.py")):
-        return		# the rfoundry executable or an installed package: no sources
+        return None	# the rfoundry executable or an installed package: no sources
     try:
-        built = os.path.getmtime(REGISTRY)
+        built = os.path.getmtime(registry)
         srcs = [p for pat in ("boards/*/board.toml", "boards/*/board.mk", "boards/*/*.ld", "boards/*/pins.h",
                               "platform/*/platform.toml") for p in glob.glob(os.path.join(root, pat))]
         newer = [os.path.relpath(p, root) for p in srcs if os.path.getmtime(p) > built + 1]
     except OSError:
-        return
-    if newer:
-        sys.stderr.write("rfoundry: warning: %s is older than %s; run make or tools/boards.py json --for rfoundry --out "
-                         "%s\n" % (os.path.relpath(REGISTRY, root), newer[0], os.path.relpath(REGISTRY, root)))
+        return None
+    if not newer or _registry_current(registry, root):
+        return None
+    msg = ("rfoundry: warning: %s is older than %s; run make or tools/boards.py json --for rfoundry --out %s\n"
+           % (os.path.relpath(registry, root), newer[0], os.path.relpath(registry, root)))
+    sys.stderr.write(msg)
+    return msg
+
+
+def _registry_current(registry, root):
+    """Whether tools/boards.py would write registry.json byte for byte as it is; if so, touch it. False when that can't
+    be told (no Python 3.11 for tools/boards.py, an error), so the warning stays."""
+    import subprocess
+    try:
+        py = subprocess.run([os.path.join(root, "tools", "rfoundry_python.sh")], cwd=root, capture_output=True,
+                            text=True, timeout=30, check=False).stdout.strip()
+        if not py:
+            return False
+        r = subprocess.run([py, os.path.join(root, "tools", "boards.py"), "json", "--for", "rfoundry", "--check",
+                            registry], cwd=root, capture_output=True, timeout=120, check=False)
+        if r.returncode != 0:
+            return False
+        os.utime(registry)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 BOARDS = _load()

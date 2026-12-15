@@ -105,12 +105,12 @@ flasher (`f4stub.js`) read the same layout, and their self-tests check their num
 | 0x10 | 4 | magic | `0x48533446` (bytes `F4SH`) |
 | 0x14 | 2 | layout | 1; a later layout only appends fields |
 | 0x16 | 2 | size | 16 |
-| 0x18 | 4 | stub version | 5 (`F4STUB_VERSION`, also in HELLO) |
-| 0x1C | 4 | flags | bit 0: feeds the IWDG (`F4STUB_FLAG_FEEDS_IWDG`) |
+| 0x18 | 4 | stub version | 8 (`F4STUB_VERSION`, also in HELLO) |
+| 0x1C | 4 | flags | bit 0: feeds the IWDG. Bit 1: check for distinct upper flash after the host verified it |
 
 Versions: 1 the first stub, 2 the SPI flash, 3 the header and the IWDG feeds (`F4STUB_VERSION_FEEDS_IWDG`), 4 the
 shared engine with CONFIG and the board record (section 5), 5 the SPI flash's security registers (SREAD, SWRITE), 6 the
-10 s wait for the host (section 4), 7 ESCAPE (section 5, Reads in Chrome on macOS). Stubs
+10 s wait for the host (section 4), 7 ESCAPE (section 5, Reads in Chrome on macOS), 8 upper-flash verification (section 13). Stubs
 before version 3 have no header: those bytes are code. While its IWDG runs, RadioFoundry enters a stub only when all three hold:
 the magic, a version of at least 3 and the feed flag (`f4stub_image_ok`). Otherwise ENTER is refused with reason 1
 ([debuglink.md](debuglink.md) 3.18). With the IWDG not running any stub is entered. `stubtool.py --rfoundry-enter` and the
@@ -171,7 +171,7 @@ arriving for 200 ms is dropped. The largest payload is 4104 bytes (`STUBENG_MAX_
 | `07` | SUMS | addr u32 (4 KB aligned), count u16 (1 to 820), memory u8 (optional: 0 internal flash, the default; 1 SPI flash, addresses from 0) | count x (CRC-32 u32, blank u8) |
 | `09` | READ | addr u32 (4 KB aligned), count u8 (1 to 255), compress u8, memory u8 (optional, as SUMS) | count frames, one per 4 KB block: CRC-32 u32, method u8 (0 raw, 2 blank), length u16, data. Compression is not offered; a compress request is answered raw |
 | `0D` | RESET | magic u32 | OK, then a system reset once the reply has left. It first writes RadioFoundry's restart-cause mark (`F4STUB_SOFT_MARK_ADDR`, [crash-log.md](crash-log.md) 1.3), so RadioFoundry reports a software restart |
-| `10` | ERASE | sector u8, magic u32 | OK once erased |
+| `10` | ERASE | sector u8, magic u32; or sector u16 (big endian), magic u32 for a map of more than 256 sectors | OK once erased |
 | `11` | PROGRAM | addr u32 (word aligned), 4 to 4096 bytes (whole words) | OK once programmed and read back |
 | `12` | XERASE | addr u32 (a 4 KB SPI flash sector), magic u32 | OK once erased |
 | `13` | XPROGRAM | addr u32, 1 to 4096 bytes inside one 4 KB SPI flash sector | OK once programmed and read back |
@@ -540,8 +540,8 @@ same for every target; only the HELLO name, the op magic and the board record's 
 
 | `stubeng_port_t` field | What the target gives | STM32F4 |
 |---|---|---|
-| `name`, `version`, `magic` | HELLO's first 6 bytes, the protocol version, the u32 ERASE / XERASE / SWRITE / RESET carry | `F4STUB`, 7, 0x46345342 |
-| `flash` (`stubeng_flash_t`) | internal flash: `base`, `size` (sectors that don't fit wholly don't exist), `runs` (the sector map as runs of equal sectors), `prog_unit` (PROGRAM's alignment and length unit: 4 or 8 bytes), `min_app_base` (no record opens anything below it) | 0x08000000, the flash size register, 4 x 16 KB + 64 KB + 7 x 128 KB, 4, 0x08004000 |
+| `name`, `version`, `magic` | HELLO's first 6 bytes, the protocol version, the u32 ERASE / XERASE / SWRITE / RESET carry | `F4STUB`, 8, 0x46345342 |
+| `flash` (`stubeng_flash_t`) | internal flash: `base`, `size` (sectors that don't fit wholly don't exist), `runs` (the sector map as runs of equal sectors), `prog_unit` (PROGRAM's alignment and length unit: 4 or 8 bytes), `min_app_base` (no record opens anything below it) | 0x08000000, the register or the verified size, 4 x 16 KB + 64 KB + 7 x 128 KB, 4, 0x08004000 |
 | `peek`, `npeek` | address ranges PEEK may read besides the internal flash; never peripherals | system memory and OTP, option bytes, SRAM, CCM |
 | `security`, `flags` | HELLO bytes 11 and 12 (the target's bits below 0x80; the engine adds bit 7, configured) | RDP byte; USB adopted |
 | `write` | send one reply frame | USB bulk IN |
@@ -552,15 +552,22 @@ same for every target; only the HELLO name, the op magic and the board record's 
 | `xsreg` | the SPI flash's security registers, or NULL: reg 0 reads status register 2; reg 1-3 reads a register, or with a source erases and programs it. The engine has checked the maker, the magic and the lock bit | `f4spi_sreg` |
 | `configure` | check and apply the board record (1 to 32 bytes, first byte the nonzero board id); fill `stubeng_config_t`: `app_base`, and the SPI flash's `xsize` and `xid` | `f4_board_parse`, then the clock and `f4spi_init` |
 
-The flash size register can read less than the flash the chip has. On one field radio it read 512 KB on a part whose
-top sectors hold the codec (seen 2026-10). The stub then refuses READ, SUMS and writes past that size with status
-0x0D. INFO_CHIP's flash size over the debug link is the same register, so the web flasher's backup compares it with
-the board's flash end before the hand-over. When it reads short, or INFO_CHIP goes unanswered twice, RadioFoundry reads
-the internal flash in place, up to the board's `rom_size`, and the loader reads only the SPI flash
-(`site/static/js/flasher/backup.js`). An install whose firmware flash (the board's `owned` ranges) reaches past the
-register's size needs the bootloader route: the flasher reads INFO_CHIP at its "now" step and then offers update mode
-only, with a notice (`registerShort` in `site/static/js/flasher/f4stub.js`). The page's own check refuses such a write
-before the first erase. A firmware flash that fits under the register is still written through the loader.
+The flash size register can read 512 KiB on a part whose codec is at the top of 1 MiB. INFO_CHIP still reports the
+register. Before using the cable for a build that needs those sectors, the web flasher checks that the running
+firmware recognizes a codec in the board's current layout at the top of 1 MiB. It reads the descriptor with CPS
+area 5, which uses the board's ROM map, and reads the corresponding offset in the lower 512 KiB. The upper
+descriptor must have the expected magic, version, and CRC-32. The two stored CRC words must differ to rule out a
+mirrored read.
+
+Immediately before handing over to the loader, the flasher checks the chip UID and repeats the proof on that
+connection. It sets header bit 1 in the RAM image only after both reads pass. A version 8 loader repeats the
+descriptor and mirror checks before setting its flash bounds and reporting 1 MiB in HELLO. Without that proof, the
+loader keeps the register's limit. An update that needs sectors beyond that limit goes through factory update mode.
+The release picker shows the power-up steps when the initial proof fails. The updater checks the loader's actual
+bounds again before the first erase.
+
+For backups, a short register or two unanswered INFO_CHIP requests make RadioFoundry read internal flash in place,
+up to the board's `rom_size`. The loader reads only the SPI flash (`site/static/js/flasher/backup.js`).
 
 The engine checks the application base `configure` returns: a sector start, not sector 0, at or above
 `min_app_base`. The commit word is at that base, and the commit sector (the interlock's) is the sector holding it. The

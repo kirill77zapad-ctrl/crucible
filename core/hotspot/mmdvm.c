@@ -599,7 +599,7 @@ static void air_data(const hotspot_air_mode_t *am, uint8_t command, const uint8_
 		nak(command, MMDVM_NAK_WRONG_MODE);
 		return;
 	}
-	if (len != (1 + am->frame_bytes)) {
+	if ((am->net_slots != NULL) ? (am->net_slots(command, len) == 0) : (len != (1 + am->frame_bytes))) {
 		nak(command, MMDVM_NAK_INVALID);
 		return;
 	}
@@ -613,7 +613,7 @@ static void air_data(const hotspot_air_mode_t *am, uint8_t command, const uint8_
 		state = am->mode;	// its data in idle switches to it, as the reference modems do ...
 		air_select();
 	}
-	uint8_t r = hotspot_air_net_frame(am, p + 1, now_ms);
+	uint8_t r = hotspot_air_net_cmd(am, command, p, len, now_ms);
 
 	if (r != 0) {
 		if (switched && (r == MMDVM_NAK_WRONG_MODE)) {

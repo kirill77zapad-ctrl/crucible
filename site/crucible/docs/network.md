@@ -23,7 +23,7 @@ This feature has host tests only.
 ## USB network mode
 <!-- requires: USB_NETWORK USB_SERIAL_REQUEST -->
 
-1. Push **OK**, **6** and **4** to open **USB network**.
+1. Push **OK**, **6**, **9** and **3** to open **USB network**.
 2. Select **Switch USB to network**.
 
 The computer uses its own driver. To return, select **Switch USB to serial**, or start the radio again. **Settings
@@ -45,10 +45,15 @@ The radio uses the same addresses. The speed is about 10 KB/s. Use `--stop` to s
 <!-- spec: docs/spec/ppp.md -->
 
 ## The web page of the radio
-<!-- requires: NET_HTTP NET_WEBCTL -->
+<!-- requires: NET_HTTP -->
 
 Open `http://` and the address of the radio in a browser. The page shows the screen, the channel and the signal.
-Click the keys, or use the keyboard. Only the computer at the cable can push keys.
+
+### Control from the web page
+<!-- requires: NET_WEBCTL -->
+
+On this radio, the page also has the keys of the radio. Click the keys, or use the keyboard. Only the computer at the
+cable can push keys. A program on that computer can use the same connection, at `/ws`.
 
 ## KISS
 <!-- requires: NET_KISS -->
@@ -90,6 +95,10 @@ The radio examines a file before it writes it. If a transfer stops, the radio ke
 <!-- requires: SNMP -->
 
 The radio answers SNMP v2c on UDP port 161, with the community `public`. It sends traps to the computer on port 162.
+
+The radio does not answer SNMP requests that come over the air. Each answer is a transmission. To let other radios
+read the radio over the air, set the flag `rf_on` with `tools/rfoundry_debug.py snmp set flags rf_on`. This command
+sets all the SNMP flags, so give each flag that you want on.
 <!-- spec: docs/spec/snmp.md -->
 
 ## Control station

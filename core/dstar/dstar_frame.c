@@ -12,6 +12,7 @@
 #define ROWS		24				// the interleaver's
 
 const uint8_t dstar_end_pattern[6] = { 0x55, 0x55, 0x55, 0x55, 0xC8, 0x7A };
+const uint8_t dstar_silence[DSTAR_VOICE_BYTES] = { 0x9E, 0x8D, 0x32, 0x88, 0x26, 0x1A, 0x3F, 0x61, 0xE8 };
 
 static const uint8_t slow_mask[DSTAR_SLOW_BYTES] = { 0x70, 0x4F, 0x93 };
 static const uint8_t slow_sync[DSTAR_SLOW_BYTES] = { 0x55, 0x2D, 0x16 };
@@ -84,24 +85,32 @@ bool dstar_header_unpack(const uint8_t raw[DSTAR_HDR_FCS_BYTES], dstar_header_t 
 	return true;
 }
 
-void dstar_header_encode(const dstar_header_t *h, uint8_t air[DSTAR_HDR_AIR_BYTES])
-{
-	uint8_t raw[DSTAR_HDR_FCS_BYTES], in[(HDR_STEPS + 7) / 8] = { 0 }, coded[DSTAR_HDR_AIR_BYTES];
-	uint8_t scr[DSTAR_HDR_AIR_BYTES];
+_Static_assert(sizeof(((dstar_hdr_enc_t *)0)->in) >= (HDR_STEPS + 7) / 8, "the encoder's input room");
 
+void dstar_header_encode_raw(const uint8_t raw[DSTAR_HDR_FCS_BYTES], uint8_t air[DSTAR_HDR_AIR_BYTES], dstar_hdr_enc_t *w)
+{
 	// fec_conv takes and gives bits MSB first
-	dstar_header_pack(h, raw);
+	memset(w->in, 0, sizeof w->in);
 	for (unsigned i = 0; i < DSTAR_HDR_FCS_BYTES; i++)
-		in[i] = reverse(raw[i]);
-	fec_conv_encode(&hdr_code, in, HDR_STEPS, coded);
-	scrambler(scr);
+		w->in[i] = reverse(raw[i]);
+	fec_conv_encode(&hdr_code, w->in, HDR_STEPS, w->coded);
+	scrambler(w->scr);
 	memset(air, 0, DSTAR_HDR_AIR_BYTES);
 	for (unsigned i = 0; i < DSTAR_HDR_CODED; i++) {
 		unsigned a = air_index(i);
-		unsigned b = (coded[i / 8] >> (7u - i % 8u)) & 1u;
+		unsigned b = (w->coded[i / 8] >> (7u - i % 8u)) & 1u;
 
-		air[a / 8] |= (uint8_t)((b ^ get(scr, a)) << (a % 8));
+		air[a / 8] |= (uint8_t)((b ^ get(w->scr, a)) << (a % 8));
 	}
+}
+
+void dstar_header_encode(const dstar_header_t *h, uint8_t air[DSTAR_HDR_AIR_BYTES])
+{
+	uint8_t raw[DSTAR_HDR_FCS_BYTES];
+	dstar_hdr_enc_t w;
+
+	dstar_header_pack(h, raw);
+	dstar_header_encode_raw(raw, air, &w);
 }
 
 int dstar_header_decode(const int8_t soft[DSTAR_HDR_CODED], dstar_hdr_work_t *w, dstar_header_t *h)

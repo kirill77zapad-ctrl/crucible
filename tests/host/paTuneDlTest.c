@@ -2,7 +2,7 @@
 // Copyright (c) 2026 David Behnke
 // The debug link's PATUNE command (core/debuglink/debuglink_patune.c, docs/spec/debuglink.md 3.31) against a fake
 // board with two bands of two rows: the description text, a band's values, a stored table sent a row at a time and
-// committed (every request within DL_REQ_MAX, a row missing refused), the board's refusals passed on (range, order,
+// committed (every request within DL_REQ_MAX, a row missing refused), the levels the rows don't make, the board's refusals passed on (range, order,
 // store), no write while transmitting, back to factory; built again with PATUNE_NONE_BOARD for a board without tuning
 // (paTuneDlTestNone).
 #include <stdio.h>
@@ -11,6 +11,8 @@
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dl_frame.h"
+#include "hal_time.h"
+#include "fuzz.h"
 #include "radio/radio.h"
 
 static int failures;
@@ -18,10 +20,21 @@ static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
 static uint8_t radio_state = RS_IDLE;
+static channel_t channel;
 
 radio_state_t radio_get_state(void)
 {
 	return (radio_state_t)radio_state;
+}
+
+void radio_get_channel_profile(channel_t *ch)
+{
+	*ch = channel;
+}
+
+uint32_t hal_millis(void)
+{
+	return 1234;
 }
 
 #ifndef PATUNE_NONE_BOARD
@@ -33,6 +46,7 @@ static const pa_tune_band_t bands[2] = {
 	{ "VHF", 2, hz_b, 55, 218, 56 },	// first_min told; UHF leaves it at 0 (min)
 };
 static const char *const rows[ROWS] = { "5 W", "40 W" };
+static const pa_tune_guide_point_t guide_point = { 446000000u, 440000000u, 450000000u };
 
 static uint16_t own_tab[2][ROWS][3];
 static bool store_fails, ignored_b;
@@ -42,7 +56,41 @@ static uint16_t factory(uint8_t b, uint8_t r, uint8_t i) { return (uint16_t)(60u
 static uint16_t own(uint8_t b, uint8_t r, uint8_t i) { return own_tab[b][r][i]; }
 static uint16_t level_drive(uint8_t b, uint8_t i, uint8_t l) { return (uint16_t)(1000u * (l + 1u) + 10u * i + b); }
 static bool ignored(uint8_t b) { return b == 1 && ignored_b; }
+static bool fixed_on;
+static bool level_fixed(uint8_t l) { return fixed_on && l != 1u; }
 static bool row_used(uint8_t b, uint8_t r) { return b != 1u || r != 0u; }
+static uint16_t trial_step, saved_steps[3];
+static uint32_t saved_hz;
+
+static uint16_t guide_get(uint8_t point, uint32_t *hz, uint16_t *values, bool *tested, bool *saved)
+{
+	CHECK(point == 0);
+	if (*hz == 0u) *hz = saved_hz ? saved_hz : guide_point.hz;
+	memcpy(values, saved_steps, sizeof saved_steps);
+	*tested = false;
+	*saved = *hz == saved_hz;
+	return 154u;
+}
+
+static pa_tune_result_t guide_set(uint8_t point, uint32_t hz, const uint16_t *values)
+{
+	CHECK(point == 0);
+	saved_hz = hz;
+	memcpy(saved_steps, values, sizeof saved_steps);
+	return PA_TUNE_OK;
+}
+
+static bool guide_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now)
+{
+	CHECK(point == 0 && now == 1234);
+	CHECK(step == 0 || (hz == guide_point.hz && !dmr));
+	trial_step = step;
+	return true;
+}
+
+static const pa_tune_guided_t guide = {
+	.count = 1, .points = &guide_point, .get = guide_get, .set = guide_set, .test = guide_test,
+};
 
 static pa_tune_result_t set(uint8_t b, const uint16_t *v)
 {
@@ -77,6 +125,7 @@ static bool clear(void)
 static hal_pa_tune_t tune = {	// row_used set by the test
 	.rows = ROWS, .row_names = rows, .band_count = 2, .bands = bands, .levels = 3, .unit = "drive step",
 	.factory = factory, .own = own, .set = set, .clear = clear, .level_drive = level_drive, .ignored = ignored,
+	.level_fixed = level_fixed,
 };
 
 const board_t board = { .name = "test", .pa_tune = &tune };
@@ -132,6 +181,64 @@ static size_t set_req(uint8_t b, const uint16_t *v, uint8_t points)
 	}
 	return commit_req(b);
 }
+
+static void test_guided(void)
+{
+	const uint8_t info_req[] = { DL_PATUNE_OP_INFO };
+	const uint8_t get[] = { DL_PATUNE_OP_GUIDED_GET, 0, 0, 0, 0, 0 };
+	const uint32_t hz = guide_point.hz;
+	uint8_t req[] = { DL_PATUNE_OP_GUIDED_TEST, 0, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
+		(uint8_t)(hz >> 24), 12, 0, 0, 0, 0, 0 };
+	CHECK(cmd(get, sizeof get) == 1 && out[0] == DL_ST_UNAVAILABLE);
+	tune.guided = &guide;
+	CHECK(cmd(info_req, sizeof info_req) > 1 && has("patune.guided=446000000\n") &&
+	      has("patune.guide.0.range=440000000|450000000\n"));
+	channel.tx_hz = channel.rx_hz = hz;
+	channel.mode = RADIO_MODE_FM;
+	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_OK && trial_step == 12);
+	channel.rx_only = true;
+	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_REFUSED && trial_step == 0);
+	channel.rx_only = false;
+	channel.tx_hz += 12500;
+	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_REFUSED);
+	channel.tx_hz = hz;
+	req[8] = 2;
+	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_BAD_ARG);
+	req[0] = DL_PATUNE_OP_GUIDED_SET;
+	req[8] = 50;
+	req[10] = 154;
+	radio_state = RS_TX;
+	CHECK(cmd(req, sizeof req) == 1 && out[0] == DL_ST_REFUSED && saved_hz == 0);
+	radio_state = RS_IDLE;
+	CHECK(cmd(req, sizeof req) == 1 && out[0] == DL_ST_OK && saved_hz == hz);
+	CHECK(cmd(get, sizeof get) == 14 && out[0] == DL_ST_OK && at(2) == 154 && out[7] == 2 &&
+	      out[8] == 12 && out[10] == 50 && out[12] == 154);
+}
+static void fuzz_guided(void)
+{
+	static const uint8_t seed[][12] = {
+		{ DL_PATUNE_OP_GUIDED_GET, 0 },
+		{ DL_PATUNE_OP_GUIDED_TEST, 0, 0x80, 0x6b, 0x95, 0x1a, 12 },
+		{ DL_PATUNE_OP_GUIDED_SET, 0, 0x80, 0x6b, 0x95, 0x1a, 12, 0, 50, 0, 154 },
+	};
+	static const uint8_t lengths[] = { 6, 9, 12 };
+	fuzz_t f;
+	fuzz_init(&f, 0x50415455);
+	for (long i = 0; i < fuzz_iters(2000); i++) {
+		unsigned op = fuzz_below(&f, 3);
+		uint8_t frame[DL_REQ_MAX];
+		memcpy(frame, seed[op], lengths[op]);
+		int len = fuzz_mutate(&f, frame, lengths[op], sizeof frame);
+		if (len != 0) {
+			frame[0] = seed[op][0];
+		}
+		uint8_t *req = fuzz_exact(frame, len);
+		size_t n = cmd(req, (uint16_t)len);
+		CHECK(n == 1 || n == 14);
+		free(req);
+	}
+}
+
 #endif
 
 int main(void)
@@ -153,13 +260,17 @@ int main(void)
 	CHECK(has("patune.0.name=UHF\npatune.0.points=3\npatune.0.hz=400000000|410000000|420000000\n"));
 	CHECK(has("patune.0.min=28\npatune.0.max=218\npatune.0.ignored=0\n"));
 	CHECK(has("patune.1.hz=136000000|145500000\n") && has("patune.1.min=55\n") && has("patune.1.ignored=1\n"));
-	CHECK(!has(".unused="));
+	CHECK(has("patune.fixed=\n") && !has(".unused="));
 	CHECK(has("patune.1.ignored=1\npatune.1.first_min=56\n") && !has("patune.0.first_min"));
 	ignored_b = false;
 	// The rows no level uses, per band: only from a board with row_used
 	tune.row_used = row_used;
 	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.0.unused=\n") && has("patune.1.unused=0\n"));
 	tune.row_used = NULL;
+	// The levels the rows don't make: listed by number
+	fixed_on = true;
+	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.fixed=0|2\n"));
+	fixed_on = false;
 
 	// A band's values: factory, own (none yet), level drives
 	const uint8_t get0[] = { DL_PATUNE_OP_GET, 0 }, get1[] = { DL_PATUNE_OP_GET, 1 }, get2[] = { DL_PATUNE_OP_GET, 2 };
@@ -219,6 +330,8 @@ int main(void)
 	CHECK(cmd(bad, 1) == 1 && out[0] == DL_ST_BAD_ARG);
 	CHECK(cmd(info_long, 2) == 1 && out[0] == DL_ST_BAD_ARG);
 	CHECK(cmd(get0, 1) == 1 && out[0] == DL_ST_BAD_ARG);
+	test_guided();
+	fuzz_guided();
 #endif
 	printf("paTuneDlTest: %s (%d failures)\n", failures ? "FAILED" : "passed", failures);
 	return failures ? 1 : 0;

@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Power, battery, volume knob and status LEDs
 #ifndef HAL_POWER_H
 #define HAL_POWER_H
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "hal_traits.h"
 
-enum { LED_GREEN, LED_RED };
+// LED_BLUE is sent only to a board with CAP_LED_RGB
+enum { LED_GREEN, LED_RED, LED_BLUE };
 
 typedef struct {
 	void (*init)(void);
 	// Keep the radio powered (true) or let it turn off (false)
 	void (*latch)(bool on);
-	// battery_mv and battery_pct are read only when the board has a battery (board_has_battery(), CAP_NO_BATTERY unset)
+	// battery_mv and battery_pct are read only when the board has a battery (board_has_battery(), CAP_NO_BATTERY unset),
+	// and only by the radio core, never during a transmission or just after (radio_sm.c battery_poll): a board that
+	// averages its readings takes one when asked, so the transmitter's load stays out of the average
 	uint16_t (*battery_mv)(void);
 	// Battery percentage 0..100 from the board's own curve
 	uint8_t (*battery_pct)(void);
@@ -21,6 +26,10 @@ typedef struct {
 	// sets (hal_radio_t.volume), -1 must mean there is no knob, every time it is asked. Other radios may also return -1
 	// until the first reading is ready
 	int8_t (*volume)(void);
+	// Optional: a second volume knob's position 0..100, side B's on a radio with a knob per side (the board sets that
+	// side's level itself); NULL when the radio has one. The UI's volume bar shows both (radio_view_t.volume_b). Read only
+	// where board.mk says BOARD_VOLUME_B := y (hal_traits.h)
+	int8_t (*volume_b)(void);
 	// False once the user has switched the radio off (the core then saves and calls latch(false))
 	bool (*switch_on)(void);
 	void (*led)(uint8_t which, bool on);

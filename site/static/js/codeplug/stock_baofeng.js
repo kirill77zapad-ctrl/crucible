@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The stock Baofeng DM-32UV codeplug (docs/spec/dm32-stock-codeplug.md): 4 KB pages in the data flash, each tagged
 // with the logical block it holds. Builds the logical image from a data flash read, recognizes a codeplug in it,
 // reads its records, and fills the editing model (model.js) from it as stock_tyt.js does, with the same note codes.
 
-import { getFreq } from "./fields.js";
+import { getFreq, followListen } from "./fields.js";
 import { LIMITS, POWER_NAMES } from "./records.js";
 
 export const DM32_STOCK = "baofeng-dm32";
@@ -18,8 +19,13 @@ const BLK = { settings: 0x04, lists: 0x0F, channels: 0x12, txContacts: 0x42, con
 const CH = 0x30, CONTACT = 0x18, LIST = 0x6D, ZONE = 0x91, RADIO_ID = 0x10;
 const N_LISTS = 32, LIST_MEMBERS = 32, ZONE_CHANNELS = 64, N_IDS = 255;
 const BLOCK_DATA = PAGE - 1;	// the last byte is the block number
-// Channels past the first block's are in a layout not mapped yet (spec 5): only the first block's are read
-const CH_PER_BLOCK = Math.floor((BLOCK_DATA - 0x10) / CH);
+const CH_HEADER = 0x10;
+const FIRST_CHANNELS = Math.floor((BLOCK_DATA - CH_HEADER) / CH);
+const BANK_CHANNELS = Math.floor(BLOCK_DATA / CH);
+const STOCK_CHANNELS = 4000;	// any remaining slots are outside the normal channel table
+// The source radio's supported receive range and rated transmit bands (hardware-dm32.md).
+const RX_MIN = 16e6, RX_MAX = 740e6;
+const TX_BANDS = [[136e6, 174e6], [400e6, 480e6]];
 
 const power = (name) => Number(Object.keys(POWER_NAMES).find((k) => POWER_NAMES[k] === name));
 const POWER = [power("Low"), power("Mid"), power("High")];
@@ -74,17 +80,35 @@ export function dm32Tone(b, off) {
 	return tenths >= 300 && tenths <= 3000 ? (tenths / 10).toFixed(1) : null;
 }
 
-// The fields of a channel record (spec 2.2), or null when it holds no name
+// The fields of a channel record (spec 2.2), or null for an unused slot
 function readChannel(r) {
 	const nm = asciiName(r, 0, 16);
-	if (!nm.text) return null;
+	if (nm.ok && !nm.text) return null;
 	const dmr = (r[0x18] & 0x10) !== 0;
+	const rxOnly = (r[0x18] & 0x08) !== 0;
+	const rxHz = getFreq(r, 0x10);
+	const erasedTx = r.subarray(0x14, 0x18).every((b) => b === 0xFF);
+	const txHz = rxOnly && erasedTx ? rxHz : getFreq(r, 0x14);
 	return {
-		name: nm.text, nameOk: nm.ok, rxHz: getFreq(r, 0x10), txHz: getFreq(r, 0x14), mode: dmr ? "dmr" : "fm",
+		name: nm.text, nameOk: nm.ok, modeOk: (r[0x18] >> 4) <= 3, rxHz, txHz, mode: dmr ? "dmr" : "fm", rxOnly,
 		power: POWER[(r[0x18] >> 1) & 3] ?? POWER[2], bw: r[0x19] & 0x80 ? 25 : 12.5, scanList: (r[0x19] >> 2) & 0x1F,
-		timeslot: r[0x1D] & 0x10 ? 2 : 1, colorCode: r[0x1D] & 0x0F, rxList: r[0x1F], rxTone: dm32Tone(r, 0x21),
+		timeslot: r[0x1D] & 0x10 ? 2 : 1, colorCode: r[0x1D] & 0x0F, rxList: r[0x1F] & 0x3F,
+		encrypted: dmr && (r[0x1F] & 0x40) !== 0, rxTone: dm32Tone(r, 0x21),
 		txTone: dm32Tone(r, 0x23),
 	};
+}
+
+function channelProblem(c) {
+	if (!c.nameOk || !c.modeOk) return "stock_bad_channel";
+	if (!c.rxHz || !c.txHz || c.rxHz < RX_MIN || c.rxHz > RX_MAX) return "bad_frequency";
+	return null;
+}
+
+function txContact(block, slot) {
+	const o = 2 * slot;
+	// The 0x43 crossover needs a known stock comparison. A missing or erased reference is not explicit zero.
+	if (o + 1 >= BLOCK_DATA || !(block[o] & 1) || u16(block, o) === 0xFFFF) return null;
+	return ((block[o] & 0xF0) << 4) | block[o + 1];
 }
 
 // The logical image's blocks, or null: a page map holding a channel block (detect, spec 3)
@@ -93,33 +117,58 @@ function blocksOf(bytes) {
 	return m && m.has(BLK.channels) ? m : null;
 }
 
-// Good and bad channels (spec 3): named records with both frequencies are good
-export function stockEvidence(bytes) {
+function* channelBanks(m, slotLimit) {
+	for (let start = 0, tag = BLK.channels; start < slotLimit; tag++) {
+		const first = tag === BLK.channels;
+		const offset = first ? CH_HEADER : 0;
+		const slots = Math.min(first ? FIRST_CHANNELS : BANK_CHANNELS, slotLimit - start);
+		yield { block: m.get(tag), offset, start, slots };
+		start += slots;
+	}
+}
+
+const channelAt = (block, offset, i) => readChannel(block.subarray(offset + i * CH, offset + (i + 1) * CH));
+const enoughEvidence = ({ good, bad }) => good > 0 && bad * 4 <= good;
+
+// For manual conversion, a populated continuation can corroborate evidence from a sparse first bank.
+export function stockEvidence(bytes, { continuation = false } = {}) {
 	const m = blocksOf(bytes);
 	if (!m) return { good: 0, bad: 0 };
-	const ch = m.get(BLK.channels), n = u16(ch, 0);
-	let good = 0, bad = 0;
-	for (let i = 0; i < Math.min(n, CH_PER_BLOCK); i++) {
-		const c = readChannel(ch.subarray(0x10 + i * CH, 0x10 + (i + 1) * CH));
-		if (c && c.nameOk && c.rxHz && c.txHz) good++;
-		else bad++;
+	const count = u16(m.get(BLK.channels), 0);
+	const sparse = continuation && count > FIRST_CHANNELS;
+	const evidence = { good: 0, bad: 0 };
+	for (const { block, offset, start, slots } of channelBanks(m, Math.min(count, sparse ? STOCK_CHANNELS : FIRST_CHANNELS))) {
+		if (!block) continue;
+		const bank = { good: 0, bad: 0 };
+		for (let i = 0; i < slots; i++) {
+			const c = channelAt(block, offset, i);
+			if (!c && sparse) continue;
+			if (c && !channelProblem(c)) bank.good++;
+			else bank.bad++;
+		}
+		// Require first-bank evidence. A damaged continuation should not discredit another bank's corroboration.
+		if (!start && !bank.good) return bank;
+		if (!start || enoughEvidence(bank)) {
+			evidence.good += bank.good;
+			evidence.bad += bank.bad;
+		}
+		if (enoughEvidence(evidence)) break;
 	}
-	return { good, bad };
+	return evidence;
 }
 
 // DM32_STOCK or null
-export function detectStock(bytes) {
-	const { good, bad } = stockEvidence(bytes);
-	return good && bad * 4 <= good ? DM32_STOCK : null;
+export function detectStock(bytes, options) {
+	return enoughEvidence(stockEvidence(bytes, options)) ? DM32_STOCK : null;
 }
 
 // Every record in use; channel, contact and zone references as 1-based stock indexes, list members as DMR IDs
-export function readStock(bytes) {
+export function readStock(bytes, { continuation = false } = {}) {
 	const m = blocksOf(bytes);
 	if (!m) throw new Error("no stock DM-32UV codeplug");
 	const blank = new Uint8Array(PAGE).fill(0xFF);
 	const blk = (id) => m.get(id) || blank;
-	const out = { general: { dmrId: 0, radioName: "", bootLine1: "", bootLine2: "" }, channelCount: 0, channels: [], contacts: [], rxLists: [], zones: [] };
+	const out = { general: { dmrId: 0, radioName: "", bootLine1: "", bootLine2: "" }, channelCount: 0, unreadSlots: 0, channels: [], contacts: [], rxLists: [], zones: [] };
 
 	const s = blk(BLK.settings);
 	out.general.bootLine1 = okName(s, 0x01, 14);
@@ -138,10 +187,19 @@ export function readStock(bytes) {
 
 	const ch = blk(BLK.channels), tx = blk(BLK.txContacts);
 	out.channelCount = u16(ch, 0);
-	const nCh = Math.min(out.channelCount, CH_PER_BLOCK);
-	for (let i = 0; i < nCh; i++) {
-		const c = readChannel(ch.subarray(0x10 + i * CH, 0x10 + (i + 1) * CH));
-		if (c) out.channels.push({ index: i + 1, ...c, contact: c.mode === "dmr" && 2 * i + 1 < BLOCK_DATA ? tx[2 * i + 1] : 0 });
+	const slotLimit = Math.min(out.channelCount, continuation ? STOCK_CHANNELS : FIRST_CHANNELS);
+	out.unreadSlots = out.channelCount - slotLimit;
+	for (const { block, offset, start, slots } of channelBanks(m, slotLimit)) {
+		const before = out.channels.length;
+		if (block) {
+			for (let i = 0; i < slots; i++) {
+				const c = channelAt(block, offset, i);
+				if (!c) continue;
+				const slot = start + i;
+				out.channels.push({ index: slot + 1, ...c, contact: c.mode === "dmr" ? txContact(tx, slot) : 0 });
+			}
+		}
+		if (out.channels.length === before) out.unreadSlots += slots;
 	}
 
 	const ct = blk(BLK.contacts);
@@ -197,8 +255,8 @@ function keepWanted(rows, max, wanted) {
 
 // The model filled from a stock codeplug, as stock_tyt.js importStock fills it: {counts, notes}. Every table the
 // stock codeplug has is replaced; DTMF contacts and APRS configurations are emptied, the VFOs lose their references
-export function importStock(m, bytes) {
-	const s = readStock(bytes);
+export function importStock(m, bytes, options) {
+	const s = readStock(bytes, options);
 	const notes = new Map();
 	const note = (code, n = 1) => notes.set(code, (notes.get(code) || 0) + n);
 	const shorten = (t, max) => {
@@ -207,11 +265,11 @@ export function importStock(m, bytes) {
 		return t.slice(0, max);
 	};
 
-	if (s.channelCount > CH_PER_BLOCK) note("too_many_channels", s.channelCount - CH_PER_BLOCK);
+	if (s.unreadSlots) note("stock_unread_slots", s.unreadSlots);
 	let stockChannels = s.channels.filter((c) => {
-		if (c.rxHz && c.txHz) return true;
-		note("bad_frequency");
-		return false;
+		const problem = channelProblem(c);
+		if (problem) note(problem);
+		return !problem;
 	});
 	if (stockChannels.length > LIMITS.channels) {
 		note("too_many_channels", stockChannels.length - LIMITS.channels);
@@ -227,8 +285,8 @@ export function importStock(m, bytes) {
 	if (named.length > stockLists.length) note("too_many_rxLists", named.length - stockLists.length);
 	const byId = new Map();
 	for (const c of s.contacts) if (!byId.has(c.id)) byId.set(c.id, c);
-	// numbers past the table's, which has gaps
-	let extra = s.contacts.reduce((n, c) => Math.max(n, c.index), 0);
+	// Synthetic RX-list contacts must never occupy a stock TX-contact number.
+	let extra = 0xFFF;
 	for (const l of stockLists) {
 		for (const id of l.ids) {
 			if (byId.has(id)) continue;
@@ -237,7 +295,7 @@ export function importStock(m, bytes) {
 			byId.set(id, c);
 		}
 	}
-	const contactRefs = new Set(stockChannels.filter((c) => c.mode === "dmr" && c.contact).map((c) => c.contact));
+	const contactRefs = new Set(stockChannels.filter((c) => c.contact).map((c) => c.contact));
 	for (const l of stockLists) for (const id of l.ids) contactRefs.add(byId.get(id).index);
 	const stockContacts = keepWanted(s.contacts, LIMITS.contacts, contactRefs);
 	if (s.contacts.length > stockContacts.length) note("too_many_contacts", s.contacts.length - stockContacts.length);
@@ -260,6 +318,12 @@ export function importStock(m, bytes) {
 	const channelOf = new Map();
 	const channels = stockChannels.map((c, i) => {
 		const dmr = c.mode === "dmr";
+		const contact = contactOf.get(c.contact) || null;
+		const unresolved = c.contact !== 0 && !contact;
+		const badTx = !c.rxOnly && ((!dmr && c.txTone === null) || !TX_BANDS.some(([lo, hi]) => c.txHz >= lo && c.txHz <= hi));
+		if (unresolved) note("stock_tx_contact");
+		if (c.encrypted) note("stock_tx_encryption");
+		if (badTx) note("stock_tx_setup");
 		const tone = (t) => {
 			if (dmr) return "";
 			if (t === null) note("bad_tone");
@@ -269,17 +333,22 @@ export function importStock(m, bytes) {
 		const x = {
 			number: i + 1, name: shorten(c.name, LIMITS.name), rxHz: c.rxHz, txHz: c.txHz, mode: c.mode,
 			power: c.power, tot: 0, rxTone: tone(c.rxTone), txTone: tone(c.txTone),
-			bw: dmr ? 12.5 : c.bw, rxOnly: false, allSkip: false, zoneSkip: false, vox: false, squelch: 0,
+			bw: dmr ? 12.5 : c.bw, rxOnly: c.rxOnly || unresolved || c.encrypted || badTx,
+			allSkip: false, zoneSkip: false, vox: false, squelch: 0,
 			colorCode: dmr ? c.colorCode : 0, timeslot: dmr ? c.timeslot : 1,
-			contact: dmr ? contactOf.get(c.contact) || null : null, rxList: dmr ? listOf.get(c.rxList) || null : null,
+			contact, rxList: dmr ? listOf.get(c.rxList) || null : null,
 			aprs: null, dmrId: 0, noBeep: false, noEco: false, dmo: false, roam: false, aliasTs1: 0, aliasTs2: 0,
 			useLocation: false, lat: 0, lon: 0, sfr: false, sfrA: 0, sfrB: 0, toneBurst: false, acceptBadCrc: false,
 		};
-		channelOf.set(c.index, x);
+		channelOf.set(c.index, followListen(x));
 		return x;
 	});
 
-	let zones = s.zones.map((z) => ({ name: shorten(z.name, LIMITS.name), channels: z.a.map((n) => channelOf.get(n)).filter(Boolean), slot: null }));
+	let zones = s.zones.map((z) => {
+		const channels = z.a.map((n) => channelOf.get(n)).filter(Boolean);
+		if (channels.length < z.a.length) note("stock_zone_members", z.a.length - channels.length);
+		return { name: shorten(z.name, LIMITS.name), channels, slot: null };
+	});
 	for (const z of zones) {
 		if (z.channels.length > LIMITS.zoneChannels) {
 			note("zone_cut");

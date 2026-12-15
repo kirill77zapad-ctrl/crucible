@@ -7,7 +7,6 @@
 #include <stddef.h>
 
 #include "dsp/speech_meter.h"
-#include "hal_radio.h"
 
 #if CONFIG_MIC_AUTO
 #define LOAD(x) __atomic_load_n(&(x), __ATOMIC_ACQUIRE)
@@ -20,13 +19,17 @@ static uint8_t step_db = 1;
 // The loop (audio task)
 static int16_t avg_q8;		// speech average, dBFS Q8 (log domain)
 static bool seeded;
-static uint32_t since_clip_ms = MIC_AUTO_CLIP_HOLD_MS;	// time since the latest clip
-static uint32_t since_down_ms = MIC_AUTO_CLIP_GAP_MS;	// ... and since the latest step down for one
+static int16_t floor_q8, last_q8;	// background and previous block in the speech band
+static bool floor_seeded;
+static uint32_t motion_ms, quiet_ms;
+static uint32_t since_hot_ms = MIC_AUTO_PEAK_HOLD_MS;
+static uint32_t since_down_ms = MIC_AUTO_PEAK_GAP_MS;
+static uint32_t hot_ms;
 static uint32_t low_ms, high_ms;	// speech time under / over the dead band since the latest change
 // The view
 static int8_t view_avg;
 static bool view_have_avg;
-static uint16_t clips, changes;
+static uint16_t clips, changes, fm_reads;
 
 void mic_auto_set_apply(void (*apply)(int8_t step))
 {
@@ -48,8 +51,11 @@ void mic_auto_config(bool auto_on, int8_t start, uint8_t db)
 void mic_auto_begin(void)
 {
 	seeded = false;
-	since_clip_ms = MIC_AUTO_CLIP_HOLD_MS;
-	since_down_ms = MIC_AUTO_CLIP_GAP_MS;
+	floor_seeded = false;
+	motion_ms = quiet_ms = 0;
+	since_hot_ms = MIC_AUTO_PEAK_HOLD_MS;
+	since_down_ms = MIC_AUTO_PEAK_GAP_MS;
+	hot_ms = 0;
 	low_ms = high_ms = 0;
 }
 
@@ -63,40 +69,69 @@ static void move(int d)
 	STORE(step, n);
 	if (seeded)	// the speech average follows the new gain at once, so one second's speech moves one step
 		avg_q8 = (int16_t)(avg_q8 + (n - s) * (int32_t)LOAD(step_db) * 256);
+	if (floor_seeded) {
+		int32_t delta = (n - s) * (int32_t)LOAD(step_db) * 256;
+		floor_q8 = (int16_t)(floor_q8 + delta);
+		last_q8 = (int16_t)(last_q8 + delta);
+	}
 	STORE(changes, (uint16_t)(LOAD(changes) + 1u));
 	if (apply_fn != NULL)
 		apply_fn(n);
 }
 
-void mic_auto_block(const int16_t *mic, unsigned n)
+static bool speech_activity(const hal_mic_level_t *level, uint32_t ms, int16_t rms_q8)
 {
-	if (!LOAD(on) || mic == NULL || n == 0)
-		return;
-	uint32_t ms = n / 8u;	// 8 kHz
-	uint16_t peak = 0;
-	for (unsigned i = 0; i < n; i++) {
-		uint16_t a = (uint16_t)(mic[i] < 0 ? -(int32_t)mic[i] : mic[i]);
-		if (a > peak)
-			peak = a;
+	int16_t detail_q8 = speech_level_q8(level->detail);
+	if (!floor_seeded) {
+		floor_q8 = last_q8 = detail_q8;
+		floor_seeded = true;
 	}
-	if (since_clip_ms < MIC_AUTO_CLIP_HOLD_MS)
-		since_clip_ms += ms;
-	if (since_down_ms < MIC_AUTO_CLIP_GAP_MS)
+	// A syllable changes level in the speech band. Keep that evidence through the body of the syllable.
+	int32_t change = detail_q8 - last_q8;
+	if (change >= 3 * 256 || change <= -3 * 256)
+		motion_ms = 200;
+	last_q8 = detail_q8;
+	// Follow the lower part of the envelope, falling about four times as fast as it rises.
+	int32_t diff = detail_q8 - floor_q8;
+	int32_t rise = (int32_t)ms, fall = -4 * rise;
+	floor_q8 = (int16_t)(floor_q8 + (diff < fall ? fall : diff > rise ? rise : diff));
+	bool voice = motion_ms != 0 && rms_q8 >= MIC_AUTO_SPEECH_DB * 256 &&
+		detail_q8 - floor_q8 >= 5 * 256 && level->detail > level->power / 16u;
+	motion_ms = motion_ms > ms ? motion_ms - ms : 0;
+	return voice;
+}
+
+// The loop on one measurement of the raw input.
+static void feed(uint32_t ms, const hal_mic_level_t *level)
+{
+	if (since_hot_ms < MIC_AUTO_PEAK_HOLD_MS)
+		since_hot_ms += ms;
+	if (since_down_ms < MIC_AUTO_PEAK_GAP_MS)
 		since_down_ms += ms;
-	// Protect: the rail was reached, so no software gain after it repairs the block; one step down at once, and
-	// another each MIC_AUTO_CLIP_GAP_MS while it still clips (the step before needs the radio task to land)
-	if (peak >= MIC_AUTO_CLIP) {
+	bool clipped = level->peak >= MIC_AUTO_CLIP;
+	if (clipped)
 		STORE(clips, (uint16_t)(LOAD(clips) + 1u));
-		if (since_down_ms >= MIC_AUTO_CLIP_GAP_MS) {
+	if (level->peak < MIC_AUTO_PEAK)
+		hot_ms = 0;
+	else if (hot_ms < MIC_AUTO_PEAK_MS)
+		hot_ms += ms;
+	// React to actual clipping immediately. Leave headroom when quieter peaks persist across blocks.
+	if (clipped || hot_ms >= MIC_AUTO_PEAK_MS) {
+		if (since_down_ms >= MIC_AUTO_PEAK_GAP_MS) {
 			move(-1);
 			since_down_ms = 0;
 		}
-		since_clip_ms = 0;
+		since_hot_ms = 0;
 		return;
 	}
-	int16_t lvl = speech_level_q8(speech_power(mic, n, NULL));
-	if (lvl < MIC_AUTO_SPEECH_DB * 256)
-		return;		// a pause moves nothing
+	int16_t lvl = speech_level_q8(level->power);
+	if (!speech_activity(level, ms, lvl)) {
+		// Short pauses carry the averaging and timing across words. Isolated sounds can't accrue a gain change.
+		if (quiet_ms < 600) quiet_ms += ms;
+		if (quiet_ms >= 600) low_ms = high_ms = 0;
+		return;
+	}
+	quiet_ms = 0;
 	if (!seeded) {
 		avg_q8 = lvl;
 		seeded = true;
@@ -110,7 +145,7 @@ void mic_auto_block(const int16_t *mic, unsigned n)
 	if (avg_q8 < target - w) {
 		high_ms = 0;
 		low_ms += ms;
-		if (low_ms >= MIC_AUTO_TRACK_MS && since_clip_ms >= MIC_AUTO_CLIP_HOLD_MS)
+		if (low_ms >= MIC_AUTO_TRACK_MS && since_hot_ms >= MIC_AUTO_PEAK_HOLD_MS)
 			move(+1);
 	} else if (avg_q8 > target + w) {
 		low_ms = 0;
@@ -120,6 +155,44 @@ void mic_auto_block(const int16_t *mic, unsigned n)
 	} else {
 		low_ms = high_ms = 0;
 	}
+}
+
+hal_mic_level_t mic_auto_measure(const int16_t *mic, unsigned n)
+{
+	hal_mic_level_t level = { 0 };
+	uint16_t peak = 0;
+	for (unsigned i = 0; i < n; i++) {
+		uint16_t a = (uint16_t)(mic[i] < 0 ? -(int32_t)mic[i] : mic[i]);
+		if (a > peak)
+			peak = a;
+	}
+	// Four samples at 8 kHz emphasize typical speech harmonics over slow rumble. Scale the difference to keep it
+	// in signed 16-bit range. A within-block difference avoids discontinuities across separate meter reads.
+	uint64_t detail = 0;
+	for (unsigned i = 4; i < n; i++) {
+		int32_t d = ((int32_t)mic[i] - mic[i - 4]) / 2;
+		detail += (uint32_t)(d * d);
+	}
+	level.peak = peak;
+	if (n != 0) level.power = speech_power(mic, n, NULL);
+	if (n > 4) level.detail = (uint32_t)(detail / (n - 4));
+	return level;
+}
+
+void mic_auto_block(const int16_t *mic, unsigned n)
+{
+	if (!LOAD(on) || mic == NULL || n == 0)
+		return;
+	hal_mic_level_t level = mic_auto_measure(mic, n);
+	feed(n / 8u, &level);
+}
+
+void mic_auto_level(const hal_mic_level_t *level, unsigned samples)
+{
+	if (!LOAD(on) || samples == 0)
+		return;
+	STORE(fm_reads, (uint16_t)(LOAD(fm_reads) + 1u));
+	feed(samples / 8u, level);
 }
 
 int8_t mic_auto_step(void)
@@ -140,5 +213,6 @@ void mic_auto_view(mic_auto_view_t *out)
 	out->have_avg = LOAD(view_have_avg);
 	out->clips = LOAD(clips);
 	out->changes = LOAD(changes);
+	out->fm_reads = LOAD(fm_reads);
 }
 #endif

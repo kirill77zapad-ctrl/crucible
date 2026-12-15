@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The input gesture engine (core/input/input_engine.c): press, long, repeat, raw edges, encoder, held keys
 #include <stdio.h>
 #include <string.h>
@@ -296,6 +297,52 @@ static void test_dtmf(void)
 	CHECK(nev == 0 && dtmf_n == 6);
 }
 
+// A-D on the navigation keys (the green, up, down and red keys of a keypad radio, as a GPL multi-mode fork maps them,
+// CREDITS.md): taken, a repeating key gives its digit's down and up and none of its gestures, no repeat however long
+// it is held; refused, it navigates as before, its repeat included
+static void test_dtmf_nav_keys(void)
+{
+	static const keymap_entry_t nav[] = {
+		{ 0, ACT_SELECT, ACT_SELECT, false, false, 'A' },
+		{ 1, ACT_NAV_UP, ACT_NAV_UP, false, true, 'B' },
+		{ 2, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 'C' },
+		{ 3, ACT_BACK, ACT_BACK, false, false, 'D' },
+	};
+	const unsigned n = sizeof nav / sizeof nav[0];
+
+	nev = 0;
+	keys = 0;
+	input_engine_init(&e, nav, n, now);
+	run(INPUT_SCAN_MS, 0);
+	CHECK(input_dtmf_digit(&nav[1]) == 'B' && input_dtmf_digit(&nav[3]) == 'D');
+	input_engine_set_dtmf(&e, dtmf_cb, NULL);
+	dtmf_take = true;
+	dtmf_n = 0;
+	for (unsigned i = 0; i < n; i++) {
+		keys = 1u << i;
+		run(INPUT_LONG_MS + INPUT_REPEAT_MS * 5, 0);
+		keys = 0;
+		run(30, 0);
+		CHECK(dtmf_n == (int)(2 * i + 2) && dtmf_log[2 * i] == nav[i].dtmf &&
+		      dtmf_log[2 * i + 1] == (char)(nav[i].dtmf | 0x80));
+	}
+	CHECK(nev == 0);
+	// Refused (not on FM, PTT up): the keys navigate, and a held Up repeats
+	dtmf_take = false;
+	keys = 1u << 1;
+	run(INPUT_LONG_MS + INPUT_REPEAT_MS * 5, 0);
+	keys = 0;
+	run(30, 0);
+	CHECK(count(ACT_NAV_UP, GESTURE_REPEAT) > 0);
+	nev = 0;
+	keys = 1u << 3;
+	run(30, 0);
+	keys = 0;
+	run(30, 0);
+	CHECK(nev == 1 && evs[0].action == ACT_BACK && evs[0].gesture == GESTURE_PRESS);
+	input_engine_set_dtmf(&e, NULL, NULL);
+}
+
 // One input task pass over injected keys: the scan runs at now, late if it waited for a shared bus
 static void inj_pass(input_inj_state_t *s)
 {
@@ -356,6 +403,7 @@ int main(void)
 	test_held_at_start();
 	test_encoder_idle();
 	test_dtmf();
+	test_dtmf_nav_keys();
 	test_inject_late_scans();
 	printf("# inputTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The Tools page: codeplug conversion (the framework in flasher/codeplug.js). Files are read in the page only.
 
 import { detect, convertersFor } from "./flasher/codeplug.js";
@@ -33,19 +34,26 @@ input?.addEventListener("change", async () => {
 		const li = el("li");
 		if (c.status === "ready") {
 			const b = el("button", opt(`tools.conv.${c.id}`, c.name), "btn");
+			const messages = el("div");
 			b.type = "button";
 			b.addEventListener("click", async () => {
+				messages.replaceChildren();
 				try {
 					const r = await c.convert(data, f.name);
+					if (r.notes?.length) {
+						const notes = el("ul", "", "small");
+						for (const { code, n } of r.notes) notes.append(el("li", t(`editor.qdmr.note.${code}`, { n })));
+						messages.append(notes);
+					}
 					const url = URL.createObjectURL(new Blob([r.data]));
 					const a = Object.assign(document.createElement("a"), { href: url, download: r.name });
 					a.click();
 					setTimeout(() => URL.revokeObjectURL(url), 10000);
 				} catch (e) {
-					li.append(el("p", e.code ? t(`tools.convert.err.${e.code}`, e.params || {}) : e.message, "notice bad"));
+					messages.append(el("p", e.code ? t(`tools.convert.err.${e.code}`, e.params || {}) : e.message, "notice bad"));
 				}
 			});
-			li.append(b);
+			li.append(b, messages);
 		} else {
 			li.append(el("span", opt(`tools.conv.${c.id}`, c.name) + " "), el("span", t("tools.convert.planned"), "badge badge-planned"));
 		}

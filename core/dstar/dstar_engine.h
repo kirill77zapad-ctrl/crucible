@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// D-STAR DV receive on a channel (docs/spec/dstar.md 7): the frames and the call's stream (dstar.h) on an air
-// interface session (core/air/air_session.h), through the shared voice engine (air_voice.h). The radio core begins it
-// on a D-STAR channel and ends it on leaving; in between it receives calls and hands their voice frames to a sink.
-// Receive only: the session's transmit side refuses. No RTOS call: the radio core's task and the provider's task use
-// it as air_session.h describes.
+// D-STAR DV on a channel (docs/spec/dstar.md 7, 11): the frames and the call's stream (dstar.h) on an air interface
+// session (core/air/air_session.h), through the shared voice engine (air_voice.h). The radio core begins it on a
+// D-STAR channel and ends it on leaving; in between it receives calls and hands their voice frames to a sink, and
+// transmits (dstar_tx.h) the encoder's frames when the operator keys. No RTOS call: the radio core's task and the
+// provider's task use it as air_session.h describes.
 #ifndef RFOUNDRY_DSTAR_ENGINE_H
 #define RFOUNDRY_DSTAR_ENGINE_H
 
+#include "config.h"
 #include "dstar.h"
 #include "dstar_air.h"
+#include "dstar_tx.h"
 #include "../air/air_voice.h"
 
 // The units the framer cuts: the header pattern with the coded header, and a superframe (frame 0, the one with the data
@@ -44,19 +46,29 @@ typedef struct {
 	void (*rx_voice)(const uint8_t voice[DSTAR_VOICE_BYTES], bool first, void *ctx);
 	void (*rx_end)(void *ctx);
 	void (*rx_data)(const uint8_t *line, unsigned n, void *ctx);
+	// From the provider's task, while transmitting: the encoder's next voice frame. False: none ready yet (silence
+	// covers it). NULL: no encoder, every frame silence
+	bool (*tx_voice)(uint8_t voice[DSTAR_VOICE_BYTES], void *ctx);
 } dstar_engine_hooks_t;
 
 typedef struct {
 	bool rx_active;		// a call is being received
 	bool rx_played;
 	dstar_call_t rx;	// its fields; kept after it ends (the last call heard)
-	uint32_t rx_calls;
+	uint8_t tx;		// air_tx_state_t
+	uint32_t rx_calls, tx_calls;
+	uint32_t tx_filler;	// silence frames sent because the encoder had none ready
+	uint32_t tx_frames;	// voice frames of the transmission in hand, or the last
+	uint32_t tx_slow_hdr, tx_slow_msg, tx_slow_dprs;	// ... of them, carrying the header, message, D-PRS
 	dstar_engine_stats_t stats;
 } dstar_engine_view_t;
 
 typedef struct {
 	air_voice_t av;			// the session, the call in hand, the view (air_voice.h)
 	dstar_stream_t stream;
+#if CONFIG_DSTAR_TX
+	dstar_tx_t tx;			// the transmission in hand
+#endif
 	dstar_engine_hooks_t hooks;
 	void *ctx;
 	bool first;			// the next voice frame is the call's first
@@ -84,5 +96,15 @@ void dstar_engine_end(dstar_engine_t *e);
 // The receiver is on a new frequency: what it held is dropped
 void dstar_engine_retuned(dstar_engine_t *e);
 void dstar_engine_view(const dstar_engine_t *e, dstar_engine_view_t *out);
+
+// Transmit (the radio core's task), as m17_engine.h: prepare with the header to send and the slow data (NULL: none),
+// hal_radio_t.tx(), go; stop when the operator lets go (the end pattern follows the frame in hand); abort; the state;
+// clear once AIR_TX_DONE is seen. False from prepare: the provider can't transmit, or a transmission is in hand
+bool dstar_engine_tx_prepare(dstar_engine_t *e, const dstar_header_t *h, const dstar_tx_data_t *d);
+bool dstar_engine_tx_go(dstar_engine_t *e);
+void dstar_engine_tx_stop(dstar_engine_t *e);
+void dstar_engine_tx_abort(dstar_engine_t *e);
+air_tx_state_t dstar_engine_tx_state(const dstar_engine_t *e);
+void dstar_engine_tx_clear(dstar_engine_t *e);
 
 #endif

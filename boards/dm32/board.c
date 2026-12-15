@@ -173,11 +173,15 @@ const hal_flash_map_t board_flash_map = {
 	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,	// 3 sectors; then the stub write test's 4 KB and the power tuning sector
 	.openfw_eeprom = 0x700000u,
 	.openfw_flash = 0x720000u,
-	.openfw_end = 0xF00000u,
+	// Voice prompts take the MiB below the native codeplug: the ID database's room ends 1 MiB lower
+	// (docs/spec/voice-prompts.md 7)
+	.openfw_end = CONFIG_VOICE_PROMPTS ? 0xE00000u : 0xF00000u,
 	.calibration_addr = 0,
 	.calibration_size = 0,
 	.native_addr = 0xF00000u,
 	.native_size = 0x100000u,
+	.voice_addr = CONFIG_VOICE_PROMPTS ? 0xE00000u : 0u,
+	.voice_size = CONFIG_VOICE_PROMPTS ? 0x100000u : 0u,
 };
 #endif
 static const hrc_flash_cfg_t flash_cfg = {

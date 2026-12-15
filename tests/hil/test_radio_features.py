@@ -16,8 +16,8 @@ Pass criteria:
 - test_settings_round_trip: SETTING scan_hold_s 7 (8 if it was 7) shows in set.scan_hold_s within 1 s, and the old
   value again within 1 s after it is put back.
 - test_beep_counts: a BEEP error request counts in beep.played or beep.no_stream (one of them, by 1); when played,
-  beep.blocks grows within 1 s (the audio stream ran: on FM this shows whether the I2S clock runs) and beep.busy
-  falls back to 0 within 2 s.
+  beep.blocks grows within 1 s (the audio stream ran: on FM this shows whether the I2S clock runs; not on a radio
+  whose beeps are its own tones, beep.tone 1) and beep.busy falls back to 0 within 2 s.
 - test_beep_fm_fifo: on the FM VFO, a board whose chip plays no I2S PCM in FM receive (audio.fifo_fm=1, the prompt
   FIFO, gotchas.md 1.14) gets a BEEP error (400 Hz for 150 ms: 38 chunks of 32 samples) through the FIFO:
   audio.fifo_chunks grows by at least 38 (the whole tone) and at most 120 (tone, lead-in and hold) once the beep
@@ -36,13 +36,22 @@ Pass criteria:
 - test_zone_scan_nuisance: (zone of 3+ channels) NUISANCE while scanning: scan_skipped=1 within 1 s; STOP: scan=off,
   scan_skipped=0.
 - test_vfo_scan: (FM VFO) SCAN_VFO over the VFO frequency + 0..10 steps: rx_hz takes 3+ values, all inside the range,
-  within 4 s; CANCEL: the starting frequency again.
+  within 4 s; CANCEL: the starting RX and TX frequencies again.
 - test_dual_watch: (zone of 2+ channels) dual watch with the next position: dual.a / dual.b are the two, dual.sel=a;
-  zone_pos alternates between exactly the two positions and dual.at between a and b; CANCEL: back to the start.
+  zone_pos alternates between exactly the two positions and dual.at between a and b, or, with dual.both=1 (a second
+  receiver has B), stays on A; CANCEL: back to the start.
 - test_dual_watch_debug_link: (zone of 3+ channels, a build with dual.stops) dual watch with the next position; SCAN
   select b: dual.sel=b within 1 s; ZONE_POS +2: the watch again within 3 s with dual.b the new position, dual.a
   unchanged, dual.sel=b; SCAN stop: scan=off within 1 s, still off 2 s later (the UI didn't start it again), and
   zone_pos the new B.
+- test_dual_watch_second_receiver_bench (rf, a radio with dual.receivers=2, a bench that sends FM): dual watch of the
+  two VFOs, B on --fm-mhz and A 25 kHz above, both FM; while the bench sends FM on B the second receiver shows
+  rx2.active=1 and rx2.heard=1 (its audio on the speaker) and dual.at stays a; after it, rx2.active=0.
+- test_dual_watch_second_receiver_dmr_bench (rf, a radio with dual.receivers=2, bench modem): dual watch with another
+  channel of the DMR test channel's zone selected (A) and the DMR test channel as B, twice: A as in the codeplug, then
+  A made a DMR channel (a temporary change). Before the call rx2.tuned=1; where the second receiver only senses B
+  (rx2.sense=1), the bench's group call on B is decoded with the main receiver on B: dual.at=b with dmr.state=rx;
+  within 6 s of the call's end dual.at=a again. Positions stay the two.
 - test_tx_inhibit (radio_tx): set.tx_inhibit=1, PTT: tx_deny=inhibit, the state never shows tx; input.ptt_downs
   counts the press and the debug log has "input: PTT down (host".
 - test_tx_limit (radio_tx): the test TX limit (RADIO op 35) set to block, then to a list without the VFO's
@@ -57,8 +66,8 @@ Pass criteria:
   has left tx and the over (tx_elapsed_ms) lasted 1.0-2.5 s.
 - test_scan_stops_on_dmr_call (rf): the zone holding the DMR test channel scans while the bench sends a 20 superframe
   group call there: the scan holds on that channel (scan_phase hold, rx_hz the test frequency) while the call runs.
-- test_vfo_scan_stops_on_signal (rf): the FM VFO scans the DMR test frequency +- 5 steps while the bench sends a 20
-  superframe call there: the scan holds (scan_phase hold) with rx_hz the test frequency.
+- test_vfo_scan_stops_on_signal (rf): the FM VFO scans the bench frequency +- 5 steps while the bench sends FM with
+  carrier squelch or matching 151.4 Hz CTCSS. The scan holds on the test frequency.
 - test_dual_watch_stops_on_call (rf): dual watch between another channel of the zone and the DMR test channel,
   started on the other one: while the bench calls, the scan holds on the test channel's position.
 - test_vox_quiet (radio_tx): VOX all, level 5 (the default), tail 500 ms, TOT 5 s as a guard, on the FM VFO at the
@@ -79,6 +88,8 @@ Pass criteria:
 - test_battery_save_wakes_for_signal (rf): the same, asleep, then the bench sends a 20 superframe call on that
   frequency: the receiver was asleep before, opens (state rx) within 4 s of the bench tool's start (it keys about 2 s
   in), stays open at least 3 s of the 6 s call, and rx_sleeping stays 0 while open.
+- test_battery_save_acquires_rx_tone (rf): CTCSS or DCS on the sleeping FM VFO. Matching tone opens and holds audio.
+  Wrong or absent tone keeps audio muted and the receiver awake during the carrier. Cycling resumes after each call.
 """
 import contextlib
 import os
@@ -220,7 +231,10 @@ def test_beep_counts(radio):
     no_stream = as_int(f["beep.no_stream"], 0) - none0
     print(f"mode {radio.core().get('mode')}: played +{played}, no_stream +{no_stream}")
     assert played + no_stream == 1, f
-    if played:
+    if played and radio.view(["audio"]).get("beep.tone") == "1":
+        # the radio's own tone hook plays it (hal_radio_t.beep_tone): no stream, no blocks to count
+        wait_features(radio, lambda v: v.get("beep.busy") == "0", 2.0, "the beep finished")
+    elif played:
         f = wait_features(radio, lambda v: as_int(v.get("beep.blocks"), 0) > blocks0, 1.0,
                           "audio blocks (the stream runs)")
         wait_features(radio, lambda v: v.get("beep.busy") == "0", 2.0, "the beep finished")
@@ -273,6 +287,46 @@ def test_vibrate_counts(radio):
     wait_features(radio, lambda v: v.get("vibe.busy") == "0", 3.0, "the pattern finished")
 
 
+@pytest.mark.feature("talkaround")
+def test_talkaround_key(radio):
+    """Talkaround/Rev (radio-features.md 6.3): on a repeater channel of the current zone the key steps talkaround (TX on
+    the RX frequency), reverse (the two swapped, FM only) and back; a channel change leaves it. Receive only: nothing
+    keys"""
+    if "split_ok" not in radio.core():
+        skip("not_built", "firmware older than talkaround")
+    size = on_channel(radio, 1)
+    start = as_int(radio.core()["zone_pos"], 0)
+    try:
+        v = None
+        for p in [start] + [p for p in range(size) if p != start]:
+            radio.link.zone_pos(p)
+            v = radio.wait_for(lambda c: as_int(c.get("zone_pos"), -1) == p, what=f"zone position {p}")
+            if v.get("split_ok") == "1":
+                break
+        else:
+            skip("state", "no repeater channel (TX other than RX) in the current zone")
+        rx, tx = as_int(v["rx_hz"], 0), as_int(v["tx_hz"], 0)
+        steps = (("1", rx, rx), ("2", tx, rx), ("0", rx, tx))
+        if v.get("mode") == "dmr":
+            steps = (steps[0], steps[2])    # no reverse on DMR
+        for split, want_rx, want_tx in steps:
+            radio.press("split")
+            radio.wait_for(lambda c: c.get("split") == split and as_int(c.get("rx_hz"), 0) == want_rx and
+                           as_int(c.get("tx_hz"), 0) == want_tx, what=f"split={split}")
+        if size < 2:
+            return    # no other channel to change to: the cycle above is the whole test
+        radio.press("split")
+        radio.wait_for(lambda c: c.get("split") == "1", what="talkaround again")
+        q = (p + 1) % size
+        radio.link.zone_pos(q)
+        radio.wait_for(lambda c: as_int(c.get("zone_pos"), -1) == q, what=f"zone position {q}")
+        radio.link.zone_pos(p)
+        radio.wait_for(lambda c: c.get("split") == "0" and as_int(c.get("zone_pos"), -1) == p and
+                       as_int(c.get("tx_hz"), 0) == tx, what="the channel's own frequencies after a channel change")
+    finally:
+        radio.link.zone_pos(start)
+
+
 @pytest.mark.feature("radio_controls")
 def test_volume_op(radio):
     f0 = features(radio)
@@ -309,6 +363,33 @@ def test_volume_op(radio):
         finally:
             radio.link.volume(old)
         wait_features(radio, lambda v: v.get("volume.step") == str(old), 1.0, "the old step back")
+
+
+@pytest.mark.feature("repeater_operation")
+def test_repeater_operation_tx_gate(radio):
+    """Under the harness's TX block, neither key changes the saved FM repeater pair."""
+    on_channel(radio, 1)
+    sections = ["core", "channel"]
+    v = radio.link.view(sections)
+    if "ch.repeater_operation" not in v:
+        skip("not_built", "built without CONFIG_REPEATER_OPERATION")
+    if v.get("txlim") != "block":
+        skip("not_built", "the test TX gate is unavailable")
+    feature_view = features(radio)
+    if v["state"] not in ("idle", "rx") or feature_view.get("scan") != "off":
+        skip("state", "stop scanning and transmission before the test")
+    if (v["ch.mode"] != "fm" or v["ch.kind"] != "0" or v["ch.rx_only"] != "0"
+            or v["ch.tx_hz"] in ("0", v["ch.rx_hz"]) or v["ch.repeater_operation"] != "0"):
+        skip("state", "select a saved conventional FM repeater channel with its original pair")
+    keys = ("ch.repeater_operation", "ch.rx_hz", "ch.tx_hz", "ch.rx_tone", "ch.tx_tone")
+    for action in ("talkaround", "repeater_reverse"):
+        reply_seq = v["ch.repeater_reply_seq"]
+        radio.press(action)
+        after = radio.wait_for(lambda values: values["ch.repeater_reply_seq"] != reply_seq,
+                               sections=sections, what=f"{action} acknowledgment")
+        assert after["ch.repeater_reply"] == "3", after
+        assert tuple(after[k] for k in keys) == tuple(v[k] for k in keys), after
+        v = after
 
 
 @pytest.mark.feature("scan")
@@ -398,7 +479,9 @@ def test_vfo_scan(radio):
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     with radio.vfo_session() as hz:
-        step = as_int(radio.core().get("vfo_step_hz"), 12500) or 12500
+        start = radio.core()
+        tx = start["tx_hz"]
+        step = as_int(start.get("vfo_step_hz"), 12500) or 12500
         lo, hi = hz, hz + 10 * step
         radio.link.scan_vfo(lo, hi)
         try:
@@ -410,7 +493,8 @@ def test_vfo_scan(radio):
             assert len(vals) >= 3 or f.get("scan_phase") in ("probe", "hold", "resume"), (sorted(vals), f)
         finally:
             scan_off(radio)
-        radio.wait_for(lambda v: v.get("rx_hz") == str(hz), 1.0, what="back on the starting frequency")
+        radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("tx_hz") == tx,
+                       1.0, what="back on the starting RX and TX frequencies")
 
 
 @pytest.mark.feature("scan")
@@ -428,9 +512,12 @@ def test_dual_watch(radio):
         if "dual.a" in f:       # the debug link's dual watch fields: the pair and the selected one (A)
             assert (f["dual.a"], f["dual.b"], f["dual.sel"]) == (f"{zone}:{a}", f"{zone}:{b}", "a"), f
         seen, f = collect(radio, "zone_pos", 3.0)
-        print("positions:", seen, "phase:", f.get("scan_phase"))
+        print("positions:", seen, "phase:", f.get("scan_phase"), "both:", f.get("dual.both"))
         assert set(seen) <= {str(a), str(b)}, seen
-        assert len(set(seen)) == 2 or f.get("scan_phase") in ("probe", "hold", "resume"), (seen, f)
+        if f.get("dual.both") == "1":   # a second receiver has B: the main one stays on A (radio-features.md 2.2)
+            assert set(seen) == {str(a)}, (seen, f)
+        else:
+            assert len(set(seen)) == 2 or f.get("scan_phase") in ("probe", "hold", "resume"), (seen, f)
         if "dual.at" in f:      # where the receiver is: A or B, never neither
             ats, _ = collect(radio, "dual.at", 2.0, sections=("features",))
             print("receiver on:", ats)
@@ -438,6 +525,25 @@ def test_dual_watch(radio):
     finally:
         scan_off(radio)
     radio.wait_for(lambda v: v.get("zone_pos") == str(a), 1.0, what="back on the first channel")
+
+
+@pytest.mark.feature("dual_watch")
+def test_dual_watch_both_receivers(radio):
+    """A radio with a second receiver gives it the channel not selected (dual.both), and keeps it: the main receiver
+    stays on the selected one instead of alternating (radio-features.md 2.1)."""
+    need_scan(radio)
+    if features(radio).get("dual.receivers") != "2":
+        skip("no_hw", "one receiver: dual watch alternates")
+    size = on_channel(radio, 2)
+    a = as_int(radio.core()["zone_pos"], 0)
+    radio.link.scan("dual", (a + 1) % size)
+    try:
+        wait_features(radio, lambda v: v.get("dual.both") == "1", 12.0, "the second receiver on the other channel (the core tries it every 10 s)")
+        ats, f = collect(radio, "dual.at", 4.0, sections=("features",))   # past the core's 1.5 s tune deadline
+        assert f.get("dual.both") == "1" and set(ats) == {"a"}, (ats, f)
+    finally:
+        scan_off(radio)
+    radio.link.zone_pos(a)
 
 
 @pytest.mark.feature("dual_watch")
@@ -546,7 +652,7 @@ def test_tx_limit(fm_tx):
         fm_tx.tx_gate(True)
 
 
-@pytest.mark.feature("debuglink")
+@pytest.mark.feature("debuglink", optional=True)     # only radios whose board gives hal_radio_t.tx_drive
 def test_tx_drive_op(radio):
     """The PA drive override (RADIO op 36, power calibration) without keying: the view's power section lists each power
     level's drive, rising; the op takes a drive and 0 (the level's again) and refuses one past the board's limit."""
@@ -714,6 +820,7 @@ def test_scan_stops_on_dmr_call(radio, sdr_bench, pytestconfig):
     hz = round(freq * 1e6)
     radio.go_home()
     pos = radio.find_channel(hz, "dmr")
+    cc, dst, private = radio.dmr_call_target(cc, tg)
     if as_int(radio.core().get("zone_size"), 0) < 2:
         skip("state", "the DMR test channel's zone has one channel")
     # start somewhere else so the scan has to find it
@@ -741,7 +848,7 @@ def test_scan_stops_on_dmr_call(radio, sdr_bench, pytestconfig):
             wait_features(radio, lambda v: v.get("scan") == "zone", 1.0, "scan=zone")
             t.start()
             with sdr_bench.lease():
-                sdr_bench.voice_call(freq, cc, tg, superframes=20, calls=1)
+                sdr_bench.voice_call(freq, cc, dst, private=private, superframes=20, calls=1)
         finally:
             done.set()
             t.join(2)
@@ -967,7 +1074,8 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
     """A zone scan over FM, DMR, P25 and NXDN channels on one frequency (radio-features.md 2.1, the mixed frequency):
     the bench sends each mode in turn and the scan holds on that mode's channel only. A digital call opens the FM
     squelch, so the FM stop (first in the zone) checks the frequency's digital channels before it holds; an FM
-    signal, which none of them hears, holds the FM stop. P25 and NXDN where the radio has them"""
+    signal, which none of them hears, holds the FM stop. After DMR receive, wait for the scanner to move away,
+    then jump back to the exact channel record without keying. P25 and NXDN where the radio has them"""
     import tempfile
     import cps_client
     from test_cps import codeplug_edited, read_backup
@@ -1022,7 +1130,7 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
             return sdr_bench.tx_start("fsk4", freq, None, max_s=n / 4800 + 2, symbols=n, hex=data.hex(),
                                       shape="c4fm", clip_hz=4064)
         import nxdntool
-        from test_nxdn import FSK4_HEX_MAX, RATES, SCAN_VOICE_FRAMES, STORED_RAN, TEST_UNIT
+        from test_nxdn import FSK4_HEX_MAX, RATES, SCAN_VOICE_FRAMES, SHAPE, STORED_RAN, TEST_UNIT
         baud, dev = RATES["4800"]
         nxdntool.run(["gen", path, exp, "--ran", STORED_RAN, "--group", 1, "--src", TEST_UNIT,
                       "--voice-frames", SCAN_VOICE_FRAMES, "--lead", baud // 4])
@@ -1030,7 +1138,7 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
             data = f.read()
         n = len(data) * 4
         assert n <= FSK4_HEX_MAX, f"the NXDN call holds {n} symbols, past {FSK4_HEX_MAX}"
-        return sdr_bench.tx_start("fsk4", freq, None, max_s=n / baud + 2, symbols=n, hex=data.hex(), shape="rrc",
+        return sdr_bench.tx_start("fsk4", freq, None, max_s=n / baud + 2, symbols=n, hex=data.hex(), shape=SHAPE,
                                   baud=baud, dev_hz=dev, clip_hz=4064)
 
     results = {}
@@ -1048,7 +1156,8 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
         time.sleep(0.3)
         sql, noise = _quiet_squelch(radio)
         print(f"  squelch {sql} (noise {min(noise)}-{max(noise)} with the bench off)")
-        with tempfile.TemporaryDirectory() as tmp, squelch_at(radio, sql), sdr_bench.lease():
+        with (tempfile.TemporaryDirectory() as tmp, squelch_at(radio, sql), sdr_bench.lease(),
+              settings(radio, scan_resume=1, scan_delay_ms=1000)):
             for mode in modes:
                 held, last, done, trail, on_air = {}, [None, 0.0], threading.Event(), [], [False]
 
@@ -1076,37 +1185,51 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
                         time.sleep(0.1)
 
                 radio.link.scan("zone")
-                wait_features(radio, lambda v: v.get("scan") == "zone", 1.0, "scan=zone")
-                # Only the bench's own signal counts: another user of the frequency holds the scan too (the bench
-                # also waits for a clear channel before it keys). Wait for no hold first
-                clear_by = time.monotonic() + MIX_CLEAR_S
-                while radio.link.view(["features"]).get("scan_phase") in ("hold", "resume"):
-                    if time.monotonic() > clear_by:
-                        scan_off(radio)
-                        skip("bench", f"{freq} MHz busy for {MIX_CLEAR_S:.0f} s (another user holds the scan)")
-                    time.sleep(0.5)
-                t_watch, sent = time.monotonic(), []
-                t = threading.Thread(target=watch, daemon=True)
-                t.start()
                 try:
-                    for _ in range(1 if mode in ("fm", "dmr") else MIX_CALLS):
-                        sent.append(round(time.monotonic() - t_watch, 1))
-                        job = send(mode, tmp)
-                        on_air[0] = True
-                        sent.append(round(time.monotonic() - t_watch, 1))
-                        while not job.req.done.is_set():
-                            time.sleep(0.1)
-                            if last[0] == mode and time.monotonic() - last[1] >= MIX_HOLD_S:
+                    wait_features(radio, lambda v: v.get("scan") == "zone", 1.0, "scan=zone")
+                    # The bench waits for a clear frequency before it keys. Wait for no scan hold first.
+                    clear_by = time.monotonic() + MIX_CLEAR_S
+                    while features(radio).get("scan_phase") in ("hold", "resume"):
+                        if time.monotonic() > clear_by:
+                            skip("bench", f"{freq} MHz busy for {MIX_CLEAR_S:.0f} s (another user holds the scan)")
+                        time.sleep(0.5)
+                    t_watch, sent = time.monotonic(), []
+                    t = threading.Thread(target=watch, daemon=True)
+                    t.start()
+                    try:
+                        for _ in range(1 if mode in ("fm", "dmr") else MIX_CALLS):
+                            sent.append(round(time.monotonic() - t_watch, 1))
+                            job = send(mode, tmp)
+                            on_air[0] = True
+                            sent.append(round(time.monotonic() - t_watch, 1))
+                            while not job.req.done.is_set():
+                                time.sleep(0.1)
+                                if last[0] == mode and time.monotonic() - last[1] >= MIX_HOLD_S:
+                                    break
+                            r = job.wait(60)
+                            on_air[0] = False
+                            if isinstance(r, dict):
+                                sent.append({k: r.get(k) for k in ("on_air_s", "cut") if k in r})
+                            if mode in held:
                                 break
-                        r = job.wait(60)
-                        on_air[0] = False
-                        if isinstance(r, dict):
-                            sent.append({k: r.get(k) for k in ("on_air_s", "cut") if k in r})
-                        if mode in held:
-                            break
+                    finally:
+                        done.set()
+                        t.join(2)
+                    if mode == "dmr" and mode in held:
+                        number = str(numbers["dmr"])
+                        away = radio.wait_for(
+                            lambda v: v.get("scan") == "zone" and v.get("scan.heard_number") == number
+                            and v.get("channel_number") in by_number and v["channel_number"] != number,
+                            8.0, sections=("core", "features", "scan"), what="scan moved off the recorded DMR channel")
+                        radio.press("context")
+                        radio.wait_for(lambda v: v.get("ui.screen") == "scan",
+                                       sections=("link",), what="scan actions")
+                        radio.press("4")
+                        stopped = radio.wait_for(
+                            lambda v: v.get("scan") == "off" and v.get("channel_number") == number,
+                            sections=("core", "features"), what="scan stopped on the recorded DMR channel")
+                        assert stopped["last_tx_ms"] == away["last_tx_ms"], "the channel jump keyed the radio"
                 finally:
-                    done.set()
-                    t.join(2)
                     scan_off(radio)
                 results[mode] = dict(held)
                 print(f"  {mode} signal: holds (reads) {held}")
@@ -1126,12 +1249,14 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
 BENCH_FM_CALL_S = 6.0      # the FM signal's length, as long as the DMR call and under the 10 s key limit
 
 
-def _bench_call_watch(radio, sdr_bench, pytestconfig, keys=("core", "features"), fm_mhz=None):
+def _bench_call_watch(radio, sdr_bench, pytestconfig, call=None, keys=("core", "features"), fm_mhz=None,
+                      ctcss=None):
     """The bench sends a 20 superframe group call on the DMR test channel, or with fm_mhz a 1 kHz FM tone as long,
     while a thread records the view; returns (views with their monotonic time, the time the bench started). An FM
     receiver gets the FM tone: the bench's DMR call keys one slot, so its carrier comes and goes every 30 ms, and a
-    noise squelch reads that as noise (whether it opens depends on the receiver chip)."""
-    freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
+    noise squelch reads that as noise (whether it opens depends on the receiver chip). call: (cc, dst, private) of
+    the DMR call, dmr_call_target's answer while the radio was on the test channel."""
+    freq = pytestconfig.getoption("--dmr-freq")
     seen, done = [], threading.Event()
 
     def watch():
@@ -1146,9 +1271,11 @@ def _bench_call_watch(radio, sdr_bench, pytestconfig, keys=("core", "features"),
             t_start = time.monotonic()
             if fm_mhz is not None:
                 tone = [{"kind": "tone", "hz": 1000, "s": BENCH_FM_CALL_S, "level": 0.6}]
-                sdr_bench.fm_tx_start(fm_mhz, tone).wait(BENCH_FM_CALL_S + 15)
+                subtone = {} if ctcss is None else {"ctcss": ctcss / 10}
+                sdr_bench.fm_tx_start(fm_mhz, tone, **subtone).wait(BENCH_FM_CALL_S + 15)
             else:
-                sdr_bench.voice_call(freq, cc, tg, superframes=20, calls=1)
+                cc, dst, private = call
+                sdr_bench.voice_call(freq, cc, dst, private=private, superframes=20, calls=1)
         finally:
             done.set()
             t.join(2)
@@ -1160,10 +1287,13 @@ def _bench_call_watch(radio, sdr_bench, pytestconfig, keys=("core", "features"),
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("VFO_FM")
-def test_vfo_scan_stops_on_signal(radio, sdr_bench, pytestconfig):
+@pytest.mark.parametrize("ctcss", [None, 1514], ids=["carrier", "ctcss_151_4"])
+def test_vfo_scan_stops_on_signal(radio, sdr_bench, pytestconfig, ctcss):
     need_scan(radio)
     if "VFO_FM" not in radio.features():
         skip("not_built", "built without the FM VFO")
+    if ctcss is not None and "SUBTONE" not in radio.features():
+        skip("not_built", "built without CTCSS")
     if features(radio).get("rx_save.hw") == "0":
         skip("no_hw", "this radio's driver can't switch the receiver off (no rx_sleep)")
     mhz = rig(pytestconfig, "fm-mhz")
@@ -1173,14 +1303,26 @@ def test_vfo_scan_stops_on_signal(radio, sdr_bench, pytestconfig):
         radio.link.vfo_set(hz)
         radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO tuned")
         step = as_int(radio.core().get("vfo_step_hz"), 12500) or 12500
-        with settings(radio, scan_resume=1):
-            radio.link.scan_vfo(hz - 5 * step, hz + 5 * step)
-            try:
-                wait_features(radio, lambda v: v.get("scan") == "vfo", 1.0, "scan=vfo")
-                seen, _ = _bench_call_watch(radio, sdr_bench, pytestconfig, fm_mhz=mhz)
-            finally:
-                scan_off(radio)
-    held = [v.get("rx_hz") for _, v in seen if v.get("scan_phase") == "hold"]
+        kind0, value0 = radio.view(["channel"])["ch.rx_tone"].split(":")
+        kind, value = ("none", 0) if ctcss is None else ("ctcss", ctcss)
+        try:
+            if (kind, value) != (kind0, int(value0)):
+                radio.link.tone(2, kind, value)
+                radio.wait_for(lambda v: v.get("ch.rx_tone") == f"{kind}:{value}", sections=("channel",),
+                               what="scan RX tone")
+            with settings(radio, scan_resume=0, scan_dwell_ms=150):
+                radio.link.scan_vfo(hz - 5 * step, hz + 5 * step)
+                try:
+                    wait_features(radio, lambda v: v.get("scan") == "vfo", 1.0, "scan=vfo")
+                    seen, _ = _bench_call_watch(radio, sdr_bench, pytestconfig, fm_mhz=mhz, ctcss=ctcss)
+                finally:
+                    scan_off(radio)
+        finally:
+            if (kind, value) != (kind0, int(value0)):
+                radio.link.tone(2, kind0, int(value0))
+                radio.wait_for(lambda v: v.get("ch.rx_tone") == f"{kind0}:{value0}", sections=("channel",),
+                               what="RX tone restored")
+    held = [v.get("rx_hz") for _, v in seen if v.get("scan_phase") == "hold" and v.get("tone_ok") == "1"]
     print(f"held on {sorted(set(held))} ({len(held)} views of {len(seen)})")
     assert str(hz) in held, f"the VFO scan never held on {hz}: {sorted(set(held))}"
 
@@ -1192,12 +1334,15 @@ def test_vfo_scan_stops_on_signal(radio, sdr_bench, pytestconfig):
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("DMR")
 def test_dual_watch_stops_on_call(radio, sdr_bench, pytestconfig):
+    """A bench call on the channel not selected: one receiver holds there; a second receiver hears it while the main
+    one stays on the selected channel (radio-features.md 2.2)."""
     need_scan(radio)
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
     hz = round(rig(pytestconfig, "dmr-freq") * 1e6)
     radio.go_home()
     pos = radio.find_channel(hz, "dmr")
+    call = radio.dmr_call_target(pytestconfig.getoption("--dmr-cc"), pytestconfig.getoption("--dmr-tg"))
     size = as_int(radio.core().get("zone_size"), 0)
     if size < 2:
         skip("state", "the DMR test channel's zone has one channel")
@@ -1216,18 +1361,173 @@ def test_dual_watch_stops_on_call(radio, sdr_bench, pytestconfig):
         radio.link.scan("dual", pos)
         try:
             wait_features(radio, lambda v: v.get("scan") == "dual", 1.0, "scan=dual")
-            seen, _ = _bench_call_watch(radio, sdr_bench, pytestconfig)
+            two = features(radio).get("dual.receivers") == "2"
+            if two:
+                wait_features(radio, lambda v: v.get("dual.both") == "1", 12.0,
+                              "the second receiver on the test channel (the core tries it every 10 s)")
+            seen, _ = _bench_call_watch(radio, sdr_bench, pytestconfig, call,
+                                       keys=("core", "channel") if two else ("core", "features"))
         finally:
             scan_off(radio)
     positions = {v.get("zone_pos") for _, v in seen}
+    if two:
+        calls = [v for _, v in seen if v.get("rx2.active") == "1"]
+        print(f"positions {sorted(positions)}, the second receiver heard the call in {len(calls)} views")
+        assert positions == {str(other)}, f"the main receiver left the selected channel: {sorted(positions)}"
+        assert calls, "the second receiver never reported the bench call"
+        assert all(v.get("rx2.src") not in ("0", None) for v in calls), calls[:3]
+        return
     held = [v.get("zone_pos") for _, v in seen if v.get("scan_phase") == "hold"]
     print(f"positions {sorted(positions)}, held on {sorted(set(held))} ({len(held)} views)")
     assert positions <= {str(pos), str(other)}, positions
     assert str(pos) in held, f"dual watch never held on position {pos} (the test channel): {sorted(set(held))}"
 
 
+@pytest.mark.feature("dual_watch")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("DMR")
+def test_dual_watch_second_receiver_dmr_bench(radio, sdr_bench, pytestconfig):
+    need_scan(radio)
+    if features(radio).get("dual.receivers") != "2":
+        skip("no_hw", "one receiver: dual watch alternates (test_dual_watch_stops_on_call)")
+    if "DMR" not in radio.features():
+        skip("not_built", "built without DMR")
+    hz = round(rig(pytestconfig, "dmr-freq") * 1e6)
+    cc = int(pytestconfig.getoption("--dmr-cc"))
+    radio.go_home()
+    pos = radio.find_channel(hz, "dmr")
+    call = radio.dmr_call_target(cc, pytestconfig.getoption("--dmr-tg"))
+    cc = call[0]
+    size = as_int(radio.core().get("zone_size"), 0)
+    other = None
+    for p in (p for p in range(size) if p != pos):
+        radio.link.zone_pos(p)
+        radio.wait_for(lambda v, p=p: v.get("zone_pos") == str(p), what=f"zone position {p}")
+        if radio.core().get("rx_hz") != str(hz):
+            other = p
+            break
+    if other is None:
+        skip("state", "no other channel in the DMR test channel's zone on another frequency")
+    results = []
+    # A as it is in the codeplug, then A as a DMR channel too (a temporary change: both channels digital)
+    for a_dmr in (False, True):
+        radio.link.zone_pos(other)
+        radio.wait_for(lambda v: v.get("zone_pos") == str(other), what=f"zone position {other}")
+        if a_dmr and radio.core().get("mode") != "dmr":
+            radio.link.dmr_fields(mode="dmr", cc=cc, ts=1)
+            radio.wait_for(lambda v: v.get("mode") == "dmr", what="A as a DMR channel")
+        with settings(radio, scan_resume=1):
+            radio.link.scan("dual", pos)
+            try:
+                wait_features(radio, lambda v: v.get("scan") == "dual", 1.0, "scan=dual")
+                radio.wait_for(lambda v: v.get("rx2.tuned") == "1", 3.0, what="the second receiver on B")
+                sense = radio.core().get("rx2.sense") == "1"
+                calls0 = as_int(radio.link.view(["dmr_stats"]).get("call.rx_calls_played"), 0)
+                seen, t0 = _bench_call_watch(radio, sdr_bench, pytestconfig, call, keys=("core", "features", "dmr"))
+                back = None
+                t_end = time.monotonic()
+                while time.monotonic() - t_end < 6.0:
+                    if features(radio).get("dual.at") == "a":
+                        back = time.monotonic() - t_end
+                        break
+                    time.sleep(0.1)
+                st = radio.link.view(["dmr_stats"])
+            finally:
+                scan_off(radio)
+        positions = {v.get("zone_pos") for _, v in seen}
+        on_b = [(t - t0, v.get("dmr.state")) for t, v in seen if v.get("dual.at") == "b"]
+        played = [t for t, s in on_b if s == "rx"]
+        print(f"A {'DMR' if a_dmr else 'as set'}: sense {sense}; positions {sorted(positions)}; on B from "
+              f"{on_b[0][0] if on_b else None} s, call from {played[0] if played else None} s; back on A {back} s "
+              f"after the call; calls played {as_int(st.get('call.rx_calls_played'), 0) - calls0}, late entries "
+              f"{st.get('call.rx_late_entries')}, lost frames {st.get('call.rx_lost_frames')}")
+        results.append((a_dmr, sense, positions, played, back, seen))
+    for a_dmr, sense, positions, played, back, seen in results:
+        assert positions <= {str(pos), str(other)}, positions
+        if sense:
+            assert played, f"A {'DMR' if a_dmr else 'as set'}: the call on B was never decoded"
+            assert back is not None, "the main receiver didn't come back to A"
+        else:
+            assert any(v.get("rx2.active") == "1" for _, v in seen), "the second receiver never heard the call on B"
+
+
+@pytest.mark.feature("dual_watch")
+@pytest.mark.rf
+@pytest.mark.bench_service
+def test_dual_watch_second_receiver_bench(radio, sdr_bench, pytestconfig):
+    need_scan(radio)
+    if features(radio).get("dual.receivers") != "2":
+        skip("no_hw", "one receiver: dual watch alternates (test_dual_watch)")
+    if "VFO_FM" not in radio.features():
+        skip("not_built", "built without the FM VFO")
+    if not hasattr(sdr_bench, "fm_tx_start"):
+        skip("bench", "this bench can't send FM")
+    mhz = rig(pytestconfig, "fm-mhz")
+    hz, other = round(mhz * 1e6), round(mhz * 1e6) + 25000
+    L = radio.link
+    radio.go_home()
+    if radio.screen() == "hotspot":
+        skip("state", "the radio is in hotspot mode")
+
+    def watch_back(sel):
+        # retuning the selected VFO restarts the watch (scan off for about 1 s)
+        wait_features(radio, lambda v: v.get("scan") == "dual" and v.get("dual.sel") == sel, 3.0, "the watch back")
+
+    def fm_vfo(f, sel):
+        L.vfo_set(f)
+        radio.wait_for(lambda v: v.get("rx_hz") == str(f), what="VFO tuned")
+        watch_back(sel)
+        if radio.core().get("mode") != "fm":
+            L.dmr_fields(mode="fm")
+            radio.wait_for(lambda v: v.get("mode") == "fm", what="FM VFO")
+            watch_back(sel)
+
+    b0 = None       # VFO B's frequency and mode, put back afterwards
+    with radio.vfo_session():
+        L.scan("dual_vfo")
+        try:
+            wait_features(radio, lambda v: v.get("scan") == "dual" and v.get("dual.b") == "vfo2", 1.0, "VFO dual watch")
+            wait_ui_dual(radio)     # else a retune ends the watch for good
+            L.scan("select", 1)
+            wait_features(radio, lambda v: v.get("dual.sel") == "b", 1.0, "B selected")
+            b0 = radio.core()
+            fm_vfo(hz, "b")
+            L.scan("select", 0)
+            wait_features(radio, lambda v: v.get("dual.sel") == "a", 1.0, "A selected")
+            fm_vfo(other, "a")
+            radio.wait_for(lambda v: v.get("rx2.tuned") == "1" and v.get("rx2.active") == "0", 3.0,
+                           what="the second receiver on B, quiet")
+            seen = []
+            with sdr_bench.lease():
+                tx = sdr_bench.fm_tx_start(mhz, [{"kind": "tone", "hz": 1000, "s": 3.0, "level": 0.6}])
+                while tx.poll() is None:
+                    v = {**radio.core(), **features(radio)}
+                    seen.append((v.get("rx2.active"), v.get("rx2.heard"), v.get("dual.at"), v.get("rx2.rssi_dbm")))
+                done = tx.wait(5)
+            print(f"second receiver (active, heard, dual.at, dBm): {sorted(set(seen))}; bench {done}")
+            assert ("1", "1") in {s[:2] for s in seen}, f"the second receiver never heard the bench on B: {seen}"
+            assert {s[2] for s in seen} == {"a"}, f"the main receiver left A: {seen}"
+            radio.wait_for(lambda v: v.get("rx2.active") == "0", 3.0, what="the second receiver quiet again")
+        finally:
+            if b0 is not None:
+                L.scan("select", 1)
+                wait_features(radio, lambda v: v.get("dual.sel") == "b", 1.0, "B selected")
+                L.vfo_set(int(b0["rx_hz"]))
+                radio.wait_for(lambda v: v.get("rx_hz") == b0["rx_hz"], what="VFO B frequency back")
+                watch_back("b")
+                if radio.core().get("mode") != b0.get("mode"):
+                    L.dmr_fields(mode=b0["mode"])
+                    radio.wait_for(lambda v: v.get("mode") == b0["mode"], what="VFO B mode back")
+                    watch_back("b")
+                L.scan("select", 0)
+                wait_features(radio, lambda v: v.get("dual.sel") == "a", 1.0, "A selected")
+            scan_off(radio)
+
+
 @contextlib.contextmanager
-def _battery_save(radio, pytestconfig, mhz=None):
+def _battery_save(radio, pytestconfig, mhz=None, rx_tone=None):
     """The FM VFO on mhz (None: the DMR test frequency) with the receiver asleep"""
     if "BATTERY_SAVE" not in radio.features():
         skip("not_built", "built without CONFIG_BATTERY_SAVE")
@@ -1244,9 +1544,17 @@ def _battery_save(radio, pytestconfig, mhz=None):
         radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO tuned")
         # VOX listens to the microphone and keeps the receiver awake, so it goes off for the test
         with settings(radio, rx_save=1, rx_save_idle_s=3, vox=0):
-            v = radio.wait_for(lambda x: x.get("rx_sleeping") == "1", 8.0, interval=0.05, sections=("features",),
-                               what="the receiver asleep (rx_sleeping=1)")
-            yield v
+            if rx_tone is not None:
+                kind, value = rx_tone
+                radio.link.tone(2, kind, value)
+                radio.wait_for(lambda x: x.get("ch.rx_tone") == f"{kind}:{value}", sections=("channel",),
+                               what="RX tone set")
+            yield _wait_battery_save_asleep(radio)
+
+
+def _wait_battery_save_asleep(radio):
+    return radio.wait_for(lambda x: x.get("rx_sleeping") == "1", 8.0, interval=0.05, sections=("features",),
+                          what="the receiver asleep (rx_sleeping=1)")
 
 
 @pytest.mark.feature("battery_save")
@@ -1287,6 +1595,41 @@ def test_battery_save_wakes_for_signal(radio, sdr_bench, pytestconfig):
     assert t_open - t_start <= 4.0, f"opened {t_open - t_start:.2f} s after the bench started (it keys after ~2 s)"
     assert not asleep_during, f"asleep during the call at {asleep_during}"
     assert rx[-1][0] - t_open >= 3.0, f"open for only {rx[-1][0] - t_open:.1f} s of the {BENCH_FM_CALL_S:g} s signal"
+
+
+@pytest.mark.feature("battery_save", "subtone")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.parametrize("rx_tone, match, wrong", [
+    (("ctcss", 1000), {"ctcss": 100.0}, {"ctcss": 131.8}),
+    (("dcs", 0o23), {"dcs": "023N"}, {"dcs": "025N"}),
+], ids=["ctcss", "dcs"])
+def test_battery_save_acquires_rx_tone(radio, sdr_bench, pytestconfig, rx_tone, match, wrong):
+    if "SUBTONE" not in radio.features():
+        skip("not_built", "built without CTCSS / DCS")
+    mhz = rig(pytestconfig, "fm-mhz")
+    radio.skip_out_of_band(round(mhz * 1e6))
+    program = [{"kind": "tone", "hz": 1000, "s": BENCH_FM_CALL_S, "level": 0.6}]
+    with _battery_save(radio, pytestconfig, mhz, rx_tone), sdr_bench.lease():
+        for sub in (match, wrong, {}):
+            tx = sdr_bench.fm_tx_start(mhz, program, **sub)
+            # Sample the middle of the call. The bench's done record and the radio's status arrive separately.
+            sample_end = time.monotonic() + BENCH_FM_CALL_S - 2.0
+            time.sleep(2.0)
+            seen = []
+            while time.monotonic() < sample_end and tx.poll() is None:
+                v = radio.link.view(["core", "features"])
+                if time.monotonic() < sample_end and tx.poll() is None:
+                    seen.append((v["state"], v["tone_ok"], v["rx_sleeping"]))
+                time.sleep(0.05)
+            done = tx.wait(5)
+            assert not done.get("cut"), f"the bench cut its transmission: {done}"
+            assert len(seen) >= 5, f"too few samples during {sub}: {seen}"
+            expected = ("rx", "1", "0") if sub == match else ("idle", "0", "0")
+            assert set(seen) == {expected}, (sub, set(seen))
+            _wait_battery_save_asleep(radio)
 
 
 def _mic_meter_line(radio):

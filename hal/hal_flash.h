@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Data flash (external SPI NOR on most radios)
 #ifndef HAL_FLASH_H
 #define HAL_FLASH_H
@@ -36,6 +37,9 @@ typedef struct {
 	// Satellite TLE data (docs/spec/satellite.md): separate from update staging so TFTP and CPS-fast never share it
 	uint32_t satellite_addr;
 	uint32_t satellite_size;
+	// The voice prompt pack (docs/spec/voice-prompts.md 7), read in place: outside every area above. 0 size: none
+	uint32_t voice_addr;
+	uint32_t voice_size;
 } hal_flash_map_t;
 
 // The end of the highest area of a map whose flash erases in units of erase_size (an area of size 0 is none): a chip
@@ -55,6 +59,7 @@ static inline uint32_t hal_flash_map_end(const hal_flash_map_t *m, uint32_t eras
 		m->native_size != 0u ? m->native_addr + m->native_size : 0u,
 		m->staging_size != 0u ? m->staging_addr + m->staging_size : 0u,
 		m->satellite_size != 0u ? m->satellite_addr + m->satellite_size : 0u,
+		m->voice_size != 0u ? m->voice_addr + m->voice_size : 0u,
 	};
 	uint32_t end = 0;
 	for (unsigned i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
@@ -90,6 +95,10 @@ typedef struct {
 	// it; core/storage then rewrites a codeplug sector with it directly, with no journal and no erase first. NULL: the
 	// journaled erase and program
 	bool (*replace)(uint32_t addr, const void *data);
+	// Optional: finish what earlier writes left pending (a block-mapped NAND range keeps one copy open until its last
+	// page, docs/spec/nand-blocks.md), so a power cut can't take it back. Called after each codeplug or ID database
+	// write session (storage_sync). NULL: every write is final when it returns
+	bool (*sync)(void);
 	const hal_flash_map_t *map;	// NULL: no areas for the core (nothing is stored)
 	// Optional (NULL: not known): the chip's ID as init read it, manufacturer << 16 | device (SPI NOR: memory type << 8
 	// | capacity code; SPI NAND: the device byte), 0 when nothing answered. No bus transfer: the support info reads it

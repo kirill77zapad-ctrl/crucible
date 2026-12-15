@@ -25,8 +25,22 @@ void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t)
 	// The caller's D-PRS position, with the D-PRS setting on (pos=0: none, or the setting off)
 	dl_text(t, "dstar.rx.pos=%u\ndstar.rx.lat_e7=%d\ndstar.rx.lon_e7=%d\n", (d->flags & RADIO_DSTAR_POS) != 0,
 		(int)d->lat_e7, (int)d->lon_e7);
-	// Transmit: none (stage 1); PTT is refused
-	dl_text(t, "dstar.tx.deny=%u\n", v->tx_deny);
+	// The last message and position heard, past their calls (dstar.md 9.1): whose, and when (hal_millis)
+	radio_dstar_last_t last;
+	const radio_dstar_last_t *l = &last;
+	radio_dstar_last(&last);
+	dl_text(t, "dstar.last.msg=%s\ndstar.last.msg_my=%s\ndstar.last.msg_ms=%u\n", l->msg, l->msg_my,
+		(unsigned)l->msg_ms);
+	dl_text(t, "dstar.last.pos=%u\ndstar.last.pos_my=%s\ndstar.last.lat_e7=%d\ndstar.last.lon_e7=%d\n"
+		"dstar.last.pos_ms=%u\n", l->pos, l->pos_my, (int)l->lat_e7, (int)l->lon_e7, (unsigned)l->pos_ms);
+	// Transmit: built (CONFIG_DSTAR_TX; 0: PTT is refused), the engine's state (air_tx_state_t), no callsign to send
+	// as, and why the last PTT was refused (TXDENY_*)
+#if CONFIG_DSTAR_TX
+	dl_text(t, "dstar.tx.built=1\ndstar.tx=%u\ndstar.tx.no_call=%u\ndstar.tx.deny=%u\n", d->tx,
+		(d->flags & RADIO_DSTAR_NO_CALL) != 0, v->tx_deny);
+#else
+	dl_text(t, "dstar.tx.built=0\ndstar.tx.deny=%u\n", v->tx_deny);
+#endif
 	radio_dstar_stats(&c);
 	dl_text(t, "dstar.begins=%u\ndstar.begin_fails=%u\ndstar.rx_calls=%u\ndstar.rx_chunks=%u\n",
 		(unsigned)c.begins, (unsigned)c.begin_fails, (unsigned)c.air.rx_calls, (unsigned)c.air.rx_chunks);
@@ -42,6 +56,18 @@ void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t)
 		(unsigned)c.v_frames, (unsigned)c.v_bad, (unsigned)c.v_bits, (unsigned)c.v_concealed,
 		(unsigned)c.v_underruns);
 	dl_text(t, "dstar.v_overflows=%u\n", (unsigned)c.v_overflows);
+#if CONFIG_DSTAR_TX
+	// Transmissions, voice frames the encoder had none ready for (silence sent), the provider's underruns, symbols sent
+	dl_text(t, "dstar.tx_calls=%u\ndstar.tx_filler=%u\ndstar.tx_underruns=%u\ndstar.tx_syms=%u\n",
+		(unsigned)c.air.tx_calls, (unsigned)c.air.tx_filler, (unsigned)c.air.tx_underruns, (unsigned)c.air.tx_syms);
+	// What a transmission sends: a TX message set, Send D-PRS on, the last D-PRS line's length (0: none sent)
+	radio_dstar_tx_info_t ti;
+	radio_dstar_tx_info(&ti);
+	dl_text(t, "dstar.tx.msg=%u\ndstar.tx.dprs_on=%u\ndstar.tx.dprs_len=%u\n", ti.msg, ti.dprs_on, ti.dprs_len);
+	// The last transmission: voice frames, and those whose slow data carried the header, the message, D-PRS
+	dl_text(t, "dstar.tx.frames=%u\ndstar.tx.slow_hdr=%u\ndstar.tx.slow_msg=%u\ndstar.tx.slow_dprs=%u\n",
+		(unsigned)c.tx_frames, (unsigned)c.tx_slow_hdr, (unsigned)c.tx_slow_msg, (unsigned)c.tx_slow_dprs);
+#endif
 #else
 	(void)v;
 	dl_text(t, "dstar.built=0\n");

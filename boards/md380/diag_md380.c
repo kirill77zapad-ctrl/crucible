@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-380 diagnostics page lines: raw readings for bench checks (no bus traffic; everything is cached elsewhere)
 #include <stddef.h>
 #include "md380.h"
@@ -71,7 +72,7 @@ bool md380_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "bat raw ");
 		put_u(&o, md380_adc_raw(MD380_ADC_BATTERY));
 		put(&o, " ");
-		put_u(&o, board.power->battery_mv());
+		put_u(&o, md380_battery_now_mv());
 		put(&o, "mV");
 		break;
 	case 1:

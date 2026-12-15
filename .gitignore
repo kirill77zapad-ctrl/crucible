@@ -39,4 +39,12 @@ personal_notes.md
 
 # Local agent notes and settings (machine-specific; may name private hosts)
 *.local.md
+.agents/
 .claude/
+
+# Photos of radios: only the web emulator's, which their makers allow (CREDITS.md)
+site/crucible/**/*.webp
+site/crucible/**/*.jpg
+!site/crucible/emulator/photos/*.webp
+# The front page artwork (Crucci at the bench, REUSE.toml): not a photo of a radio
+!site/crucible/art/*.webp

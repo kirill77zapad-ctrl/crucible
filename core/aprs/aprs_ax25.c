@@ -266,18 +266,16 @@ bool aprs_to_codeplug(void)
 
 // Who we are: the debug link's test call, the settings' radio name, the codeplug's callsign; its first word, upper
 // case, without an SSID (ours comes from the configuration). Reads storage: outside the lock
-void aprs_ax25_identity(void)
+void aprs_ax25_identity_from(const settings_t *st)
 {
 	char name[CODEPLUG_NAME_LEN + 1];
-	settings_t st;
 	codeplug_aprs_t cp;
-	settings_read(&st);
 	bool have_cp = codeplug_aprs(1, &cp);
 	LOCK();
 	memcpy(name, aprs_s.test_call, sizeof(aprs_s.test_call));
 	UNLOCK();
 	if (name[0] == '\0') {
-		memcpy(name, st.radio_name, SETTINGS_NAME_LEN);
+		memcpy(name, st->radio_name, SETTINGS_NAME_LEN);
 		name[SETTINGS_NAME_LEN] = '\0';
 	}
 	if (name[0] == '\0') {
@@ -316,8 +314,15 @@ void aprs_ax25_identity(void)
 	}
 	aprs_s.cp_serial = codeplug_serial();
 	if (have_cp) {
-		take_codeplug(&st, &cp);
+		take_codeplug(st, &cp);
 	}
+}
+
+void aprs_ax25_identity(void)
+{
+	settings_t st;
+	settings_read(&st);
+	aprs_ax25_identity_from(&st);
 }
 
 // --- Small helpers (lock held) ---
@@ -458,6 +463,77 @@ static void queue_drop(uint8_t count)
 	aprs_s.q_used = (uint16_t)(aprs_s.q_used - at);
 	aprs_s.qn = (uint8_t)(aprs_s.qn - count);
 }
+
+#if CONFIG_APRS_SENT
+// --- The messages we sent (lock held) ---
+
+// A queued frame's kind byte carries which message it is, so the transmission's end finds the message
+#define SENT_TAG(slot)	((uint8_t)(((slot) + 1u) << 4))
+
+// A frame of the message in this place waits in the queue or is on the air; untag: cut loose, as another message
+// takes the place
+static bool sent_queued(uint8_t slot, bool untag)
+{
+	bool found = false;
+	for (uint8_t i = 0; i < aprs_s.qn; i++) {
+		uint8_t *kind = &aprs_s.q[q_at(i) + 2u];
+		if ((*kind & 0xF0u) == SENT_TAG(slot)) {
+			found = true;
+			if (untag) {
+				*kind &= 0x0Fu;
+			}
+		}
+	}
+	return found;
+}
+
+// The first n frames of the queue were transmitted
+static void sent_aired(uint8_t n)
+{
+	for (uint8_t i = 0; i < n; i++) {
+		uint8_t tag = aprs_s.q[q_at(i) + 2u] >> 4;
+		if (tag != 0) {
+			aprs_s.sent[tag - 1u].state |= SENT_F_AIRED;
+		}
+	}
+}
+
+#if CONFIG_APRS_RX
+// An ack or a rejection: for any message kept, not only the one under way (an ack can come after the last try's wait
+// or after a newer message). The first answer stays
+static void sent_answer(const char *from, const char *msgno, bool ack)
+{
+	for (uint8_t i = 0; i < APRS_SENT_MAX; i++) {
+		aprs_msg_t *m = &aprs_s.sent[i];
+		if (msgno[0] != '\0' && strcmp(m->from, from) == 0 && strcmp(m->msgno, msgno) == 0 &&
+		    (m->state & (SENT_F_ACKED | SENT_F_REJECTED)) == 0) {
+			m->state |= ack ? SENT_F_ACKED : SENT_F_REJECTED;
+			aprs_changed();
+		}
+	}
+}
+#endif
+
+// The state to show (aprs_sent_state_t): what happened, else whether the message is still being worked on
+static uint8_t sent_state(uint8_t slot)
+{
+	uint8_t f = aprs_s.sent[slot].state;
+	if (f & SENT_F_ACKED) {
+		return APRS_SENT_ACKED;
+	}
+	if (f & SENT_F_REJECTED) {
+		return APRS_SENT_REJECTED;
+	}
+	if (f & SENT_F_REPLACED) {
+		return APRS_SENT_REPLACED;
+	}
+	bool live = (slot == aprs_s.sent_head && aprs_s.out.active) || sent_queued(slot, false);
+	if (f & SENT_F_AIRED) {
+		return !(f & SENT_F_ACK) ? APRS_SENT_ONCE : live ? APRS_SENT_WAIT_ACK : APRS_SENT_NO_ACK;
+	}
+	return live ? APRS_SENT_QUEUED : APRS_SENT_FAILED;
+}
+#endif
 
 // --- Host output (lock held) ---
 
@@ -624,8 +700,23 @@ void aprs_ax25_poll(uint32_t now_ms)
 	}
 }
 
+// Called under the APRS lock. Retire each wait once so an old timestamp cannot block the queue again.
+static void rf_retry_expire(uint32_t now_ms)
+{
+	if (aprs_s.rf_retry_wait && now_ms - aprs_s.rf_retry_ms >= RF_RETRY_MS)
+		aprs_s.rf_retry_wait = false;
+}
+
+void aprs_rf_retry_tick(uint32_t now_ms)
+{
+	LOCK();
+	rf_retry_expire(now_ms);
+	UNLOCK();
+}
+
 void aprs_ax25_tick(uint32_t now_ms)
 {
+	rf_retry_expire(now_ms);
 	while (aprs_s.host_tokens < HOST_BURST && now_ms - aprs_s.host_refill_ms >= HOST_REFILL_MS) {
 		aprs_s.host_tokens++;
 		aprs_s.host_refill_ms += HOST_REFILL_MS;
@@ -671,11 +762,17 @@ void aprs_ax25_service(void)
 		aprs_changed();
 		return;
 	}
+	// Blocked (no call, no frequency ...): the next try waits; the message's end above doesn't, or a message whose
+	// last ack wait ran out while blocked stays pending for good
 	if (aprs_s.block != APRS_OK) {
 		return;
 	}
-	size_t n = aprs_build_message(aprs_s.out.to, aprs_s.out.text, aprs_s.out.msgno, aprs_s.info, sizeof(aprs_s.info));
+	const aprs_msg_t *m = &aprs_s.sent[aprs_s.sent_head];
+	size_t n = aprs_build_message(m->from, m->text, m->msgno, aprs_s.info, sizeof(aprs_s.info));
 	if (n != 0 && queue_frame(K_MSG, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
+#if CONFIG_APRS_SENT
+		aprs_s.q[q_at((uint8_t)(aprs_s.qn - 1u)) + 2u] |= SENT_TAG(aprs_s.sent_head);
+#endif
 		own_to_is(aprs_s.info, n);
 		aprs_s.out.tries++;
 		aprs_s.out.next_ms = aprs_s.now + (MSG_RETRY_MS << (aprs_s.out.tries - 1u));
@@ -841,7 +938,11 @@ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
 		return;
 	}
 	if (p->ack || p->rej) {
-		if (aprs_s.out.active && strcmp(aprs_s.out.to, from) == 0 && strcmp(aprs_s.out.msgno, p->msgno) == 0) {
+#if CONFIG_APRS_SENT
+		sent_answer(from, p->msgno, p->ack);
+#endif
+		const aprs_msg_t *o = &aprs_s.sent[aprs_s.sent_head];
+		if (aprs_s.out.active && strcmp(o->from, from) == 0 && strcmp(o->msgno, p->msgno) == 0) {
 			aprs_s.out.acked = p->ack;
 			if (p->rej)
 				aprs_s.out.active = false;
@@ -974,7 +1075,11 @@ static bool rx_by_board(void)
 
 static bool rx_by_stream(void)
 {
+#if RFOUNDRY_APRS_TAP
 	return board.audio != NULL && board.audio_tap != NULL && (board.audio_tap->caps & AUDIO_TAP_FM_RX) != 0;
+#else
+	return false;	// the stream isn't built for APRS on this board
+#endif
 }
 
 // A start the board refused (no memory, its audio path busy) is tried again this much later, not on every tick: each
@@ -994,7 +1099,9 @@ void aprs_rx_release(void)
 			board.afsk->rx_stop();
 		}
 	} else {
+#if RFOUNDRY_APRS_TAP
 		audio_mux_aprs_rx(false);
+#endif
 	}
 	aprs_s.rx_running = false;
 }
@@ -1024,7 +1131,9 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 		if (ok && own) {
 			ok = h->rx_start();
 		} else if (ok) {
+#if RFOUNDRY_APRS_TAP
 			audio_mux_aprs_rx(true);
+#endif
 		}
 		aprs_s.rx_running = ok;
 		aprs_s.rx_retry_wait = !ok;
@@ -1044,7 +1153,9 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 		while ((k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
 			aprs_rx_audio(buf, k, now_ms);
 		}
-	} else if (aprs_s.rx_running) {
+	}
+#if RFOUNDRY_APRS_TAP
+	else if (aprs_s.rx_running) {
 		const int16_t *pcm;
 		uint32_t k;
 		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
@@ -1053,6 +1164,7 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 			audio_mux_aprs_consume(k);
 		}
 	}
+#endif
 }
 #endif
 
@@ -1106,9 +1218,13 @@ bool aprs_rx_lend_start(uint32_t *rate_hz)
 	if (!rx_by_stream()) {
 		return false;
 	}
+#if AUDIO_MUX_BUILT
 	*rate_hz = 8000u;	// AUDIO_TAP_FM_RX
 	audio_mux_aprs_rx(true);
 	return true;
+#else
+	return false;	// no stream on this board (rx_by_stream is false)
+#endif
 }
 
 uint16_t aprs_rx_lend_read(int16_t *buf, uint16_t n)
@@ -1116,12 +1232,16 @@ uint16_t aprs_rx_lend_read(int16_t *buf, uint16_t n)
 	if (lend_own) {
 		return board.afsk->rx_read(buf, n);
 	}
+#if AUDIO_MUX_BUILT
 	const int16_t *pcm;
 	uint32_t k = audio_mux_aprs_peek(&pcm);
 	k = k < n ? k : n;
 	memcpy(buf, pcm, k * sizeof(*buf));
 	audio_mux_aprs_consume(k);
 	return (uint16_t)k;
+#else
+	return 0;
+#endif
 }
 
 void aprs_rx_lend_stop(void)
@@ -1130,9 +1250,12 @@ void aprs_rx_lend_stop(void)
 		if (board.afsk->rx_stop != NULL) {
 			board.afsk->rx_stop();
 		}
-	} else {
+	}
+#if AUDIO_MUX_BUILT
+	else {
 		audio_mux_aprs_rx(false);
 	}
+#endif
 }
 #endif
 
@@ -1145,10 +1268,15 @@ bool aprs_rx_listening(void)
 #endif
 }
 
+static bool rf_ready(void)
+{
+	return aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && !aprs_s.rf_retry_wait;
+}
+
 bool aprs_rf_pending(void)
 {
 	LOCK();
-	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && (int32_t)(aprs_s.now - aprs_s.rf_next_ms) >= 0;
+	bool p = rf_ready();
 	UNLOCK();
 	return p;
 }
@@ -1166,7 +1294,7 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
 {
 	LOCK();
 	aprs_s.now = now_ms;
-	if (aprs_s.qn == 0 || aprs_s.block != APRS_OK || aprs_s.taken != 0) {
+	if (!rf_ready()) {
 		UNLOCK();
 		return false;
 	}
@@ -1221,6 +1349,9 @@ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
 	LOCK();
 	aprs_s.now = now_ms;
 	if (r == APRS_RF_SENT) {
+#if CONFIG_APRS_SENT
+		sent_aired(aprs_s.taken);
+#endif
 		queue_drop(aprs_s.taken);
 		aprs_s.v.rf_sent++;
 	} else {
@@ -1245,7 +1376,8 @@ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
 		}
 		aprs_s.q_used = (uint16_t)wr;
 		aprs_s.qn = keep;
-		aprs_s.rf_next_ms = now_ms + RF_RETRY_MS;
+		aprs_s.rf_retry_ms = now_ms;
+		aprs_s.rf_retry_wait = true;
 	}
 	aprs_s.taken = 0;
 	aprs_s.v.rf_active = false;
@@ -1333,11 +1465,25 @@ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
 		UNLOCK();
 		return false;
 	}
+#if CONFIG_APRS_SENT
+	if (aprs_s.out.active) {
+		aprs_s.sent[aprs_s.sent_head].state |= SENT_F_REPLACED;
+	}
+	aprs_s.sent_head = (uint8_t)((aprs_s.sent_head + 1u) % APRS_SENT_MAX);
+	if (aprs_s.sent_n < APRS_SENT_MAX) {
+		aprs_s.sent_n++;
+	}
+	(void)sent_queued(aprs_s.sent_head, true);	// the oldest message's, which goes
+#endif
 	memset(&aprs_s.out, 0, sizeof(aprs_s.out));
 	aprs_s.out.active = true;
 	aprs_s.out.want_ack = (flags & APRS_MSG_ACK) != 0;
-	ax25_addr_format(&x, false, aprs_s.out.to);
-	memcpy(aprs_s.out.text, text, xl + 1u);
+	aprs_msg_t *m = &aprs_s.sent[aprs_s.sent_head];
+	memset(m, 0, sizeof(*m));
+	ax25_addr_format(&x, false, m->from);
+	memcpy(m->text, text, xl + 1u);
+	m->ms = aprs_s.now;
+	m->state = aprs_s.out.want_ack ? SENT_F_ACK : 0u;
 	if (aprs_s.out.want_ack) {
 		aprs_s.msg_seq = (uint16_t)(aprs_s.msg_seq % 999u + 1u);
 		uint16_t s = aprs_s.msg_seq;
@@ -1348,9 +1494,9 @@ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
 			s = (uint16_t)(s / 10u);
 		} while (s != 0);
 		for (uint8_t i = 0; i < k; i++) {
-			aprs_s.out.msgno[i] = d[k - 1u - i];
+			m->msgno[i] = d[k - 1u - i];
 		}
-		aprs_s.out.msgno[k] = '\0';
+		m->msgno[k] = '\0';
 	}
 	aprs_s.out.next_ms = aprs_s.now;
 	aprs_changed();
@@ -1362,6 +1508,26 @@ bool aprs_send_message(const char *to, const char *text)
 {
 	return aprs_send_message_opts(to, text, APRS_MSG_ACK);
 }
+
+#if CONFIG_APRS_SENT
+uint8_t aprs_sent_count(void)
+{
+	return aprs_s.sent_n;	// one byte: no lock
+}
+
+bool aprs_sent(uint8_t i, aprs_msg_t *out)
+{
+	LOCK();
+	bool ok = i < aprs_s.sent_n;
+	if (ok) {
+		uint8_t slot = (uint8_t)((aprs_s.sent_head + APRS_SENT_MAX - i) % APRS_SENT_MAX);
+		*out = aprs_s.sent[slot];
+		out->state = sent_state(slot);
+	}
+	UNLOCK();
+	return ok;
+}
+#endif
 
 void aprs_set_test_call(const char *call)
 {

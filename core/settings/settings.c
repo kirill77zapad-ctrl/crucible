@@ -41,6 +41,7 @@ _Static_assert(offsetof(settings_t, fm_rx_level) == 460, "FM receive level offse
 _Static_assert(offsetof(settings_t, mic_auto) == 461, "Mic input Auto offset (Crucible)");
 _Static_assert(SETTINGS_MIC_AUTO_STEP_BIAS == -HAL_MIC_INPUT_MIN && HAL_MIC_INPUT_MAX + SETTINGS_MIC_AUTO_STEP_BIAS <=
 	       (int)SETTINGS_MIC_AUTO_STEP_MASK, "Mic input Auto step range");
+_Static_assert(offsetof(settings_t, scan_last_caller) == 462, "Scan display offset (Crucible)");
 _Static_assert(offsetof(settings_t, fm_flags) == 463, "FM flags offset (Crucible): byte 463 is free in 0.10.0 too");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
@@ -59,9 +60,21 @@ _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codep
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
 _Static_assert(offsetof(settings_t, mdc_id) == 464 && offsetof(settings_t, mdc_when) == 466, "MDC-1200 block (Crucible)");
 _Static_assert(offsetof(settings_t, sql_floor) == 468, "the squelch floors (Crucible)");
-_Static_assert(sizeof(settings_t) == 472, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(offsetof(settings_t, vfo_memory) == 472, "copied VFO settings start on page 2");
+_Static_assert(sizeof(radio_nxdn_memory_t) == 16 && sizeof(radio_p25_settings_t) == 16 &&
+	       sizeof(radio_ysf_settings_t) == 10 && sizeof(radio_m17_settings_t) == 12 &&
+	       sizeof(radio_vfo_memory_t) == 20, "copied VFO settings must have the same size in every build");
+_Static_assert(sizeof(settings_t) == 512, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+
+enum { VFO_MEMORY_PAGE = 2 };
+
+static uint16_t vfo_memory_stamp(uint32_t sequence)
+{
+	return 0x8000u | (sequence & 0x7FFFu);
+}
 
 static settings_t live;			// under the quick lock
+static uint32_t vfo_import_serial;	// CPS writes to VFO A, under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
 static settings_t before;		// live at settings_begin
 static bool have_flash;
@@ -80,6 +93,11 @@ static bool held;			// settings_hold: nothing is saved until settings_release
 static uint8_t fm_flags_default(void)
 {
 	return (uint8_t)(SETTINGS_FM_SET | (board.sql_tone_hold_default ? SETTINGS_FM_TONE_HOLD : 0u));
+}
+
+static uint8_t p25_rx_smoothing_default(void)
+{
+	return board.p25_rx_smoothing_default ? SETTINGS_P25_RX_SMOOTHING : 0u;
 }
 
 void settings_defaults(settings_t *s)
@@ -116,8 +134,10 @@ void settings_defaults(settings_t *s)
 	s->p25_marker = SETTINGS_P25_MARKER;	// NAC 0x293, talk group 1
 	s->p25_nac = SETTINGS_P25_NAC;
 	s->p25_tg = SETTINGS_P25_TG;
+	s->caller_flags = SETTINGS_P25_RX_SMOOTHING_SET | p25_rx_smoothing_default();
 	s->trim_flags = SETTINGS_TRIM_VHF;	// both trims 0
-	s->mic_auto = settings_mic_auto_byte(true, 0);	// Auto, from the board's level
+	s->mic_input = HAL_MIC_INPUT_DEFAULT;
+	s->mic_auto = settings_mic_auto_byte(CONFIG_MIC_AUTO, HAL_MIC_INPUT_DEFAULT);
 }
 
 // A stored level of a record with old_count levels, on a board with power_bytes (board.h): through the byte it had on
@@ -248,7 +268,10 @@ static void agc_block_check(settings_t *s, size_t bytes)
 	s->tx_level_nxdn = 0;
 }
 
-static int8_t mic_input_in_range(int8_t v) { return v >= HAL_MIC_INPUT_MIN && v <= HAL_MIC_INPUT_MAX ? v : 0; }
+static int8_t mic_input_in_range(int8_t v)
+{
+	return v >= HAL_MIC_INPUT_MIN && v <= HAL_MIC_INPUT_MAX ? v : HAL_MIC_INPUT_DEFAULT;
+}
 
 // The M17 bytes' defaults (settings.h): the VFO on CAN 0 hearing only it, BROADCAST, both levels Off
 static void m17_vfo_default(settings_t *s)
@@ -268,7 +291,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 {
 	if (bytes < offsetof(settings_t, ysf_vfo) + sizeof s->ysf_vfo ||
 	    s->nxdn_marker != SETTINGS_NXDN_MARKER) {
-		int8_t mic = 0;
+		int8_t mic = HAL_MIC_INPUT_DEFAULT;
 		if (bytes > UPSTREAM_BYTES) {
 			mic = (int8_t)s->aprs_cp_freq;
 			s->aprs_cp_freq = 0;
@@ -285,10 +308,12 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 		memset(s->fw_build, 0, sizeof s->fw_build);	// another firmware's bytes: no build seen
 		return;
 	}
-	s->ysf_vfo &= SETTINGS_YSF_VOICE | SETTINGS_YSF_NARROW;
+	if (!CONFIG_YSF_POSITION || !settings_ysf_position(s))
+		settings_ysf_position_set(s, false);	// a stray value is cleared
 	if ((s->ysf_vfo & SETTINGS_YSF_VOICE) == SETTINGS_YSF_VOICE)
 		s->ysf_vfo &= (uint8_t)~SETTINGS_YSF_VOICE;	// 3 is no mode: DN
-	s->nxdn_flags &= SETTINGS_NXDN_9600 | SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK;
+	s->nxdn_flags &= SETTINGS_NXDN_9600 | SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK | SETTINGS_HOME_KEYS |
+			SETTINGS_MENU_LIST;
 	if (s->nxdn_rx_ran > SETTINGS_NXDN_RAN_MAX)
 		s->nxdn_rx_ran = 0;
 	if (s->nxdn_tx_ran > SETTINGS_NXDN_RAN_MAX)
@@ -320,26 +345,40 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 // marked in RAM as the NXDN block; a marked one has each value out of range read as its default
 static void p25_block_check(settings_t *s, size_t bytes)
 {
+	// An unmarked record uses the board's default. Keep On from an earlier test build.
+	if ((s->caller_flags & (SETTINGS_P25_RX_SMOOTHING | SETTINGS_P25_RX_SMOOTHING_SET)) == 0u)
+		s->caller_flags |= p25_rx_smoothing_default();
+	s->caller_flags |= SETTINGS_P25_RX_SMOOTHING_SET;
 	if (bytes < offsetof(settings_t, fm_rx_level) + sizeof s->fm_rx_level || s->p25_marker != SETTINGS_P25_MARKER) {
 		s->fm_rx_level = 0;	// FM receive level: none chosen (before it, or another firmware's byte)
-		memset(s->sound_reserved, 0, sizeof s->sound_reserved);
 	}
+	if (bytes <= offsetof(settings_t, scan_last_caller) || s->p25_marker != SETTINGS_P25_MARKER ||
+	    s->scan_last_caller != 1)
+		s->scan_last_caller = 0;
 	if (bytes < offsetof(settings_t, mic_auto) + sizeof s->mic_auto || s->p25_marker != SETTINGS_P25_MARKER)
 		s->mic_auto = 0;
+#if CONFIG_MIC_AUTO
 	// Mic input Auto: unmarked (before it, or the marked block's byte written 0) is Auto when Mic input was left at
 	// the board's level; a step chosen by hand stays fixed. Bits past the step are dropped
 	if (!(s->mic_auto & SETTINGS_MIC_AUTO_MARK))
-		s->mic_auto = settings_mic_auto_byte(s->mic_input == 0, 0);
+		s->mic_auto = settings_mic_auto_byte(s->mic_input == 0 || bytes <= UPSTREAM_BYTES, HAL_MIC_INPUT_DEFAULT);
 	else
 		s->mic_auto = settings_mic_auto_byte((s->mic_auto & SETTINGS_MIC_AUTO_ON) != 0,
 						     settings_mic_auto_step(s->mic_auto));
+#else
+	// Return to the default after using Auto. Keep manually chosen hardware steps.
+	if ((s->mic_auto & (SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON)) ==
+	    (SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON))
+		s->mic_input = HAL_MIC_INPUT_DEFAULT;
+	s->mic_auto = settings_mic_auto_byte(false, HAL_MIC_INPUT_DEFAULT);
+#endif
 	if (bytes < offsetof(settings_t, fm_flags) + sizeof s->fm_flags || s->p25_marker != SETTINGS_P25_MARKER) {
 		s->fm_flags = 0;	// before it, or another firmware's byte
 	}
 	if (!(s->fm_flags & SETTINGS_FM_SET)) {
 		s->fm_flags = fm_flags_default();	// a record from before the setting: the board's default, once
 	}
-	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL;	// bits this firmware doesn't know read 0
+	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL | SETTINGS_FM_VOICE_MASK;	// bits this firmware doesn't know read 0
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;
@@ -389,11 +428,34 @@ static void aes_migration_check(settings_t *s, size_t bytes)
 #define RFOUNDRY_GIT_ID 0u
 #endif
 
-// Crucible: a firmware change sets the three audio switches On (settings_fw_build_check). Whether live changed
+// The record's first start by another build than its own: the record takes the build, and our position in YSF calls goes
+// Off. An unknown build (0) can't tell one: Off at its every start. Whether it is another build
+static bool fw_build_new(settings_t *s, uint32_t build)
+{
+	uint32_t seen = (uint32_t)s->fw_build[0] | (uint32_t)s->fw_build[1] << 8 | (uint32_t)s->fw_build[2] << 16;
+
+	build = settings_fw_build(build);
+	if (build == seen && build != 0)
+		return false;
+	settings_ysf_position_set(s, false);
+	if (build == 0)
+		return false;
+	s->fw_build[0] = (uint8_t)build;
+	s->fw_build[1] = (uint8_t)(build >> 8);
+	s->fw_build[2] = (uint8_t)(build >> 16);
+	return true;
+}
+
+// Crucible: a firmware change sets the three audio switches On (settings_fw_build_check) and our position in YSF calls
+// Off. Whether live changed
 static bool fw_update_defaults(void)
 {
 #if CONFIG_AUDIO_AGC_ON_UPDATE
-	return settings_fw_build_check(&live, RFOUNDRY_GIT_ID);
+	bool pos = settings_ysf_position(&live);
+	return settings_fw_build_check(&live, RFOUNDRY_GIT_ID) || pos != settings_ysf_position(&live);
+#elif CONFIG_YSF_POSITION
+	bool pos = settings_ysf_position(&live);
+	return fw_build_new(&live, RFOUNDRY_GIT_ID) || pos != settings_ysf_position(&live);
 #else
 	return false;
 #endif
@@ -463,7 +525,12 @@ settings_load_t settings_init(void)
 		uint16_t page1_bytes = 0;
 		// Second pass: each other page, the newest of it older than page 0 (an older firmware's save wrote
 		// page 0 alone: the page from before it, else the defaults)
+		bool same_save_stamp = false;
 		for (unsigned k = 1; k < SETTINGS_PAGES; k++) {
+			// A two-page save can follow a torn three-page save. The page 1 stamp says whether this save
+			// wrote a page 2, even when the torn page immediately precedes the committed ones in the ring.
+			if (k == VFO_MEMORY_PAGE && !same_save_stamp)
+				break;
 			bool found = false;
 			uint32_t qk = 0;
 			uint16_t sk = 0, lk = 0;
@@ -484,9 +551,15 @@ settings_load_t settings_init(void)
 			}
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
+				if (k == VFO_MEMORY_PAGE && (qk != seq0 - k || nk != page_len(k))) {
+					whole = false;
+					continue;
+				}
 				memcpy((uint8_t *)&live + k * SETTINGS_PAGE_BYTES, &r[HDR], nk < page_len(k) ? nk : page_len(k));
 				if (k == 1) {
 					page1_bytes = nk;
+					same_save_stamp = qk == seq0 - 1u && nk == page_len(k) &&
+							  live.vfo_memory_stamp == vfo_memory_stamp(seq0);
 				}
 				whole = whole && nk == page_len(k) && qk == seq0 - k;
 				valid_mask |= 1u << sk;	// part of the set in force: saves must not erase it either
@@ -494,8 +567,8 @@ settings_load_t settings_init(void)
 				whole = false;
 			}
 		}
+		live.vfo_memory_stamp = 0;	// encoding only, never an in-memory setting
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
-		power_levels_check(&live);
 		aes_migration_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		agc_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		nxdn_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
@@ -508,17 +581,20 @@ settings_load_t settings_init(void)
 			}
 		}
 	}
+	uint8_t levels = live.power_levels;	// as loaded (settings_power_levels_loaded reads it from saved)
+	power_levels_check(&live);	// the defaults hold the board's count: nothing to do
 	storage_unlock();
 	saved = live;
-	dirty = fw_update_defaults();	// saved once, so the store holds what the radio runs
+	// The board's count goes into the next save: until then each start would read the record as of the old count
+	saved.power_levels = levels;
+	bool fw = fw_update_defaults();	// saved once, so the store holds what the radio runs
+	dirty = fw || levels != live.power_levels;
 	return (settings_load_t)stats.load;
 }
 
 bool settings_fw_build_check(settings_t *s, uint32_t build)
 {
-	build = settings_fw_build(build);
-	uint32_t seen = (uint32_t)s->fw_build[0] | (uint32_t)s->fw_build[1] << 8 | (uint32_t)s->fw_build[2] << 16;
-	if (build == 0 || build == seen)
+	if (!fw_build_new(s, build))
 		return false;
 	s->accent |= SETTINGS_AUDIO_AGC;
 	s->agc_manual &= (uint8_t)~(SETTINGS_AGC_RX_MANUAL | SETTINGS_AGC_TX_MANUAL);
@@ -526,10 +602,23 @@ bool settings_fw_build_check(settings_t *s, uint32_t build)
 	// Speaker back to none chosen: the board's default set (hal_speaker_set; radio-features.md 4.6). Nothing changes on
 	// a board with one speaker
 	s->trim_flags &= (uint8_t)~SETTINGS_SPEAKER_MASK;
-	s->fw_build[0] = (uint8_t)build;
-	s->fw_build[1] = (uint8_t)(build >> 8);
-	s->fw_build[2] = (uint8_t)(build >> 16);
 	return true;
+}
+
+uint8_t settings_power_levels_loaded(void)
+{
+	storage_quick_lock();
+	uint8_t n = saved.power_levels;	// the stored record's until a save writes the board's
+	storage_quick_unlock();
+	return n;
+}
+
+void settings_power_levels_keep_loaded(void)
+{
+	storage_quick_lock();
+	live.power_levels = saved.power_levels;	// saves keep the old count, so the next start migrates again
+	dirty = memcmp(&live, &saved, sizeof(live)) != 0;
+	storage_quick_unlock();
 }
 
 // Before settings_init: the defaults
@@ -616,6 +705,9 @@ settings_t *settings_begin(void)
 	return &live;
 }
 
+void settings_vfo_imported(void) { vfo_import_serial++; }
+uint32_t settings_vfo_import_serial(void) { return vfo_import_serial; }
+
 void settings_end(uint32_t now_ms)
 {
 	if (memcmp(&live, &before, sizeof(live)) != 0) {
@@ -701,19 +793,23 @@ static bool put_record(uint16_t page, const uint8_t *payload, uint16_t n)
 }
 
 // Every page, the last first and page 0 last: page 0's commit makes the set the one in force
-static bool save(const settings_t *s)
+static bool save(settings_t *s)
 {
 	bool ok = true;
+	// Ordinary VFO settings fit in the first two pages. Write the extra page only while it holds a copied channel.
+	unsigned pages = s->vfo_memory[0].mode || s->vfo_memory[1].mode ? SETTINGS_PAGES : VFO_MEMORY_PAGE;
 
 	storage_lock();
 	save_mask = 0;
-	for (unsigned k = SETTINGS_PAGES; ok && k-- > 0;) {
+	s->vfo_memory_stamp = pages == SETTINGS_PAGES ? vfo_memory_stamp(next_seq + pages - 1u) : 0;
+	for (unsigned k = pages; ok && k-- > 0;) {
 		ok = put_record((uint16_t)k, (const uint8_t *)s + k * SETTINGS_PAGE_BYTES, page_len(k));
 	}
 	if (ok) {
 		valid_mask = save_mask;
 		stats.seq = next_seq - 1u;
 	}
+	s->vfo_memory_stamp = 0;
 	save_mask = 0;
 	storage_unlock();
 	if (ok) {

@@ -11,12 +11,17 @@ import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browser
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
-import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
+import { CpsSerial, TransportError, estimate, dbRanges, iddbRanges, dbEnd, idDbEnd, NXDN_ONLY } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
-import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
+import { usableUid } from "./identity.js";
+import { PARTS, copyRegions, mergeParts, areaAfter, partsState, partText, partTexts, iddbState, areaOf,
+	ownIdentity, identityKinds, personOf, withPerson, partDiffers, iddbScope } from "./writeparts.js";
+import { writeForm, partNames, identityText } from "./writedialog.js";
+import { areaForWrite, decodeArea, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
-import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
+import { convertIddb, fitIddb, eraseIddb, eraseNxdn, iddbEnd } from "../codeplug/sources/output.js";
+import { readHeaderAt as nxdnHeader, ranges as nxdnRanges, erase as nxdnErase, MIN_NAME as NXDN_MIN } from "../codeplug/nxdnid.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { FakePaTune, REFUSED_FIRST, UNUSED_ROWS } from "../codeplug/fakepatune.js";
 import { patuneDialog } from "./patune.js";
@@ -34,13 +39,15 @@ import { formBulkGroups, columnBulkGroups, runBulk, zoneApply } from "./bulk.js"
 import { bulkDialog } from "./bulkdialog.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
 import { syncModes, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
-import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js";
+import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
 import "./parts.js";
 import * as diag from "../diag.js";
 import { initReporting, reportedLine } from "../report.js";
 import { updateFor } from "../flasher/version.js";
 import { radioTargets, targetFor, targetProblems } from "../codeplug/targets.js";
+import { readSlots, switchTest, knownCount } from "../codeplug/keys.js";
+import { keysPart, keysReview } from "./keyspart.js";
 
 const TABS = ["radio", "channels", "zones", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "iddb", "problems"];
 const TABLE_MAX = { channels: LIMITS.channels, zones: LIMITS.zones, contacts: LIMITS.contacts, rxLists: LIMITS.rxLists, dtmfContacts: LIMITS.dtmfContacts, aprs: LIMITS.aprs };
@@ -54,11 +61,15 @@ const S = {
 	grid: null,
 	radios: [],
 	targets: [],		// one per radio image the codeplug may be made for (targets.js), from radios.json
+	keysRadio: null,	// the radio whose keys the Radio tab shows when the codeplug is made for none or all (keysTarget)
 	targetKey: "",		// the one picked: "" none, "all", or a target's key (madeFor)
 	conn: null,		// {transport, radio, image: the radio's bytes as last read or written, cable}
 	lastRadioImage: null,	// the last connection's image, for a bug report after it closed
 	areaSource: null,	// only a read/write on this connection establishes a settings merge baseline
+	areaBase: null,		// that baseline: the settings area as read or last written (kv.js areaForWrite)
+	texts: null,		// the Radio tab's settings and the keys as loaded or last written (writeparts.js partTexts)
 	iddbChanged: false,
+	dbEdits: { dmr: false, nxdn: false },	// what of the ID database was changed here (writeparts.js iddbScope)
 	sim: location.hash.startsWith("#sim"),		// #sim-foreign: a radio still holding stock data in its settings area
 	filter: {},		// per table: {text, column, mode, zone}; kept while the page is open, so a tab switch keeps it
 };
@@ -72,18 +83,33 @@ const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 
 // --- Model changes ---
 
-function load(model, name, { fromRadio = false } = {}) {
+// A DMR ID database or an NXDN ID directory in the image
+const hasDb = (b) => !!dbHeader(b) || !!nxdnHeader(b);
+
+// texts, iddbChanged, dbEdits: a restored draft's, from before the edits it holds. A removed database isn't kept as a
+// change. A draft from before dbEdits was kept counts its change as a DMR one (written whole, as it was then)
+function load(model, name, { fromRadio = false, texts = partTexts(model.base.bytes), iddbChanged = false, dbEdits = null } = {}) {
 	S.model = model;
 	S.areaSource = fromRadio ? S.conn : null;
+	S.areaBase = model.base;
+	S.texts = texts;
 	S.fileName = name;
 	S.history.reset();
 	S.dirty = false;
-	S.iddbChanged = false;
+	S.iddbChanged = iddbChanged && hasDb(model.base.bytes);
+	S.dbEdits = S.iddbChanged ? { dmr: !!(dbEdits?.dmr ?? true), nxdn: !!dbEdits?.nxdn } : { dmr: false, nxdn: false };
 	S.iddbSkipped = null;
 	if (!fromRadio && S.conn) S.conn.dbKnown = false;
 	otherLayoutNote(model);
 	refresh();
 	draftSoon();
+}
+
+// The ID database changed here: kind "dmr" (the DMR database: a write replaces it whole) or "nxdn" (the NXDN ID
+// directory alone)
+function iddbEdited(kind) {
+	S.iddbChanged = true;
+	S.dbEdits = { ...S.dbEdits, [kind]: true };
 }
 
 // A codeplug made by another editor whose tag ids clash with ours (codeplug/foreign.js): one warning, kept above the
@@ -126,7 +152,7 @@ function draftSoon() {
 	clearTimeout(draftTimer);
 	draftTimer = setTimeout(() => {
 		try {
-			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
+			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, texts: S.texts, iddbChanged: S.iddbChanged, dbEdits: S.dbEdits, at: new Date().toISOString() });
 		} catch {
 			// an invalid model can't be encoded yet; the next change saves it
 		}
@@ -288,7 +314,7 @@ function renderToolbar(errors) {
 			save),
 		h("div", { class: "ed-group" },
 			button(t("editor.read"), readRadio),
-			button(t("editor.write"), writeRadio, { primary: true })),
+			writeButton()),
 		h("div", { class: "ed-group" },
 			button(t("editor.undo"), undo, { disabled: !S.history.canUndo, quiet: true }),
 			button(t("editor.redo"), redo, { disabled: !S.history.canRedo, quiet: true })),
@@ -745,6 +771,7 @@ function radioTab() {
 		h("h3", {}, t("editor.sig.title")),
 		h("p", { class: "small muted" }, t("editor.sig.help")),
 		h("div", { class: "sig-grid" }, ...RECORD_KEYS.map(sigBlock)),
+		keysSection(),
 	];
 	if (S.conn) {
 		const p = S.conn.probe;
@@ -758,6 +785,51 @@ function radioTab() {
 		}
 	}
 	return h("div", {}, ...parts);
+}
+
+// --- Keys (keyspart.js): Settings > Keys of one radio ---
+
+// The radio whose keys the Radio tab shows: the one on the line, else the one the codeplug is made for, else the one
+// picked in the section (every radio stores the same slots, but each has its own keys). A radio, not an image: the
+// images of one radio have the same keys
+const KEYS_PREF = "rfoundry-editor-keys-radio";
+function keysTarget() {
+	const on = madeFor();
+	if (S.conn || on.length === 1) return on[0] ?? null;
+	const radios = keysRadios();
+	let want = S.keysRadio;
+	if (want == null) {
+		try {
+			want = localStorage.getItem(KEYS_PREF);
+		} catch { /* a private window */ }
+	}
+	return radios.find((x) => x.radio === want) || radios[0] || null;
+}
+const keysRadios = () => S.targets.filter((x, i, all) => x.keys && all.findIndex((y) => y.radio === x.radio) === i);
+
+function keysSection() {
+	const x = keysTarget();
+	let picker = null;
+	if (!S.conn && madeFor().length !== 1 && keysRadios().length > 1) {
+		picker = h("select", { id: "ed-keys-radio", onchange: () => {
+			S.keysRadio = picker.value;
+			try {
+				localStorage.setItem(KEYS_PREF, picker.value);
+			} catch { /* a private window: the choice lasts this page */ }
+			refresh();
+		} }, ...keysRadios().map((y) => h("option", { value: y.radio }, S.radios.find((r) => r.id === y.radio)?.name || y.name)));
+		picker.value = x?.radio ?? "";
+	}
+	const version = S.conn ? S.conn.probe?.version ?? null : null;
+	const has = S.conn ? switchTest({ version, board: S.radios.find((r) => r.id === x?.radio) }) : switchTest({ features: x?.features });
+	const radio = x ? { name: S.conn ? S.conn.radio.name : S.radios.find((r) => r.id === x.radio)?.name || x.name, keys: x.keys } : null;
+	return keysPart({ slots: S.model.general.keySlots, radio, has, count: knownCount(version), picker, t,
+		put: (next) => {
+			// the tab is drawn again: focus goes back to the select that changed, so a keyboard keeps its place
+			const at = document.activeElement?.id;
+			change(t("editor.undo.edit"), () => (S.model.general = { ...S.model.general, keySlots: next }));
+			if (at) document.getElementById(at)?.focus();
+		} });
 }
 
 // --- Transmit power tuning (patune.js) ---
@@ -780,6 +852,11 @@ function openPowerTuning() {
 			diag.note("power tuning read", { bands: info.bands.map((b) => b.name) });
 			const probe = c.probe || S.conn?.probe;
 			patuneDialog({ info, data, t, reload: read,
+				guide: {
+					read: (point, hz) => link.patuneGuideRead(point, hz, info.levels),
+					test: (point, hz, step, dmr) => link.patuneGuideTest(point, hz, step, dmr),
+					store: (point, hz, steps) => link.patuneGuideSet(point, hz, steps),
+				},
 				radio: { board: probe?.board || c.radio.id, name: c.radio.name, firmware: probe?.version?.release || probe?.git || "" },
 				store: (b, own) => link.patuneSet(b, own).then(() => diag.note("power tuning stored", { band: info.bands[b].name })),
 				clear: () => link.patuneClear().then(() => diag.note("power tuning cleared")),
@@ -950,16 +1027,19 @@ async function connect() {
 		// &git_time=N: a build of a commit from that time (Unix seconds)
 		const hash = location.hash;
 		// #sim-patune: a radio with transmit power tuning (fakepatune.js); &factory=refused: factory values it refuses;
-		// &rows=unused: a band whose levels come from its top row only
+		// &rows=unused: a band whose levels come from its top row only; &guide=1: guided calibration
 		const patune = hash.startsWith("#sim-patune");
-		// &board=NAME: another radio (its debug link board name)
+		// &board=NAME: another radio (its debug link board name); &keys=N, &off=A,B: VERSION keys= and off=
 		const arg = (k) => hash.match(new RegExp(`[#&]${k}=([^&]*)`))?.[1];
-		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) : patune ? "MD-9600" : "DM-1701",
-			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign",
+		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) :
+			patune ? (arg("guide") === "1" ? "Baofeng DM-36" : "MD-9600") : "DM-1701",
+			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
 			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [],
-				unused: arg("rows") === "unused" ? UNUSED_ROWS : [] }) : null,
-			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js)
-			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
+				unused: arg("rows") === "unused" ? UNUSED_ROWS : [], guided: arg("guide") === "1" }) : null,
+			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js). #sim-nxdn: firmware with NXDN
+			// caller ID (with &release=v0.15.0, a release the editor adds NXDN callsigns for: nxdn-iddb.md 5.4)
+			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :
+				hash.startsWith("#sim-nxdn") ? "FM,DMR,IDDB_COMPACT,NXDN,NXDN_ID_LOOKUP" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN,YSF,M17" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });
 		stream = S.fake.stream();
 	} else {
@@ -1089,7 +1169,7 @@ async function exclusive(fn) {
 // a programming cable stays open while one radio is swapped for the next, and the bytes the last one had are not the
 // new one's. A different chip UID, or none (firmware that doesn't say), drops c.image and the write reads first
 async function onLine(c) {
-	const uid = await c.transport.who(S.radios);
+	const uid = usableUid(await c.transport.who(S.radios));
 	c.radio = sizedRadio(c.transport);
 	if (c.image && (!uid || uid !== c.uid)) {
 		diag.note("radio changed: read before write", { was: c.uid, now: uid });
@@ -1097,7 +1177,31 @@ async function onLine(c) {
 		c.dbKnown = false;
 		S.areaSource = null;
 	}
+	// this radio's bytes from an earlier session (files.js): only with the fast protocol, which trusts a block of it
+	// only where the radio's CRC matches; the CPS would trust it whole
+	if (uid !== c.cacheUid) {
+		const bytes = uid && c.transport.fast ? await loadRadioImage(uid) : null;
+		c.cache = bytes ? new CodeplugImage(bytes) : null;
+		c.cacheUid = uid;
+		if (c.cache) diag.note("radio image from an earlier session", { bytes: bytes.length });
+	}
 	c.uid = uid;
+}
+
+// The radio's bytes as now known kept for the next session; the ID database's from the cache when this session
+// didn't read it (the fast protocol checks each block anyway)
+function keepRadioImage(c) {
+	if (!c.uid || !c.transport.fast || !c.image) return;
+	let img = c.image;
+	if (!c.dbKnown && c.cache) {
+		img = c.image.clone();
+		for (const [a, b] of dbRanges(c.cache)) {
+			img.ensure(b);
+			img.bytes.set(c.cache.bytes.subarray(a, b), a);
+		}
+	}
+	c.cache = img.clone();
+	saveRadioImage(c.uid, c.cache.bytes);
 }
 
 // The offer to convert a format N database to C, after a read: at most once in 12 hours for each radio model,
@@ -1162,8 +1266,8 @@ function readSkippedIddb() {
 				c.transport.readIddb(await c.transport.readIddbHeader({ signal }), { signal, cache: c.image,
 					progress: (n, total) => bar.set(n, total) }));
 			// the database's bytes into the codeplug being edited (its other edits kept) and into the radio's as last read
-			if (dbHeader(img.bytes)) {
-				for (const [a, b] of iddbRanges(img)) {
+			if (hasDb(img.bytes)) {
+				for (const [a, b] of dbRanges(img)) {
 					for (const dst of [S.model.base, c.image]) {
 						dst.ensure(b);
 						dst.bytes.set(img.bytes.subarray(a, b), a);
@@ -1172,6 +1276,7 @@ function readSkippedIddb() {
 			}
 			S.model.iddb = dbHeader(S.model.base.bytes);
 			c.dbKnown = true;
+			keepRadioImage(c);
 			S.iddbSkipped = null;
 			diag.note("iddb read", { bytes: img.bytes.length });
 			refresh();
@@ -1190,8 +1295,10 @@ async function readRadio() {
 			await onLine(c);
 			// the ID database can be megabytes: its header first, and a long read of it offered, not made. Then one read
 			// (one progress bar) of the codeplug and, when wanted, the database
-			const cached = !!c.image && c.dbKnown;
+			// a database known from this session, or from an earlier one's image with the same header: only changed blocks move
 			const head = await c.transport.readIddbHeader();
+			const cached = (!!c.image && c.dbKnown) || (!!c.cache && equal(c.cache.bytes.subarray(IDDB_HEADER[0], IDDB_HEADER[1]),
+				head.bytes.subarray(IDDB_HEADER[0], IDDB_HEADER[1])));
 			const db = dbHeader(head.bytes);
 			const dbBytes = c.transport.iddbBytes(head);
 			const rate = c.rate || (c.cable ? 9000 : 30000);
@@ -1200,7 +1307,7 @@ async function readRadio() {
 			const t0 = performance.now(), moved = c.transport.moved;
 			// the header just read serves as the cache for its own block on a first read
 			const img = await withProgress(t("editor.reading", { radio: c.radio.name }), (bar, signal) =>
-				c.transport.read({ iddb: readDb, signal, cache: c.image || head, progress: (n, total) => bar.set(n, total) }));
+				c.transport.read({ iddb: readDb, signal, cache: c.image || c.cache || head, progress: (n, total) => bar.set(n, total) }));
 			// how fast this radio and cable read, for the next estimate (a read from the cache says nothing): by the bytes
 			// that crossed the link, not the progress, which also counts blank blocks the fast protocol skips. A read of a
 			// few blocks is mostly round trips: too few to tell
@@ -1208,19 +1315,20 @@ async function readRadio() {
 			if (!c.image && took >= 65536) c.rate = took / Math.max(0.25, (performance.now() - t0) / 1000);
 			diag.note("read done", { bytes: img.bytes.length, iddb: readDb, dbBytes, seconds });
 			c.image = img.clone();
+			c.dbKnown = !db || readDb;
+			keepRadioImage(c);
 			if (db && !readDb) {
 				// the model without the database (its header erased): a write leaves the radio's as it is
 				img.bytes.fill(0xFF, IDDB_HEADER[0], IDDB_HEADER[1]);
 			}
 			load(decode(img), `${c.radio.id}-codeplug`, { fromRadio: true });
-			c.dbKnown = !db || readDb;
 			S.iddbSkipped = db && !readDb ? { count: db.count, bytes: dbBytes, seconds } : null;
 			if (S.iddbSkipped) refresh();
 			say(t("editor.read_done", { radio: c.radio.name, channels: S.model.channels.length, contacts: S.model.contacts.length }), "ok");
 			// the database's format against what this radio's firmware reads (iddb-compact.md 6)
 			const fmt = S.model.iddb?.format;
 			if (fmt === "C" && !c.transport.compact) {
-				S.iddbChanged = true;
+				iddbEdited("dmr");
 				say(t("editor.iddb.old_radio_reads_none"), "warn");
 			} else if (fmt === "N" && c.transport.compact && convertDue(c.radio.id)) {
 				confirmDialog(t("editor.iddb.upgrade", { radio: c.radio.name }), t("editor.iddb.convert"), upgradeIddb,
@@ -1277,11 +1385,24 @@ async function offerUpdate(c) {
 	}, () => {}, { cancel: t("editor.update.later") });
 }
 
-function writeRadio() {
-	return exclusive(planWrite);
+function writeButton() {
+	const b = button(t("editor.write"), () => writeRadio(), { primary: true });
+	b.dataset.write = "";
+	return b;
 }
 
-async function planWrite() {
+// After a write: the keyboard on the new button, and the message in view (a small screen has it below the fold)
+function focusWrite() {
+	document.querySelector("[data-write]")?.focus({ preventScroll: true });
+	messages.scrollIntoView({ block: "nearest" });
+}
+
+// ticks: the Write dialog's boxes as they were before the ID database was cut to fit (offerFit)
+function writeRadio(ticks = null) {
+	return exclusive(() => planWrite(ticks));
+}
+
+async function planWrite(ticks = null) {
 	const errors = problems().filter((p) => p.level === "error");
 	if (errors.length) {
 		say(t("editor.err.fix_first", { n: errors.length }), "bad");
@@ -1294,71 +1415,138 @@ async function planWrite() {
 		stage = "prepare radio";
 		if (!await ensureStorage(c)) return;
 		stage = "encode codeplug";
-		const file = encode(S.model);
+		const own = encode(S.model);
 		stage = "check radio";
 		await onLine(c);
-		if (!c.image) {
-			stage = "read before write";
-			c.image = await withProgress(t("editor.comparing", { radio: c.radio.name }), (bar, signal) =>
-				c.transport.read({ iddb: false, signal, progress: (n, total) => bar.set(n, total) }));
-		}
-		// the ID database goes when it was edited, or when this radio's may differ: a file or draft opened since, or
-		// another radio on the cable. The fast protocol then sends only its blocks that differ
-		const iddb = S.iddbChanged || (!!dbHeader(file.bytes) && !c.dbKnown);
-		// a compact database to a radio that reads only format N goes as format N (iddb-compact.md 6)
-		let older = null;
-		if (iddb && dbHeader(file.bytes)?.format === "C" && !c.transport.compact) older = convertDb(file, "N", { end: c.transport.end });
-		// a database past this radio's room (a file or draft made for a bigger radio, or built with no radio chosen) is
-		// never sent: it is offered cut to fit, or removed
-		if (iddb && !older && idDbEnd(file.bytes) > c.transport.end) return offerFit(c);
+		// read every time: what isn't chosen goes out as the radio's own bytes, and its keys or settings may have been
+		// changed on the radio since the last read (with the fast protocol only the blocks that changed move)
+		stage = "read before write";
+		const now = await withProgress(t("editor.comparing", { radio: c.radio.name }), (bar, signal) =>
+			c.transport.read({ iddb: false, signal, cache: c.image || c.cache, progress: (n, total) => bar.set(n, total) }));
+		if (c.image) copyRegions(c.image, now);
+		else c.image = now;
+		// the DMR database's header the radio holds now: an NXDN ID directory goes after it (iddbScope)
+		const liveHead = now.bytes.length >= IDDB_HEADER[1] ? now.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1]) : null;
 		stage = "plan write";
-		// the same codeplug with this radio's own name, ID and boot text kept, and what each would send
-		// (compared byte for byte: two plans can send the same number of bytes. The second is planned only when there
-		// is something to keep: each plan is a pass over every block's CRC)
 		// An opened file (including a restored draft) is a replacement, not an edit of this radio's keys.
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
-		areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.model.base?.bytes : null);
-		const kept = keepIdentity(file, c.image);
-		const differs = IDENTITY.some(([a, b]) => kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
-		const plans = { file: await c.transport.plan(file, c.image, { iddb }) };
-		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb }) : plans.file;
-		let keep = keepPref() && differs;
-		const choice = () => (keep ? { want: kept, ...plans.kept } : { want: file, ...plans.file });
-		diag.note("write plan", { bytes: choice().bytes, sectors: choice().plan.length, iddb, keep });
+		const file = own.clone();
+		try {
+			areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.areaBase?.bytes : null);
+			ownIdentity(file, own);
+		} catch (e) {
+			if (!(e instanceof RangeError)) throw e;
+			return say(t("editor.write.area_full_file"), "bad");
+		}
+		const parts = partsState(file, own, c.image, S.texts);
+		const header = dbHeader(own.bytes), nxdn = nxdnHeader(own.bytes);
+		const db = iddbState({ header, nxdn, known: c.dbKnown, changed: S.iddbChanged, skipped: !!S.iddbSkipped });
 		const prepared = c.prepared ? `${t("editor.storage.done", { radio: c.radio.name })} ` : "";
 		c.prepared = false;
-		// by the plan, not its bytes: a block written blank counts no bytes
-		if (!choice().plan.length) return say(prepared + t("editor.write_nothing", { radio: c.radio.name }), "ok");
-		const summary = h("p", {});
-		const summarize = () => {
-			const { bytes } = choice();
-			const text = [t("editor.write_summary", { radio: c.radio.name, bytes: fmtNum(bytes), seconds: estimate(bytes, c.cable, choice().blocks) })];
-			// no database in the file: its header goes erased, and the radio's database with it
-			if (iddb) text.push(dbHeader(file.bytes) ? t(c.transport.fast ? "editor.write_iddb_fast" : "editor.write_iddb", { n: dbHeader(file.bytes).count }) : t("editor.write_iddb_erase"));
-			if (older) text.push(t("editor.write_iddb_older"));
-			if (older?.dropped) text.push(t("editor.write_iddb_cut", { dropped: fmtNum(older.dropped) }));
-			summary.textContent = text.join(" ");
+		// with nothing to write the dialog still opens: the radio may need another person's identity
+		const same = !PARTS.some((p) => parts[p].differs) && !db.offered;
+		if (same && prepared) return say(prepared + t("editor.write_nothing", { radio: c.radio.name }), "ok");
+		const ticked = ticks ?? { ...Object.fromEntries(PARTS.map((p) => [p, parts[p].start])), iddb: db.start, person: null };
+		// a compact database to a radio that reads only format N goes as format N (iddb-compact.md 6)
+		let converted = null;
+		const database = () => {
+			if (header?.format !== "C" || c.transport.compact) return { own, older: null };
+			if (!converted) {
+				const copy = own.clone();
+				converted = { own: copy, older: convertDb(copy, "N", { end: c.transport.end }) };
+			}
+			return converted;
 		};
-		summarize();
-		const body = [summary];
-		// offered only when the radio's identity differs from the file's: otherwise there's nothing to keep
-		if (differs) {
-			const g = decodeGeneral(c.image.bytes), none = t("editor.keep_identity_none");
-			const box = h("input", { type: "checkbox", checked: keep, onchange: () => {
-				keep = box.checked;
-				keepPref(keep);
-				summarize();
-			} });
-			body.push(h("label", {}, box, " ", t("editor.keep_identity")),
-				h("p", { class: "small muted" }, t("editor.keep_identity_help", { name: g.radioName || none, id: g.dmrId || none })));
+		// what the boxes send: want (null: the settings don't fit together) and what it takes, from the bytes just read
+		const choose = () => {
+			const iddb = ticked.iddb;
+			const d = iddb ? database() : { own, older: null };
+			// firmware not verified for the NXDN ID directory (nxdn-iddb.md 5.4) gets the ID database without it: the
+			// directory stays in the codeplug, for a radio that can use it, and never counts against this radio's room
+			const nxdnOk = c.transport.nxdn;
+			// a database past this radio's room (a file or draft made for a bigger radio, or built with no radio chosen) is
+			// never sent: it is offered cut to fit, or removed
+			const tooBig = iddb && !d.older && (nxdnOk ? dbEnd(own.bytes) : idDbEnd(own.bytes)) > c.transport.end;
+			// an identity for this write only is none of the codeplug's
+			const { person } = ticked;
+			const sent = Object.fromEntries(PARTS.map((p) => [p, ticked[p] || (!parts[p].differs && !(person && p === "identity"))]));
+			// an edit left out keeps the codeplug unsaved; the radio's own settings or keys kept over a file's are no edit
+			const unsent = PARTS.some((p) => !sent[p] && parts[p].changed);
+			const out = { sent, unsent, iddb, own, person, same, older: d.older, tooBig, want: null, bytes: 0, seconds: 0, scope: { scope: false }, nxdnHeld: false, iddbHeld: false };
+			const boxes = iddb || PARTS.some((p) => ticked[p]);
+			if (!boxes && !person) return { ...out, nothing: true };
+			let whole = d.own.clone();
+			areaOf(whole.bytes).set(areaOf(file.bytes));
+			try {
+				if (person) whole = withPerson(whole, c.image, person);
+				// by the boxes: a part not ticked that counts as the same may still differ in what the radio changes itself
+				out.want = mergeParts(whole, c.image, { ...ticked, identity: ticked.identity || !!person });
+			} catch (e) {
+				if (!(e instanceof RangeError)) throw e;
+				return out;
+			}
+			if (!boxes && !partDiffers(out.want.bytes, c.image.bytes, "identity")) return { ...out, nothing: true };
+			let edits = S.dbEdits;
+			if (iddb && !nxdnOk) {
+				out.nxdnHeld = !!nxdnHeader(out.want.bytes);
+				if (out.nxdnHeld) nxdnErase(out.want);
+				// only the directory changed here: the box sends nothing, so the radio's DMR database stays as it is
+				if (edits.nxdn && !edits.dmr) out.iddbHeld = true;
+				edits = { dmr: edits.dmr, nxdn: false };
+			}
+			out.scope = out.iddbHeld ? { scope: false, ask: null, refuse: null }
+				: iddbScope({ iddb, edits, live: liveHead, want: out.want.bytes.slice(IDDB_HEADER[0], IDDB_HEADER[1]),
+					known: c.dbKnown, dmr: !!dbHeader(out.want.bytes) });
+			if (!tooBig) {
+				const { plan, bytes } = c.transport.cpsPlan(out.want, c.image, { iddb: out.scope.scope });
+				out.bytes = bytes;
+				out.seconds = estimate(bytes, c.cable, c.transport.fast ? plan.length : 0);
+			}
+			return out;
+		};
+		const general = { radio: decodeGeneral(c.image.bytes), file: decodeGeneral(file.bytes) };
+		// the keys this write changes on this radio, by name, before they reach it (keyspart.js)
+		const keyLines = keysReview({ before: readSlots(c.image.bytes), after: readSlots(file.bytes), radio: madeFor()[0] ?? null, t });
+		const channels = { radio: 0, file: S.model.channels.length };
+		try {
+			channels.radio = decode(c.image).channels.length;
+		} catch {
+			// a codeplug the editor can't read: no count
 		}
-		dialog(t("editor.write"), body, t("editor.write"), (close) => {
+		const kinds = decodeArea(c.image.bytes).state === "newer" ? [] : identityKinds(c.transport.probe?.features);
+		const person = { kinds, start: personOf(c.image.bytes, kinds) };
+		// the channels and systems that go out with an ID of their own, whoever's radio it is
+		const ownIds = [...S.model.channels.filter((x) => x.dmrId), ...(S.model.systems ?? []).filter((x) => x.ownId)].map((x) => x.name);
+		const form = writeForm({ radio: c.radio.name, parts, db, header, nxdn, general, channels, keyLines, person, ownIds, ticked, choose, fast: !!c.transport.fast });
+		const d = dialog(t("editor.write"), form.body, t("editor.write"), (close) => {
+			if (!form.check()) return;
+			const x = choose();
+			if (x.nothing || !x.want) return;
 			close();
-			writeChosen(c, choice(), iddb, prepared);
+			if (x.tooBig) return offerFit(c, ticked);
+			// an NXDN ID directory the radio's DMR database leaves no safe place for: nothing is written
+			if (x.scope.refuse) return say(t("editor.nxdn.dmr_changed", { radio: c.radio.name }), "bad");
+			const names = partNames({ parts, db, ticked });
+			const go = () => {
+				diag.note("write plan", { sent: x.sent, iddb: x.scope.scope, bytes: x.bytes, nxdnHeld: x.nxdnHeld });
+				writeChosen(c, { ...x, iddb: x.scope.scope }, names, prepared);
+			};
+			// a codeplug from a file with a DMR database of its own: the directory goes after it, so it replaces the radio's
+			const ask = x.scope.ask === "replace" ? () => confirmDialog(t("editor.nxdn.replace_dmr", { radio: c.radio.name }), t("editor.nxdn.replace_dmr_go"), go) : go;
+			// NXDN callsigns this radio's firmware isn't verified for: said first, and left out of the write
+			if (x.nxdnHeld) return confirmDialog(nxdnHeldText(c), t("editor.nxdn.held_go"), ask);
+			ask();
 		});
+		form.bind(d);
 	} catch (e) {
 		await fail(stage, e);
 	}
+}
+
+// Why Write to Radio leaves this codeplug's NXDN callsigns out (nxdn-iddb.md 5.4), by what the radio's firmware is
+function nxdnHeldText(c) {
+	const fw = c.transport.nxdnFw, radio = c.radio.name;
+	return t(`editor.nxdn.held.${fw.why || "unknown"}`, { radio, release: fw.release || "", min: NXDN_MIN });
 }
 
 // The ID database rewritten in format C for a radio that reads it, as one undoable change; Write to Radio sends it
@@ -1369,13 +1557,23 @@ function upgradeIddb() {
 		return r ? undefined : false;
 	});
 	if (!r) return;
-	S.iddbChanged = true;
+	iddbEdited("dmr");
 	say(t("editor.iddb.converted", { n: r.count }), "ok");
 }
 
 // The ID database cut to the names this radio has room for, or removed when the editor can't read its records, as
 // one undoable change; then the write starts again
-function offerFit(c) {
+function offerFit(c, ticks) {
+	// the DMR database fits alone: the NXDN ID directory after it is what doesn't, and it goes, never DMR names
+	if (idDbEnd(S.model.base.bytes) <= c.transport.end && nxdnHeader(S.model.base.bytes)) {
+		const n = nxdnHeader(S.model.base.bytes).count;
+		const label = t("editor.nxdn.remove");
+		return confirmDialog(t("editor.nxdn.too_big", { n, radio: c.radio.name }), label, () => {
+			change(label, () => eraseNxdn(S.model));
+			iddbEdited("nxdn");
+			writeRadio(ticks);
+		});
+	}
 	const db = S.model.iddb;
 	const cut = db?.format === "N" || db?.format === "C";
 	const label = t(cut ? "editor.iddb.fit" : "editor.rid.remove_db");
@@ -1385,31 +1583,23 @@ function offerFit(c) {
 			if (cut) r = fitIddb(S.model, c.transport.end);
 			else eraseIddb(S.model);
 		});
-		S.iddbChanged = true;
+		iddbEdited("dmr");
 		if (r) say(t("editor.iddb.fitted", { n: fmtNum(r.count), dropped: fmtNum(r.dropped) }), "warn");
-		writeRadio();
+		writeRadio(ticks);
 	});
 }
 
-// Whether the last write kept the radio's own identity: remembered in this browser for the next radio
-function keepPref(v) {
-	const k = "rfoundry-editor-keep-identity";
-	try {
-		if (v === undefined) return localStorage.getItem(k) === "1";
-		localStorage.setItem(k, v ? "1" : "0");
-	} catch {
-		// private mode: not remembered
-	}
-	return !!v;
-}
-
-function writeChosen(c, { want }, iddb, prepared) {
+// own: the codeplug as the editor holds it; want: what goes to the radio, with the radio's own bytes in the parts not
+// sent; names: the parts as the result names them (writedialog.js partNames)
+function writeChosen(c, { want, own, sent, iddb, unsent, person, nxdnHeld }, names, prepared) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
 			const res = await withProgress(t("editor.writing", { radio: c.radio.name }), async (bar, signal) => {
-				// the CPS rewrites the whole codeplug with a database; the fast protocol checks every block's CRC itself
-				const r = await c.transport.write(want, iddb && !c.transport.fast ? null : c.image, { iddb, signal, progress: (n, total) => bar.set(n, total, t("editor.progress.write")) });
+				// the CPS rewrites the whole codeplug with a database; the fast protocol checks every block's CRC itself. An
+				// NXDN ID directory alone (iddb "nxdn") never writes the DMR database: the transport checks the radio's DMR
+				// header again first
+				const r = await c.transport.write(want, iddb && !c.transport.fast ? null : c.image, { iddb, signal, cache: c.cache, progress: (n, total) => bar.set(n, total, t("editor.progress.write")) });
 				step = "verify codeplug";
 				await c.transport.verify(want, r.plan, { progress: (n, total) => bar.set(n, total, t("editor.progress.verify")) });
 				step = "finish write";
@@ -1417,20 +1607,53 @@ function writeChosen(c, { want }, iddb, prepared) {
 				return r;
 			});
 			diag.note("write done", { bytes: res.bytes, sectors: res.sectors });
-			c.image = want.clone();
-			if (iddb) c.dbKnown = true;
-			S.iddbChanged = false;
-			S.model.base = want;
-			S.areaSource = c;
-			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
-			S.dirty = false;
+			if (iddb === NXDN_ONLY) {
+				// the directory is the codeplug's now; the radio's DMR database is as it was, known or not
+				copyRegions(c.image, want);
+				for (const [a, b] of [IDDB_HEADER, ...nxdnRanges(want.bytes)]) {
+					c.image.ensure(b);
+					c.image.bytes.set(want.bytes.subarray(a, b), a);
+				}
+				S.iddbChanged = false;
+				S.dbEdits = { dmr: false, nxdn: false };
+			} else if (iddb) {
+				c.image = want.clone();
+				c.dbKnown = true;
+				S.iddbChanged = false;
+				S.dbEdits = { dmr: false, nxdn: false };
+				S.iddbSkipped = null;
+			} else copyRegions(c.image, want);	// not its database, which isn't this radio's
+			// NXDN callsigns left out (nxdn-iddb.md 5.4) are still the codeplug's own change, not yet on any radio
+			if (nxdnHeld) {
+				S.iddbChanged = true;
+				S.dbEdits = { dmr: S.dbEdits.dmr, nxdn: true };
+			}
+			keepRadioImage(c);
+			// the codeplug's own bytes stay the editor's, so a part not sent is still there to send or save
+			S.model.base = own;
+			S.model.iddb = dbHeader(own.bytes);
+			if (PARTS.every((p) => sent[p])) {
+				S.areaSource = c;
+				S.areaBase = own;
+			} else if (S.areaSource === c) S.areaBase = areaAfter(own, S.areaBase, sent);
+			for (const p of PARTS) if (p !== "other" && sent[p]) S.texts = { ...S.texts, [p]: partText(own.bytes, p) };
+			if (!unsent && !S.iddbChanged) S.dirty = false;
 			refresh();
-			say(prepared + t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) }), "ok");
+			draftSoon();
+			const done = names.kept.length ? t("editor.write.done_parts", { radio: c.radio.name, bytes: fmtNum(res.bytes), parts: list(names.sent), kept: list(names.kept) })
+				: person ? t("editor.write.done_some", { radio: c.radio.name, bytes: fmtNum(res.bytes), parts: list(names.sent) })
+				: t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) });
+			const whose = person ? ` ${t("editor.write.done_person", { id: identityText(person.general) })}` : "";
+			say(prepared + done + whose, "ok");
+			// the dialog and the button that opened it are gone
+			focusWrite();
 		} catch (e) {
 			await fail(step, e);
 		}
 	});
 }
+
+const list = (keys) => new Intl.ListFormat(document.documentElement.lang || "en", { type: "conjunction" }).format(keys.map((k) => t(k)));
 
 async function dropConnection() {
 	if (!S.conn) return;
@@ -1443,19 +1666,29 @@ async function dropConnection() {
 // --- Undo ---
 
 function undo() {
-	if (S.history.undo(S.model) !== null) {
-		S.dirty = true;
-		refresh();
-		draftSoon();
-	}
+	step(() => S.history.undo(S.model));
 }
 
 function redo() {
-	if (S.history.redo(S.model) !== null) {
-		S.dirty = true;
-		refresh();
-		draftSoon();
+	step(() => S.history.redo(S.model));
+}
+
+function step(go) {
+	const was = S.model.base;
+	if (go() === null) return;
+	// another ID database than the one just held, so the next write offers it. None is no removal: a snapshot from
+	// before a database was read or built has none, and the radio's must not be erased for that
+	const now = S.model.base;
+	const same = (ranges) => ranges.every(([a, b]) => equal(was.bytes.subarray(a, b), now.bytes.subarray(a, b)));
+	if (now !== was && !same([...dbRanges(was), ...dbRanges(now)])) {
+		// the DMR database's bytes the same both ways: the step changed the NXDN ID directory alone
+		const dmr = !same([...iddbRanges(was), ...iddbRanges(now)]);
+		if (hasDb(now.bytes)) iddbEdited(dmr ? "dmr" : "nxdn");
+		else S.iddbChanged = false;
 	}
+	S.dirty = true;
+	refresh();
+	draftSoon();
 }
 
 document.addEventListener("keydown", (e) => {
@@ -1505,11 +1738,17 @@ function api() {
 		get radio() { return S.conn?.radio || null; },
 		// whether the connected radio reads a format C ID database; null without a radio
 		get compact() { return S.conn ? S.conn.transport.compact : null; },
+		// the connected radio: the end of its room as an image address (its own say); null without a radio
+		get room() { return S.conn ? S.conn.transport.end : null; },
+		// the connected firmware for the NXDN ID directory (nxdnid.js firmware(): {ok, why, release}) and the connection it
+		// was checked on, so a preview made on one connection is never applied on another; null without a radio
+		get nxdnFirmware() { return S.conn ? { ...S.conn.transport.nxdnFw, conn: S.conn } : null; },
 		upgradeIddb,
 		get radios() { return S.radios; },
 		root: ROOT,
-		markIddb() {
-			S.iddbChanged = true;
+		// kind: "dmr" (the DMR database) or "nxdn" (the NXDN ID directory alone)
+		markIddb(kind = "dmr") {
+			iddbEdited(kind);
 			S.iddbSkipped = null;
 		},
 		// the radio's ID database when a read skipped it ({count, bytes, seconds}), and reading it now
@@ -1570,7 +1809,8 @@ async function start() {
 	if (!(S.targetKey === "all" ? S.targets.length > 1 : S.targets.some((x) => x.key === S.targetKey))) S.targetKey = "";
 	const draft = await loadDraft();
 	if (draft?.bytes) {
-		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug");
+		// a draft from before the texts were kept: anything in it may be an edit
+		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug", { texts: draft.texts ?? (draft.dirty ? null : undefined), iddbChanged: !!draft.iddbChanged, dbEdits: draft.dbEdits ?? null });
 		S.dirty = !!draft.dirty;
 		refresh();
 		say(t("editor.draft_restored", { time: fmtDate(new Date(draft.at), { dateStyle: "medium", timeStyle: "short" }) }), "info");

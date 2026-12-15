@@ -13,6 +13,7 @@ docs/spec/* a radio's own pages cite the radio a fact was compared with; to link
 docs/ux/* the UX research and wireframes name the radio each screen size was drawn for
 docs/testing/* test plans and bring-up pages compare with the radio a case was first run on
 crucible.toml Crucible's one list of the radios it ships (CRUCIBLE.md rule 4)
+config/crucible.mk Crucible's feature choices, some for one radio by name (the web control page), so upstream's board files stay unchanged
 CREDITS.md the credits name each project as it names itself (a fork may carry a radio in its name)
 README.md the front page warns about the radios crucible.toml [[experimental]] marks, by name, so their owners see it
 CRUCIBLE.md the maintainer notes table the radios crucible.toml [radios] ships and which are experimental (CRUCIBLE.md rule 4)
@@ -152,3 +153,4 @@ site/tests/stocklayouts.test.mjs a build named by its stock file in a comment
 
 # One section of a generic doc that names radios on purpose (owner-approved): path#anchor, that section only.
 docs/spec/sfr.md#6-known-issues-by-radio the per-radio known issues of the experimental standalone SFR
+site/crucible/news/2026-12-12-air-exploit.md the post quotes a third-party article's title and URL, which name the radio

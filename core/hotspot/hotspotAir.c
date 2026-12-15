@@ -40,6 +40,7 @@ typedef struct {
 	volatile uint8_t up_in, up_out;				// free running: provider's task / host link task
 	// Transmit: the owner's task while priming, then the provider's
 	uint8_t tx[HOTSPOT_AIR_FRAME_MAX];
+	const uint8_t *txp;		// the symbols going out: tx, or a mode's own (to_air)
 	uint16_t tx_pos;		// next symbol of tx; tx_len: the next frame is due
 	uint16_t tx_len;		// symbols in tx: a frame's, or the key-up sequence's
 	uint8_t idle_run;		// fill frames in a row because the ring was empty
@@ -77,7 +78,12 @@ static uint8_t *slot(mem_t *m, uint8_t i)
 
 static uint16_t frame_syms(void)
 {
-	return cur->air->frame_syms;
+	return cur->piece_syms != 0 ? cur->piece_syms : cur->air->frame_syms;
+}
+
+static uint8_t entry_slots(const uint8_t *first)
+{
+	return cur->entry_slots != NULL ? cur->entry_slots(first) : 1u;
 }
 
 // mem is valid only while hotspot.c says the radio is held: hotspot_stop gives it back behind our back
@@ -93,7 +99,8 @@ static mem_t *held(void)
 
 // ---- Receive (provider's task) ----
 
-void hotspot_air_up(uint8_t cmd, uint8_t flag, const uint8_t *frame, int16_t rssi_dbm)
+// An entry for the host: cmd, the flag byte (flag >= 0), len bytes of data and the RSSI when rssi says so
+static void up(uint8_t cmd, int16_t flag, const uint8_t *data, uint8_t len, bool rssi, int16_t rssi_dbm)
 {
 	mem_t *m = mem;
 	uint8_t raw;
@@ -112,11 +119,13 @@ void hotspot_air_up(uint8_t cmd, uint8_t flag, const uint8_t *frame, int16_t rss
 
 	u->cmd = cmd;
 	u->len = 0;
-	if (frame != NULL) {
-		u->payload[0] = flag;
-		memcpy(u->payload + 1, frame, cur->frame_bytes);
-		u->len = (uint8_t)(1 + cur->frame_bytes);
-		if (hotspot_rssi_byte(rssi_dbm, &raw)) {
+	if (data != NULL) {
+		if (flag >= 0) {
+			u->payload[u->len++] = (uint8_t)flag;
+		}
+		memcpy(u->payload + u->len, data, len);
+		u->len = (uint8_t)(u->len + len);
+		if (rssi && hotspot_rssi_byte(rssi_dbm, &raw)) {
 			u->payload[u->len++] = 0;	// the RSSI after the frame, big endian (as after a DMR burst)
 			u->payload[u->len++] = raw;
 		}
@@ -125,11 +134,27 @@ void hotspot_air_up(uint8_t cmd, uint8_t flag, const uint8_t *frame, int16_t rss
 	m->up_in = (uint8_t)(in + 1);
 }
 
+void hotspot_air_up(uint8_t cmd, uint8_t flag, const uint8_t *frame, int16_t rssi_dbm)
+{
+	up(cmd, flag, frame, cur != NULL ? cur->frame_bytes : 0, true, rssi_dbm);
+}
+
+void hotspot_air_up_raw(uint8_t cmd, const uint8_t *data, uint8_t len, bool rssi, int16_t rssi_dbm)
+{
+	if (len <= UP_PAYLOAD - 2) {
+		up(cmd, -1, data, len, rssi, rssi_dbm);
+	}
+}
+
 // ---- Transmit ----
 
 static void fill_frame(mem_t *m)
 {
-	memset(m->tx, cur->fill, cur->frame_bytes);
+	memset(m->tx, cur->fill, (frame_syms() + 3u) / 4u);
+	if (cur->fill_build != NULL) {
+		cur->fill_build(m->tx);
+	}
+	m->txp = m->tx;
 	m->prev_fill = true;
 }
 
@@ -154,6 +179,8 @@ static void tx_fill(void *ctx)
 				air_session_tx_finish(&m->s);
 				return;
 			}
+			uint16_t next = fs;	// symbols of what goes out next
+
 			if (ring_count(m) > 0) {
 				const uint8_t *f = slot(m, m->ring_out);
 
@@ -161,11 +188,20 @@ static void tx_fill(void *ctx)
 					fill_frame(m);
 					stats.tx_preambles++;
 				} else {
-					memcpy(m->tx, f, md->frame_bytes);
-					__sync_synchronize();	// copied before the slot is the host's again
-					m->ring_out++;
-					m->prev_fill = (md->is_fill != NULL) && md->is_fill(f);
-					m->prev_end = (md->is_end != NULL) && md->is_end(f);
+					uint8_t k = entry_slots(f);
+					bool is_fill = (md->is_fill != NULL) && md->is_fill(f);
+					bool is_end = (md->is_end != NULL) && md->is_end(f);
+
+					if (md->to_air != NULL) {
+						m->txp = md->to_air(m->ring, m->ring_out, (uint8_t)(md->ring - 1u), &next);
+					} else {
+						memcpy(m->tx, f, md->frame_bytes);
+						m->txp = m->tx;
+					}
+					__sync_synchronize();	// read before the slots are the host's again
+					m->ring_out = (uint8_t)(m->ring_out + k);
+					m->prev_fill = is_fill;
+					m->prev_end = is_end;
 					m->idle_run = 0;
 					stats.tx_frames++;
 				}
@@ -183,7 +219,7 @@ static void tx_fill(void *ctx)
 				stats.tx_fill++;
 			}
 			m->tx_pos = 0;
-			m->tx_len = len = fs;
+			m->tx_len = len = next;
 		}
 		uint16_t n = air_session_tx_space(&m->s);
 
@@ -193,7 +229,7 @@ static void tx_fill(void *ctx)
 		if (n > len - m->tx_pos) {
 			n = (uint16_t)(len - m->tx_pos);
 		}
-		if (!air_session_tx(&m->s, m->tx, m->tx_pos, n)) {
+		if (!air_session_tx(&m->s, m->txp, m->tx_pos, n)) {
 			return;
 		}
 		m->tx_pos = (uint16_t)(m->tx_pos + n);
@@ -207,7 +243,7 @@ static bool ring_has_end(mem_t *m)
 	if (cur->is_end == NULL) {
 		return false;
 	}
-	for (uint8_t i = m->ring_out; i != m->ring_in; i++) {
+	for (uint8_t i = m->ring_out; i != m->ring_in; i = (uint8_t)(i + entry_slots(slot(m, i)))) {
 		if (cur->is_end(slot(m, i))) {
 			return true;
 		}
@@ -242,6 +278,7 @@ static void tx_service(mem_t *m, uint32_t now_ms)
 		return;
 	}
 	m->tx_pos = m->tx_len = frame_syms();
+	m->txp = m->tx;
 	if (cur->key_up_syms > 0) {
 		memcpy(m->tx, cur->key_up, (cur->key_up_syms + 3u) / 4u);	// after the lead-in, ahead of the first frame
 		m->tx_pos = 0;
@@ -297,6 +334,9 @@ static void session_open(mem_t *m, uint32_t now_ms)
 	}
 	memset(&m->rx, 0, sizeof(m->rx));
 	m->up_in = m->up_out = 0;
+	if (cur->session_begin != NULL) {
+		cur->session_begin();
+	}
 	if (air_session_open(&m->s, air, (cur->air_now != NULL) ? cur->air_now() : cur->air, m->rx.b, m->frame, NULL, frame_syms(), &session_ops, m)) {
 		open = true;
 		open_tried = false;
@@ -496,7 +536,7 @@ bool hotspot_air_available(const hotspot_air_mode_t *m)
 {
 	uint32_t f = (m != NULL && air != NULL) ? air_session_fit(air, m->air) : 0;
 
-	return (f & AIR_FIT_RX) && (f & AIR_FIT_TX);
+	return (f & AIR_FIT_RX) && (f & AIR_FIT_TX) && (m->usable == NULL || m->usable());
 }
 
 void hotspot_air_want(const hotspot_air_mode_t *m)
@@ -521,7 +561,8 @@ void hotspot_air_set_uplink(bool on)
 	uplink_on = on;
 }
 
-uint8_t hotspot_air_net_frame(const hotspot_air_mode_t *md, const uint8_t *frame, uint32_t now_ms)
+// An entry of k slots (frame from the host, or the mode's net_put) into the ring. 0 if taken, else the NAK reason
+static uint8_t net_entry(const hotspot_air_mode_t *md, uint8_t cmd, const uint8_t *p, uint8_t len, uint32_t now_ms)
 {
 	if (hotspot_guard_cooling()) {
 		return MMDVM_NAK_WRONG_MODE;	// the transmit guard's cool-down, as for DMR frames (hotspot.h)
@@ -532,22 +573,54 @@ uint8_t hotspot_air_net_frame(const hotspot_air_mode_t *md, const uint8_t *frame
 	if (m == NULL || cur != md) {
 		return MMDVM_NAK_WRONG_MODE;
 	}
-	if (ring_count(m) >= md->ring) {
+	uint8_t k = (md->net_slots != NULL) ? md->net_slots(cmd, len) : 1u;
+	uint8_t e[HOTSPOT_AIR_ENTRY_MAX];
+	const uint8_t *src = p;
+
+	if (k == 0 || ((md->net_put != NULL) && ((size_t)k * md->frame_bytes > sizeof(e)))) {
+		return MMDVM_NAK_INVALID;
+	}
+	if (ring_count(m) + k > md->ring) {
 		tx_overflow = true;
 		stats.net_refused++;
 		return MMDVM_NAK_FULL;
 	}
+	if (md->net_put != NULL) {
+		if (!md->net_put(cmd, p, len, e)) {
+			stats.net_refused++;
+			return MMDVM_NAK_FULL;
+		}
+		src = e;
+	}
+	if (entry_slots(src) != k) {
+		return MMDVM_NAK_INVALID;	// the mode's two counts disagree: the ring's indexes would part
+	}
 	if (ring_count(m) == 0 && (!open || air_session_tx_state(&m->s) == AIR_TX_IDLE)) {
 		first_ms = now_ms;
 	}
-	memcpy(slot(m, m->ring_in), frame, md->frame_bytes);
-	__sync_synchronize();	// the frame is in before the index says so
-	m->ring_in = (uint8_t)(m->ring_in + 1);
+	for (uint8_t i = 0; i < k; i++) {
+		memcpy(slot(m, (uint8_t)(m->ring_in + i)), src + (size_t)i * md->frame_bytes, md->frame_bytes);
+	}
+	__sync_synchronize();	// the entry is in before the index says so
+	m->ring_in = (uint8_t)(m->ring_in + k);
 	stats.net_frames++;
 	if (md->net_frame != NULL) {
-		md->net_frame(frame);
+		md->net_frame(src);
 	}
 	return 0;
+}
+
+uint8_t hotspot_air_net_frame(const hotspot_air_mode_t *md, const uint8_t *frame, uint32_t now_ms)
+{
+	return net_entry(md, 0, frame, md->frame_bytes, now_ms);
+}
+
+uint8_t hotspot_air_net_cmd(const hotspot_air_mode_t *md, uint8_t cmd, const uint8_t *p, uint8_t len, uint32_t now_ms)
+{
+	if (md->net_slots == NULL) {
+		return len == 1u + md->frame_bytes ? net_entry(md, cmd, p + 1, md->frame_bytes, now_ms) : MMDVM_NAK_INVALID;
+	}
+	return net_entry(md, cmd, p, len, now_ms);
 }
 
 void hotspot_air_config(const uint8_t *p, uint8_t len)

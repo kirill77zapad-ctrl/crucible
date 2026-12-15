@@ -41,11 +41,11 @@ static const pa_keyup_cfg_t keyup[2] = {
 	{ .dead_pm = 349, .knee_us = 247, .slope_us = 1248, .window_us = 1530, .settle_us = 800, .pa_us = 1530 },
 };
 
-// The power levels (hardware-dm1701.md 7): draft drives from the SDR bench's relative levels with the high row taken
-// as 5 W; not yet measured with a wattmeter
+// The power levels (hardware-dm1701.md 7.1): 1 W and 2.5 W between the factory rows; 250 mW and 500 mW from them
+// (power_uvf.h)
 static const uvf_power_band_t power5[2] = {
-	{ .low = { 517, 800 }, .frac = { 723, 791 } },
-	{ .low = { 339, 620 }, .frac = { 838, 809 } },
+	{ .frac = { 723, 791 } },
+	{ .frac = { 838, 809 } },
 };
 
 // hardware-dm1701.md: 9.2 (type 2 is "vertically flipped; treated as type 3 with RGB order": the bench radio reports 2,
@@ -56,7 +56,6 @@ const uvf_variant_t uvf_variant = {
 	.panel_rgb = { false, false, true, false },
 	.bat_mul = 8, .bat_div = 3,
 	.vol_min = 26, .vol_break = 318, .vol_max = 2060,
-	.frac = { { 450, 750, 250, 530 }, { 460, 730, 140, 360 } },
 	.cal_k = { { 610, 1000, 850, 1300 }, { 650, 1000, 860, 1700 } },
 	.keyup = keyup,
 	.power5 = power5,
@@ -80,7 +79,7 @@ static const band_t bands[] = {
 #endif
 };
 
-static const char *const power_names[] = { "100mW", "500mW", "1W", "2.5W", "5W" };
+static const char *const power_names[] = { "250mW", "500mW", "1W", "2.5W", "5W" };
 
 // The side keys are SK1 (above PTT, row 2 D5; held with PTT at power-on it is the bootloader combination, which the
 // running firmware never sees), SK2 and SK3 (below PTT), top to bottom (hardware-dm1701.md 20). SK3: short = power
@@ -93,10 +92,10 @@ static const char *const power_names[] = { "100mW", "500mW", "1W", "2.5W", "5W" 
 
 // docs/ux/information-architecture.md 7.1
 static const keymap_entry_t keymap[] = {
-	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 0 },
-	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 0 },
-	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
-	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 0 },
+	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 'A' },
+	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 'D' },
+	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 'B' },
+	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 'C' },
 	{ KEY_STAR, ACT_QUICK, ACT_QUICK, false, false, '*' },
 	{ KEY_HASH, ACT_CONTEXT, ACT_CONTEXT, false, false, '#' },
 	{ KEY_0, ACT_DIGIT_0, ACT_DIGIT_0, false, false, 0 },
@@ -179,7 +178,7 @@ const board_t board = {
 	.dmr = &stm32_hrc_dmr,
 #if CONFIG_AIR
 	.air = &stm32_hrc_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
-	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+	.baseband = &uvf_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
 #endif
 	.audio = &uvf_audio,
 	.vocoder = &stm32_vocoder,
@@ -208,6 +207,9 @@ const board_t board = {
 #endif
 #if CONFIG_APRS_AFSK
 	.afsk = &uvf_afsk,
+#endif
+#if CONFIG_PA_TUNE
+	.pa_tune = &uvf_pa_tune,
 #endif
 };
 

@@ -548,7 +548,7 @@ static void test_iddb(void)
 	char text[DMR_IDDB_TEXT_MAX + 1];
 	uint32_t area2 = FL + 0xB8000;
 
-	build_openfw();
+	CHECK(!dmr_iddb_init() && dmr_iddb_count() == 0 && !dmr_iddb_lookup(9991234, text, sizeof(text)) && !dmr_iddb_too_big());
 	CHECK(!dmr_iddb_init() && dmr_iddb_count() == 0 && !dmr_iddb_lookup(9991234, text, sizeof(text)));
 
 	// 17500 records with IDs 1000000 + 7 i: 17475 fit in area 1, the rest are in area 2
@@ -572,9 +572,10 @@ static void test_iddb(void)
 	// A header whose records run past the database's room is no database, so a lookup never reads what follows it:
 	// the chip's end here (area 2 runs from 0xD8000 to 0x100000: 28397 records of 15 bytes in all)...
 	put_iddb_header('N', 15, 28397);
-	CHECK(dmr_iddb_init() && dmr_iddb_count() == 28397);
+	CHECK(dmr_iddb_init() && dmr_iddb_count() == 28397 && !dmr_iddb_too_big());
 	put_iddb_header('N', 15, 28398);
 	CHECK(!dmr_iddb_init() && dmr_iddb_count() == 0 && !dmr_iddb_lookup(1000000, text, sizeof(text)));
+	CHECK(dmr_iddb_too_big());	// a database's header, too long for the room: named (voice-prompts.md 7)
 	put_iddb_header('N', 15, 0x3FFFFF);
 	CHECK(!dmr_iddb_init());
 	// ...and the open-firmware area's end on a board with a map, whatever follows it (the native codeplug)
@@ -583,7 +584,7 @@ static void test_iddb(void)
 	put_iddb_header('N', 15, n);
 	CHECK(dmr_iddb_init() && dmr_iddb_lookup(1000000 + 7 * 17499, text, sizeof(text)) && strcmp(text, "K17499 Op9") == 0);
 	m.openfw_end--;
-	CHECK(!dmr_iddb_init());
+	CHECK(!dmr_iddb_init() && dmr_iddb_too_big());	// a room that shrank under a stored database
 	m.openfw_end = area2;		// no area 2: area 1's records only
 	CHECK(!dmr_iddb_init());
 	put_iddb_header('N', 15, 17475);
@@ -595,7 +596,7 @@ static void test_iddb(void)
 	CHECK(!dmr_iddb_init());
 	m.openfw_end = FL + 0x30000 + 11;		// not even the header: it isn't read
 	unsigned before = reads;
-	CHECK(!dmr_iddb_init() && reads == before);
+	CHECK(!dmr_iddb_init() && reads == before && !dmr_iddb_too_big());
 	flash.map = NULL;
 
 	// Plain format: 4-byte BCD IDs (LE word) and ASCII text
@@ -808,9 +809,9 @@ static void test_iddb_compact(void)
 	// a size past the open-firmware area's end: the board's map, not the chip, bounds the database
 	hal_flash_map_t m = { .openfw_flash = FL, .openfw_end = FL + 0xB8000 + 0x1000 };
 	flash.map = &m;
-	CHECK(dmr_iddb_init());
+	CHECK(dmr_iddb_init() && !dmr_iddb_too_big());
 	m.openfw_end--;
-	CHECK(!dmr_iddb_init());
+	CHECK(!dmr_iddb_init() && dmr_iddb_too_big());
 	m.openfw_end = FL + 0x30000 + 31;	// room for the plain header, not format C's: only the plain one is read
 	unsigned before = reads;
 	CHECK(!dmr_iddb_init() && reads == before + 1);

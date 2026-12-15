@@ -40,6 +40,23 @@ typedef struct {
 } pa_tune_band_t;
 
 typedef struct {
+	uint32_t hz, low_hz, high_hz;	// suggested frequency and the inclusive interval for this slot
+} pa_tune_guide_point_t;
+
+typedef struct {
+	uint8_t count;
+	const pa_tune_guide_point_t *points;
+	uint16_t bench_max;	// optional maximum for temporary FM tests in a bench build (0: no bench mode)
+	// Effective drive steps at *hz (0 selects the saved frequency or the suggested one).
+	// Returns the maximum permitted step, or 0 without factory calibration.
+	uint16_t (*get)(uint8_t point, uint32_t *hz, uint16_t *values, bool *tested, bool *saved);
+	// Store every level in this slot, or clear it with an all-zero table.
+	pa_tune_result_t (*set)(uint8_t point, uint32_t hz, const uint16_t *values);
+	// Arm a time-limited test for the next simplex PTT at this frequency and mode. Zero cancels it.
+	bool (*test)(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms);
+} pa_tune_guided_t;
+
+typedef struct {
 	uint8_t rows;			// up to PA_TUNE_ROWS_MAX, the same on every band
 	const char *const *row_names;	// lowest drive first: the factory's own names ("5 W"), not measured power
 	uint8_t band_count;
@@ -60,9 +77,15 @@ typedef struct {
 	uint16_t (*level_drive)(uint8_t band, uint8_t point, uint8_t level);
 	// True when the stored own values of a band failed the check at use and the factory values apply
 	bool (*ignored)(uint8_t band);
+	// True when level l's drive is a fixed value of the board, not made from the rows: tuning doesn't change it.
+	// NULL: every level comes from the rows
+	bool (*level_fixed)(uint8_t level);
 	// False when no power level's drive on the band is made from the row: an own value there would change nothing, so
 	// set() refuses one and the rows need not rise through it. NULL: every row is used on every band
 	bool (*row_used)(uint8_t band, uint8_t row);
+	// Bits for editable rows outside the ordering of the raw calibration rows. The board checks how they affect drive.
+	uint8_t unordered_rows;
+	const pa_tune_guided_t *guided;	// optional exact-frequency wattmeter calibration
 } hal_pa_tune_t;
 
 #endif

@@ -20,65 +20,78 @@ void debuglink_start(void);
 
 // --- The radio view as key=value text (debuglink_view.c), in sections so each fits one reply ---
 
-enum {
-	DL_VIEW_CORE,		// state, channel position, squelch, RSSI, power, TX timer
-	DL_VIEW_CHANNEL,	// the channel / VFO settings in effect
-	DL_VIEW_DMR,		// the DMR call view (debuglink_view_dmr.c)
-	DL_VIEW_DMR_CALL,	// the current and the last DMR call (debuglink_view_dmr.c)
-	DL_VIEW_DMR_STATS,	// the DMR voice path counters: call stack, AMBE voice (debuglink_view_dmr.c)
-	DL_VIEW_HOTSPOT,	// the host link mode and the hotspot engine
-	DL_VIEW_LINK,		// input and debug link state
-	DL_VIEW_FEATURES,	// scan, FM extras, battery, beeps, the radio settings (debuglink_view_radio.c)
-	DL_VIEW_DMR_DATA,	// the DMR data service: state, settings, counters (debuglink_dmr_data.c)
-	DL_VIEW_STORAGE,	// settings store, flash journal, codeplug
-	DL_VIEW_DMR_EXT,	// DMR emergency, ETSI short data, the hotspot CW ID (debuglink_view_ext.c)
-	DL_VIEW_DMR_DATA_STATS,	// the DMR data service counters (debuglink_dmr_data.c; split from dmr_data for the reply size)
-	DL_VIEW_ROAM,		// DMR repeater roaming: state, sites, counters, settings (debuglink_view_roam.c)
-	DL_VIEW_APRS,		// APRS: callsign, block reason, position, next beacon, counters (debuglink_aprs.c)
-	DL_VIEW_APRS_SET,	// the APRS settings (debuglink_aprs.c; split from aprs for the reply size)
-	DL_VIEW_DMR_IP,		// IP packets over DMR: compression, confirmed delivery, their counters (debuglink_dmr_data.c)
-	DL_VIEW_NET,		// the radio's own TCP and its services (debuglink_view_net.c)
-	DL_VIEW_SNMP,		// the SNMP agent: settings and counters (debuglink_snmp.c)
-	DL_VIEW_USRP,		// USRP voice over UDP and the shared PCM stream (core/usbaudio/usrp_net.c)
-	DL_VIEW_SFR,		// the MMDVM hotspot's SFR mode (was in DL_VIEW_HOTSPOT until view version 2)
-	DL_VIEW_TASKS,		// every task's least free stack (debuglink_view_tasks.c)
-	DL_VIEW_CRASH,		// the crash log's record from before this start (debuglink_crash.c)
-	DL_VIEW_WATCHDOG,	// the hardware watchdog: timeout, feeds, longest idle gap, raw registers (debuglink_watchdog.c)
-	DL_VIEW_RESET,		// why this start happened: the crash log's restart cause (debuglink_crash.c)
-	DL_VIEW_AIR,		// the data TX queue, its guard and zone sharing (debuglink_view_air.c)
-	DL_VIEW_NET_SVC,	// mDNS and TFTP (were in DL_VIEW_NET until view version 4)
-	DL_VIEW_NET_LINK,	// the MTUs and the PPP link (PPP was in DL_VIEW_HOTSPOT until view version 4)
-	DL_VIEW_CPS,		// the CPS shims' counters (were in DL_VIEW_STORAGE until view version 5)
-	DL_VIEW_BOARD,		// the board's own keys (board.view_line): pins, ADC, clock, flash, calibration
-	DL_VIEW_AUDIO,		// the beeps' speaker route: stream, lead-in, amplifier hang
-	DL_VIEW_T3,		// a Tier III trunked system: engine state, call, access, counters (debuglink_t3.c)
-	DL_VIEW_T3_SVC,		// its services: polls, stun, power save, DGNA (its own section: t3 fills a reply)
-	DL_VIEW_T3_ROAM,	// its roaming: level, adjacent sites, Vote Now
-	DL_VIEW_VOICE_CAP,	// the voice frames captured (RADIO op 41)
-	DL_VIEW_T3_MSG,		// Tier III: the last status, short data, caller number, supplementary data heard
-	DL_VIEW_T3_RA,		// Tier III: random access bursts and their answers, the TX to RX turnaround
-	DL_VIEW_P25,		// P25 on the channel: the call, settings, engine and voice counters (debuglink_view_p25.c)
-	DL_VIEW_P25_TRUNK,	// a trunked P25 channel's follower: system, channels, call followed, counters (the same file)
-	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
-	DL_VIEW_DMR_TX_AUDIO,	// the AMBE input gain and peak limiter (debuglink_view_dmr.c)
-	// The power levels: their names, bytes and the configured default (debuglink_view_power.c), then their drives
-	// and the DMR PA key-up (debuglink_view.c; in DL_VIEW_CORE until view version 6)
-	DL_VIEW_POWER,
-	DL_VIEW_YSF,		// YSF on the channel: the call, our callsign and radio ID, DG-IDs, engine counters (debuglink_view_ysf.c)
-	DL_VIEW_M17,		// M17: the Codec 2 benchmark's result (debuglink_view_m17.c)
-	DL_VIEW_TXMIC,		// the raw mic of the latest digital transmission; M17's bench probe (the same file)
-	DL_VIEW_SCAN,		// the scan's empty stops: what a stop costs (debuglink_view_radio.c)
-	DL_VIEW_DSTAR,		// D-STAR on the channel: the call heard, engine and voice counters (debuglink_view_dstar.c)
-	DL_VIEW_VPROMPT,	// voice prompts on release/0.10.0, not in this release: vprompt.built=0, so that the
-				// sections after it keep 0.10.0's numbers
-	DL_VIEW_HOTSPOT_AIR,	// the MMDVM hotspot's raw air modes (M17): the screen's call, holding the radio, counters
-	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
-#if CONFIG_DEBUGLINK_DMRIP
-	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
-#endif
-	DL_VIEW_COUNT
-};
-#define DL_VIEW_VERSION		6	// bumped when a key changes meaning or goes away (new keys don't bump it)
+// The view sections, one table: X(id, number, name). A host asks for a section by its number (GET_VIEW,
+// docs/spec/debuglink.md 3.7), so a number never moves or comes back with another meaning: a new section takes the
+// next number. Every build has every section.
+// The range and the exhaustive switch catch invalid IDs at compile time. tests/hil/test_view_sections.py
+// pins the released assignments and checks tools/rfoundry_debug.py.
+#define DL_VIEW_TABLE(X) \
+	X(CORE, 0, "core") \
+	X(CHANNEL, 1, "channel") \
+	X(DMR, 2, "dmr") \
+	X(DMR_CALL, 3, "dmr_call") \
+	X(DMR_STATS, 4, "dmr_stats") \
+	X(HOTSPOT, 5, "hotspot") \
+	X(LINK, 6, "link") \
+	X(FEATURES, 7, "features") \
+	X(DMR_DATA, 8, "dmr_data") \
+	X(STORAGE, 9, "storage") \
+	X(DMR_EXT, 10, "dmr_ext") \
+	X(DMR_DATA_STATS, 11, "dmr_data_stats") \
+	X(ROAM, 12, "roam") \
+	X(APRS, 13, "aprs") \
+	X(APRS_SET, 14, "aprs_set") \
+	X(DMR_IP, 15, "dmr_ip") \
+	X(NET, 16, "net") \
+	X(SNMP, 17, "snmp") \
+	X(USRP, 18, "usrp") \
+	X(SFR, 19, "sfr") \
+	X(TASKS, 20, "tasks") \
+	X(CRASH, 21, "crash") \
+	X(WATCHDOG, 22, "watchdog") \
+	X(RESET, 23, "reset") \
+	X(AIR, 24, "air") \
+	X(NET_SVC, 25, "net_svc") \
+	X(NET_LINK, 26, "net_link") \
+	X(CPS, 27, "cps") \
+	X(BOARD, 28, "board") \
+	X(AUDIO, 29, "audio") \
+	X(T3, 30, "t3") \
+	X(T3_SVC, 31, "t3_svc") \
+	X(T3_ROAM, 32, "t3_roam") \
+	X(VOICE_CAP, 33, "voice_cap") \
+	X(T3_MSG, 34, "t3_msg") \
+	X(T3_RA, 35, "t3_ra") \
+	X(P25, 36, "p25") \
+	X(P25_TRUNK, 37, "p25_trunk") \
+	X(NXDN, 38, "nxdn") \
+	X(DMR_TX_AUDIO, 39, "dmr_tx_audio") \
+	X(POWER, 40, "power") \
+	X(YSF, 41, "ysf") \
+	X(M17, 42, "m17") \
+	X(TXMIC, 43, "txmic") \
+	X(SCAN, 44, "scan") \
+	X(DSTAR, 45, "dstar") \
+	X(VPROMPT, 46, "vprompt") \
+	X(HOTSPOT_AIR, 47, "hotspot_air") \
+	X(DMRIP, 48, "dmrip") \
+	X(ROAM_EXTRA, 49, "roam_extra") \
+	X(SENSORS, 50, "sensors")	/* the temperature sensors and the fan (core/app/temp.c); upstream's 41 */ \
+	X(P25_PARROT, 51, "p25_parrot")	/* the P25 parrot and mic calibration (CONFIG_P25_PARROT) */ \
+	X(P25_VOICE, 52, "p25_voice")	/* the P25 voice path's counters (p25v.*) */
+
+typedef enum {
+#define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
+	DL_VIEW_TABLE(DL_VIEW_ID)
+#undef DL_VIEW_ID
+} dl_view_t;
+#define DL_VIEW_ONE(id, n, name)	+ 1
+enum { DL_VIEW_COUNT = 0 DL_VIEW_TABLE(DL_VIEW_ONE) };
+#undef DL_VIEW_ONE
+#define DL_VIEW_IN_RANGE(id, n, name)	_Static_assert((n) < DL_VIEW_COUNT, "view section " name ": a gap in the numbers");
+DL_VIEW_TABLE(DL_VIEW_IN_RANGE)
+#undef DL_VIEW_IN_RANGE
+#define DL_VIEW_VERSION		8	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);
@@ -101,6 +114,7 @@ void debuglink_dmr_reset(void);
 // returns a DL_ST_* status)
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_scan(const radio_view_t *v, dl_text_t *t);
+void debuglink_view_vprompt(dl_text_t *t);
 void debuglink_view_audio(dl_text_t *t);
 // Board-provided power labels and the effective configured default (the power section).
 void debuglink_view_power(dl_text_t *t);
@@ -108,6 +122,10 @@ void debuglink_view_power(dl_text_t *t);
 void debuglink_view_p25(const radio_view_t *v, dl_text_t *t);
 // The p25_trunk section ("p25t.built=0" without CONFIG_P25_TRUNK)
 void debuglink_view_p25_trunk(dl_text_t *t);
+// The p25_parrot section ("p25parrot.built=0" without CONFIG_P25_PARROT)
+void debuglink_view_p25_parrot(dl_text_t *t);
+// The p25_voice section ("p25v.built=0" without CONFIG_IMBE)
+void debuglink_view_p25_voice(dl_text_t *t);
 void debuglink_p25_reset(void);
 // The nxdn section (debuglink_view_nxdn.c; "nxdn.built=0" without CONFIG_NXDN) and its counter reset
 void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t);
@@ -125,9 +143,7 @@ void debuglink_m17_reset(void);
 void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t);
 void debuglink_dstar_reset(void);
 void debuglink_view_m17_bench(dl_text_t *t);
-// The txmic section: the raw mic of the latest digital transmission, any mode (audio/tx_meter.h), and with
-// CONFIG_M17_TX_CAPTURE where M17's bench probe lies. Its own section: in m17 they outgrew a reply (truncated=1 before
-// m17.cap_*, and the benchmark's keys lost)
+// The txmic section: Mic test, optional Mic input Auto, and the optional M17 bench capture.
 void debuglink_view_txmic(dl_text_t *t);
 // RADIO op 45: start the Codec 2 benchmark in a task of its own (DL_ST_OK); DL_ST_BUSY running or no heap for its
 // stack, DL_ST_REFUSED not on an FM channel, DL_ST_UNAVAILABLE no voice block
@@ -152,13 +168,18 @@ enum {
 #define DL_SETTING_TONES_OFF	36u	// Settings > Sound tones (radio_settings_t.tones_off)
 #define DL_SETTING_GPS		37u	// Settings > Location > GPS (settings_t.gps, board_t.gps)
 #define DL_SETTING_REF_TRIM_VHF	38u	// the VHF reference trim, as DL_SETTING_REF_TRIM
+#define DL_SETTING_HANDSET_SPK	39u	// the hand mic speaker on (radio/speaker_out.h), RAM only: the user's setting stays
 // radio_settings_t fields Crucible adds: ids from 120 up, clear of upstream's (123-124 are taken in later releases)
 #define DL_SETTING_MDC_ID	120u	// the radio-wide MDC-1200 ID (radio_settings_t.fm_mdc_id)
 #define DL_SETTING_MDC_WHEN	121u	// when it is sent (fm_mdc_when: 1 start, 2 end)
 #define DL_SETTING_MDC_ROGER	122u	// the ID at the end in place of the roger beep (fm_mdc_roger: 0 off, 1 on)
+#define DL_SETTING_VOICE_LEVEL	123u	// Voice prompts (voice_level: 0 off .. 3)
+#define DL_SETTING_VOICE_PHONETIC 124u	// Callsigns (voice_phonetic: 0 letters, 1 phonetic)
 #define DL_SETTING_TONE_HOLD	125u	// Settings > Talk & listen > Experimental squelch (radio_settings_t.tone_hold)
 #define DL_SETTING_SQL_FLOOR_VHF	126u	// its On-Manual VHF floor (radio_settings_t.sql_floor_dbm[0])
 #define DL_SETTING_SQL_FLOOR_UHF	127u	// ... and UHF floor
+// Upstream's ids that Crucible's own above already hold move here: upstream's brightness is its 38
+#define DL_SETTING_BRIGHTNESS	128u	// the backlight brightness over the stored one, RAM only (ui_brightness_override)
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
 	DL_OP_ROAM = 26, DL_OP_VIBRATE = 29, DL_OP_VOLUME = 30, DL_OP_DMR_FIELDS = 31, DL_OP_VFO_COPY = 32,
@@ -177,6 +198,8 @@ enum {
 	DL_OP_M17_BENCH = 45,
 	DL_OP_M17 = 46,
 	DL_OP_SUBTONE_TX = 47,
+	// Crucible's ops: from 120 up, clear of upstream's
+	DL_OP_VOICE_SAY = 120,
 };
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *args, uint16_t len);
 // After a reply: the host port's reattach a PA key run asked for (PA_KEYRUN_FLAG_REATTACH); else a no-op
@@ -189,9 +212,9 @@ static inline bool debuglink_is_feature_op(uint8_t op)
 	       op == DL_OP_TX_LIMIT || op == DL_OP_TX_DRIVE || op == DL_OP_PA_KEYUP || op == DL_OP_VFO_SFR ||
 	       op == DL_OP_PA_SWEEP || op == DL_OP_PA_KEYRUN || op == DL_OP_VOICE_CAPTURE ||
 	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_YSF || op == DL_OP_M17_BENCH ||
-	       op == DL_OP_M17 || op == DL_OP_SUBTONE_TX;
+	       op == DL_OP_M17 || op == DL_OP_SUBTONE_TX || op == DL_OP_VOICE_SAY;
 }
-// VERSION's codec= (hal_vocoder_id; the name the host tests use)
+// VERSION's codec= for a vocoder (hal_vocoder_id; the name the host tests use); the board's is board_codec_id()
 static inline const char *debuglink_codec_id(const hal_vocoder_t *v)
 {
 	return hal_vocoder_id(v);
@@ -208,8 +231,9 @@ size_t debuglink_cmd_audio_probe(const uint8_t *req, uint16_t len, uint8_t *out,
 size_t debuglink_cmd_satellite(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // The dmr_ext section (debuglink_view_ext.c): emergency state, alert and settings, the ETSI data counters, CW ID
 void debuglink_view_dmr_ext(dl_text_t *t);
-// The roam section (debuglink_view_roam.c); built without CONFIG_DMR_ROAMING it says "roam.built=0"
+// The roam and roam_extra sections (debuglink_view_roam.c); without CONFIG_DMR_ROAMING, roam says "roam.built=0"
 void debuglink_view_roam(const radio_view_t *v, dl_text_t *t);
+void debuglink_view_roam_extra(const radio_view_t *v, dl_text_t *t);
 // APRS (debuglink_aprs.c): the aprs section and the APRS command; without CONFIG_APRS "aprs.built=0" / unavailable
 void debuglink_view_aprs(uint8_t part, dl_text_t *t);	// part 0: state and counters, 1: settings
 size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
@@ -231,7 +255,7 @@ size_t debuglink_cmd_snmp(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 #if CONFIG_DEBUGLINK_DMRIP
 // The debug link over the air (debuglink_dmrip.c, docs/spec/debuglink.md 7): the dmrip section, DL_CMD_DETOUR and
 // DL_CMD_DMRIP, and the host link task's hooks. Without the switch none of them is built: the commands are unknown and
-// the section isn't there
+// the section says "dmrip.built=0"
 void debuglink_view_dmrip(dl_text_t *t);
 size_t debuglink_cmd_detour(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 size_t debuglink_cmd_dmrip(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
@@ -240,7 +264,8 @@ void debuglink_dmrip_poll(uint32_t now_ms);
 // A datagram over the air to our own DMR ID and address on DL_DMRIP_PORT (radio task, the gateway's air port table): copied,
 // answered later from debuglink_dmrip_poll to src_id at src_ip (dl_dmrip_reply_ip)
 void debuglink_dmrip_air(uint32_t src_id, uint32_t src_ip, uint16_t src_port, const uint8_t *p, int len);
-// One request through the debug link's dispatcher, as from the cable (the over-the-air transport checks first)
+// One request through the debug link's dispatcher, as from the cable (the over-the-air transport checks first), but not
+// counted as a host port frame: the port's owner and the link watch (LINK_HOLD) follow the cable only
 size_t debuglink_dispatch(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // The reply buffer (DL_HDR + DL_REPLY_MAX + 2 bytes) the cable's replies are framed in, shared by the over-the-air
 // transport, and its generation: it changes whenever the cable used the buffer

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""DMR repeater roaming (docs/spec/dmr-roaming.md) on a CONFIG_DMR_ROAMING build. Everything is read from the view's
-`roam` section (debuglink.md 3.7) and driven by RADIO op 26 (roam) and the roaming settings 21-24 (SETTING op 24,
+# Copyright (c) 2026 David Behnke
+"""DMR repeater roaming (docs/spec/dmr-roaming.md) on a CONFIG_DMR_ROAMING build. Read the view's `roam` and
+`roam_extra` sections (debuglink.md 3.7). Drive RADIO op 26 (roam) and the roaming settings 21-24 (SETTING op 24,
 RAM only). The roaming zone flag is stored by the radio: each test puts back the zone flag it found, and the
 restore_radio fixture puts back the channel.
 
@@ -20,6 +21,8 @@ sites itself when the current channel isn't one; every zone whose roaming flag a
 Pass criteria:
 - test_roam_section: roam.built=1 and every key present; state one of off / watch / search / locked; the settings in
   range (threshold -125..-60, hysteresis 1..30, probe passive / wake, check 0 or 30..3600).
+- test_roam_18_sites: a temporary 80-channel-format zone holds 18 repeater channels. Selecting the last makes it
+  home, and the view reports all 18 sites in zone order (--allow-codeplug-write, no RF).
 - test_roam_settings_round_trip: SETTING roam_rssi_dbm -100 (-101 if it was -100) and roam_hyst_db 9 (10) show in
   set.* within 1 s; the old values again within 1 s after they are put back.
 - test_roam_zone_toggle: zone_toggle flips roam.zone_on within 1 s; a second one flips it back. When the zone is
@@ -79,11 +82,15 @@ SURVEYS = {"off": 0, "sync": 1, "site": 2}
 
 
 def roam(radio):
-    return radio.link.view(["roam"])
+    v = radio.link.view(["roam"])
+    if int(v.get("roam.sites", "0")) > 16:
+        v.update(radio.link.view(["roam_extra"]))
+    return v
 
 
-def wait_roam(radio, pred, timeout=3.0, what="roam"):
-    return radio.wait_for(pred, timeout, sections=("roam", "core"), what=what)
+def wait_roam(radio, pred, timeout=3.0, what="roam", extra=False):
+    sections = ("roam", "core", "roam_extra") if extra else ("roam", "core")
+    return radio.wait_for(pred, timeout, sections=sections, what=what)
 
 
 @pytest.fixture
@@ -239,15 +246,12 @@ def zone_on(radio):
 
 def site_zone(radio):
     """Roaming on, on a repeater site with a second site: the current channel if it is one, else the first such
-    channel of the other zones in order (each zone's flag put back by the roaming fixture). Its view."""
+    channel of the zones in order (each zone's flag put back by the roaming fixture). Its view."""
     v = zone_on(radio)
     if v["roam.state"] != "off":
         return v
     L = radio.link
-    start = radio.core().get("zone_index")
     for zone in range(int(radio.core().get("zone_count") or 1)):
-        if str(zone) == start:
-            continue
         L.zone(zone)
         radio.wait_for(lambda x: x.get("zone_index") == str(zone), 3.0, what=f"zone {zone}")
         for pos in range(int(radio.core().get("zone_size") or 0)):
@@ -279,6 +283,56 @@ def test_roam_section(roaming):
     assert check == 0 or 30 <= check <= 3600
     print(f"roam: zone_on={v['roam.zone_on']} state={v['roam.state']} sites={v['roam.sites']} "
           f"threshold={v['set.roam_rssi_dbm']} dBm hysteresis={v['set.roam_hyst_db']} dB")
+
+
+@pytest.mark.feature("dmr_roaming")
+@pytest.mark.codeplug_write
+def test_roam_18_sites(roaming, backup_dir, pytestconfig):
+    """Load a zone with 18 DMR repeaters and select its last channel without transmitting."""
+    import cps_client as cps
+    from test_cps import codeplug_edited
+
+    name = "Roam test 18"
+    hz = round(rig(pytestconfig, "dmr-freq") * 1e6)
+
+    def edit(img):
+        if img[0x806F] > 4:
+            skip("state", "this test needs the 80-channel zone layout")
+        slot = next((i for i in range(68) if not img[cps.ZONE_BITMAP + i // 8] & (1 << (i % 8))), None)
+        if slot is None:
+            skip("state", "the codeplug has no free zone")
+        free = [n for n in range(1, 1025) if cps.decode_channel(img, n) is None][:18]
+        if len(free) < 18:
+            skip("state", "the codeplug needs 18 free channels for the test zone")
+        for i, n in enumerate(free):
+            bitmap, at = cps.channel_addr(n)
+            bit = (n - 1) % cps.CHANNELS_PER_BANK
+            rx = hz + 12500 * i
+            img[at:at + cps.CHANNEL_SIZE] = cps._channel_record(f"Roam {i + 1}", rx, rx - 5000000, True)
+            img[bitmap + bit // 8] |= 1 << (bit % 8)
+        zone = name.encode("ascii").ljust(16, b"\xff") + b"".join(n.to_bytes(2, "little") for n in free)
+        at = cps.ZONE_DATA + slot * 0xB0
+        img[at:at + 0xB0] = zone.ljust(0xB0, b"\0")
+        img[cps.ZONE_BITMAP + slot // 8] |= 1 << (slot % 8)
+
+    with codeplug_edited(roaming, backup_dir, edit, "roam18") as (_, edited):
+        zone, members = next((i, members) for i, (_, label, members) in enumerate(cps.zones(edited)) if label == name)
+        roaming.leave_vfo()
+        roaming.link.zone(zone)
+        roaming.wait_for(lambda x: x.get("zone_name") == name, 3.0, what=name)
+        roaming.link.zone_pos(17)
+        roaming.wait_for(lambda x: x.get("channel_number") == str(members[-1]), 2.0, what="18th repeater channel")
+        was_on = roam(roaming)["roam.zone_on"] == "1"
+        try:
+            roaming.link.roam("zone_on")
+            v = wait_roam(roaming, lambda x: x.get("roam.zone_on") == "1", 2.0, "test zone roaming on")
+            assert v["roam.sites"] == "18" and v["roam.home"] == "17", v
+            v = roam(roaming)
+            assert [int(v[f"site.{i}"].split(":")[0]) for i in range(18)] == members
+        finally:
+            if not was_on:
+                roaming.link.roam("zone_off")
+                wait_roam(roaming, lambda x: x.get("roam.zone_on") == "0", 2.0, "test zone roaming off")
 
 
 @pytest.mark.feature("dmr_roaming")
@@ -465,9 +519,12 @@ def bench_beacon(sdr_bench, pytestconfig, rx, tx, every, length, seconds):
 def bench_events(p):
     """End the bench repeater (repeater_start) and return (its JSON events, its output)."""
     p.terminate()
-    if getattr(p, "reader", None) is not None:
-        p.reader.join(5)
-    out = "".join(p.lines)              # the board job's lines as they came
+    if hasattr(p, "lines"):
+        if getattr(p, "reader", None) is not None:
+            p.reader.join(5)
+        out = "".join(p.lines)          # the board job's lines as they came
+    else:
+        out, _ = p.communicate(timeout=10)
     events = []
     for line in (out or "").splitlines():
         try:
@@ -559,7 +616,8 @@ def _roam_beacon_other_site(roaming, sdr_bench, pytestconfig):
         p = bench_beacon(sdr_bench, pytestconfig, rx, tx, every, length, int(budget + 30))
         try:
             v = wait_roam(roaming, lambda x: surv(x, bench_i)[3] == 1 and surv(x, bench_i)[0] != 0 and
-                          x.get("roam.state") == "watch", budget, "the bench site measured by the survey")
+                          x.get("roam.state") == "watch", budget, "the bench site measured by the survey",
+                          extra=bench_i >= 16)
         finally:
             events, out = bench_events(p)
     assert as_int(v["roam.win_conf"]) >= 1

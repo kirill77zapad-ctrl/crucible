@@ -10,8 +10,8 @@ RATE = 16000        # the bench board's FM audio stream
 
 
 def test_frames_match_the_firmware():
-    assert mdc1200.frame(1, 0x80, 0x0644).hex() == "5555555555555507092a446f869b26320a8f261b202316b40484"
-    assert mdc1200.frame(1, 0x00, 0xBEEF).hex() == "5555555555555507092a446f92860a011a893c353e20388e3096"
+    assert mdc1200.frame(op=1, arg=0x80, unit=0x0644).hex() == "5555555555555507092a446f869b26320a8f261b202316b40484"
+    assert mdc1200.frame(op=1, arg=0x00, unit=0xBEEF).hex() == "5555555555555507092a446f92860a011a893c353e20388e3096"
 
 
 def test_audio_length_and_tones():

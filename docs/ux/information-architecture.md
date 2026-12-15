@@ -46,8 +46,8 @@ Screens consume only these. Each board maps physical inputs to them (`boards/<ra
 | `NAV_LEFT`, `NAV_RIGHT` | Change the focused value / switch tabs. If absent, screens fall back to `NAV_UP`/`NAV_DOWN` after `SELECT` | optional |
 | `SELECT` | Do or open the focused thing. Long: make it permanent (save) | yes |
 | `BACK` | Back one level; on Home clear temporary state. Long: Home | yes |
-| `QUICK` | Quick settings for the current context. Long: key lock (on Home) | strongly recommended; fallback long `SELECT` |
-| `CONTEXT` | Actions for the focused thing; on Home, the last or current caller. Long: Recent | strongly recommended; fallback: first item in Hub |
+| `QUICK` | Quick settings for the current context. Long: key lock (on Home); on a mobile with no key lock, Quick settings | strongly recommended; fallback long `SELECT` |
+| `CONTEXT` | Actions for the focused thing; on Home, the last or current caller. Long: the talk target picker on a DMR channel; on a mobile with no key lock, Context on any other | strongly recommended; fallback: first item in Hub |
 | `DIGIT_0` to `DIGIT_9` | Type (numbers, T9 letters). On Home: start Find. In quick settings and Hub: pick item by number. Long on Home: speed-dial slot | optional (keypad radios) |
 | `PTT` | Transmit to the talk target (or the focused target, one-shot) | yes |
 | `MONITOR` | FM: squelch open while held. DMR: digital monitor (hear all) on / off on each press (#19) | recommended |
@@ -56,6 +56,17 @@ Screens consume only these. Each board maps physical inputs to them (`boards/<ra
 | `CHANNEL_POS(n)` | Absolute channel selector position (1 to 16) | from knob |
 | `ENC_STEP(+/-)` | Encoder detent. Forward (+, clockwise): next channel on Home (as `NAV_UP`), value up in editors, focus **down** in lists and quick tiles (the next row, like a scroll wheel). Back (-): the opposite | from encoder |
 | `USER_1` to `USER_4` | Programmable keys; each has a short and a long function from the assignable list | optional |
+
+**Mobiles.** A mobile is a different usage entirely: it sits in a vehicle, nothing presses its keys in a pocket, and
+it is worked one-handed from its hand microphone while driving. On a mobile, where the key lock is not likely to be
+used, the hold it reserves may serve something else: the Quick menu, as `*` gives it on a handheld, where Quick is
+not otherwise available from that keypad. A mic whose `*` and `#` are also its Up and Down (the DB25-D's: `#` Up,
+`*` Down) has stepping as their primary function, on the tap, so Quick and Context can only be their holds. The held
+`*` keeps the UI's association of Quick with `*` while the tap keeps the Up and Down the mic needs: a good
+compromise, not a loss. Such a radio sets `board.no_key_lock` ([ui.md](../spec/ui.md)): a held `QUICK` is Quick settings and a held `CONTEXT` is
+Context, or the talk target picker on a DMR channel. This is an intended exception to the key lock rule, not a
+deviation to flag in review: a rule that leaves a radio less capable does not apply to it. A mobile carries the
+spirit of this UI and keeps the functions that are critical in a vehicle.
 
 Assignable functions for `USER_n` keys (short and long, chosen in Settings > Keys or in qdmr): Monitor, Talk target, Quick, Context, Recent, Power cycle, Scan on/off, Hear all on/off, Privacy on/off, Zone picker, Speak status, Backlight, Mode FM/DMR (in the VFO), Copy to VFO, Lock, Reply, Radio check last caller, Silent (mute tones and prompts), A/B and Dual watch ([dual-watch.md](dual-watch.md)), None.
 
@@ -85,8 +96,8 @@ Home keys:
 | `NAV_UP` / `NAV_DOWN`, encoder forward / back | Channel +1 / -1 in zone (VFO: frequency step) | repeat |
 | `SELECT` | Open Hub (top-level destinations) | Make temporary changes permanent ("Saved to channel") |
 | `BACK` | Clear temporary state: end reply window, revert temporary TG and fields, dismiss banner | Already Home: tick |
-| `QUICK` | Quick settings | Lock keys |
-| `CONTEXT` | Actions for the last/current caller | Recent |
+| `QUICK` | Quick settings | Lock keys (a mobile with no key lock: Quick settings) |
+| `CONTEXT` | Actions for the last/current caller | Recent (a mobile with no key lock: the talk target picker on DMR, Context otherwise) |
 | Digits | Find (channels, TGs, contacts, settings; in VFO, frequency first) | Speed-dial slot 0-9 |
 | `PTT` | Transmit to talk target | - |
 | `MONITOR` | Monitor while held | - |
@@ -103,7 +114,7 @@ Large-text mode (accessibility, or chosen by the user) shows only the status str
 
 ---
 
-## 4. Hub: six top-level destinations
+## 4. Hub: the top-level destinations
 
 `SELECT` on Home opens the Hub. Items are numbered; digits pick directly. Order is fixed so muscle memory works.
 
@@ -116,10 +127,11 @@ Large-text mode (accessibility, or chosen by the user) shows only the status str
 | 5 | **Channels** | Every channel by number; New channel from current settings (first row); a channel's settings, edited in place and saved (ui.md 2.1) |
 | 6 | **Tools** | Scan, Position (GPS), Hotspot, USB network, Single frequency repeater, ID lookup, Signal meter, DTMF, APRS, Registration (ARS), Battery |
 | 7 | **Settings** | Grouped by intent (below), with search |
+| 8 | **APRS heard** | The stations heard, on a radio that receives APRS: a station in two levels, its page in three |
 
-Each Tools item keeps its number on every radio and build, so a key path such as `SELECT`, `6`, `7` (Diagnostics) is
-the same everywhere. An item a radio may not have goes last (Battery, 9, on a mobile), so commonly used items have no
-gaps.
+Each Tools item keeps its number on every radio and build, so a key path such as `SELECT`, `6`, `4` (APRS) is
+the same everywhere; a radio without an item has a gap there. `9` is More: the items over eight, the less used ones
+([ui.md](../spec/ui.md) 2.7 has every key).
 
 Contacts, Recent and Messages are the "people" side, Zones, Channels and Tools the "radio" side, Settings the preferences. Nothing operational lives only in Settings (P1).
 
@@ -142,7 +154,7 @@ Contacts, Recent and Messages are the "people" side, Zones, Channels and Tools t
 | 9 | Brightness | Brightness | Brightness | Brightness | Brightness | Brightness |
 | 0 | All settings | | | | | |
 
-- Toggle tiles change on one press; cycle tiles (power, timeslot, bandwidth) advance one value per press; value tiles (CC, CAN, NAC, squelch, tone, brightness) open an inline editor (`NAV_UP`/`NAV_DOWN` or digits, `SELECT` or `QUICK` to close).
+- Toggle tiles change on one press. Cycle tiles (timeslot and bandwidth) advance one value per press. Power opens the full level picker, or cycles through levels when `CONFIG_TX_POWER_MENU` is off. Value tiles (CC, CAN, NAC, squelch, tone, brightness) open an inline editor (`NAV_UP`/`NAV_DOWN` or digits, `SELECT` or `QUICK` to close).
 - Every change is temporary on a channel (dot on Home). Long `SELECT` on a tile makes it permanent. In VFO, changes apply to the VFO directly.
 - Tile 4 depends on where you are. On a channel it is "To VFO": the channel's settings in effect now (temporary changes included) become the VFO's own and the VFO opens ("Copied to VFO"); the channel is unchanged, and a channel the VFO can't hold is refused with a toast. In the VFO, tile 4 is Mode, kept like the VFO's other settings. A channel has no temporary mode change.
 - Tile 5 is TX freq in every mode ("TXFreq" on a tile). In the VFO it is the VFO's split, its TX frequency against RX ("Off", "+600k", "-5M"). Up / Down walk a line out from Off at once, Up +, Down -, through the band's usual offsets most common first and stopping at the ends (2 m 600 kHz, then 1 MHz; 1.25 m 1.6 MHz; 70 cm 5, 7.6, then 1.6 MHz, from the ARRL, IARU Region 1, RSGB and WIA band plans), skipping a TX outside RX's transmit band; a typed split goes to the first offset its way. While it edits, the hint row says what Up / Down and the digits do, and while digits are typed shows the whole TX frequency so far ("TX 147.02___"; the tile says "TX"). Any other split is typed: digits type a TX frequency, OK sets it (refused outside the transmit bands: "Can't transmit there"), BACK takes a digit back. On a channel the tile shows the channel's TX frequency or offset dimmed, and OK says "TX freq: set in the channel".
@@ -175,7 +187,7 @@ DMR channel with no codec installed (any DMR tile, and the VFO's Mode tile switc
 
 ## 6. Settings by intent
 
-Settings has a search field on top (T9). Groups, in this order:
+Settings has a search field on top (T9). Its groups (their keys are in [ui.md](../spec/ui.md) 2.7):
 
 | Group | Contents |
 |---|---|
@@ -289,7 +301,7 @@ text entry), offers canned messages only, and enlarges Home. Voice prompts are o
 | Missing action | Fallback |
 |---|---|
 | `QUICK` | long `SELECT` (save then moves into `CONTEXT` > "Save to channel") |
-| `CONTEXT` | Hub item 0 "Last caller" above Contacts. In Zones and a zone's list, long `SELECT` opens what `CONTEXT` would (the zone's list, Channel actions) |
+| `CONTEXT` | Hub item 9 "Last caller". In Zones and a zone's list, long `SELECT` opens what `CONTEXT` would (the zone's list, Channel actions) |
 | Digits | Find uses a letter wheel (encoder or Up/Down) with recent and frequent items first |
 | `TALK_TARGET` | Quick tile 8 |
 | `MONITOR` | Quick tile 5 latch |

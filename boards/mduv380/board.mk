@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # TYT MD-UV380 / MD-UV390 / Retevis RT3S (with or without GPS), and the MD-UV390 Plus 10 W: STM32F405VG + HR_C6000 + one
 # AT1846S for both bands, the UV380 board family (boards/uv380_family has the code; this directory the radio's own data;
 # docs/spec/hardware-mduv380.md). The Plus 10 W swaps two pins and has its own power tables: a build option, POWER=5w
@@ -24,3 +25,7 @@ BOARD_HAL_MODULES := hal_i2c
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u -DUVF_LCD_HIDDEN_ROWS=0
 # The TYT images start the HSE as a crystal (hardware-mduv380.md 2); the bypass mode stays the fallback
 MCU_DEFS   += -DUVF_HSE_XTAL_FIRST=1
+# Transmit power tuning of the calibration's power rows (boards/uv380_family/pa_tune_uvf.c, hal/hal_pa_tune.h)
+BOARD_PA_TUNE := y
+# APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
+BOARD_APRS_TAP := y

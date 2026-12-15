@@ -50,6 +50,9 @@ FM, P25 and M17 still operate. After an install, do the install again with the f
 Refer to [The voice codec](update.md#the-voice-codec). After an update, report the problem. Refer to
 [Support](support.md).
 
+On {{boards/d578uv}}, the DMR chip has its own voice codec. The installer does not use a firmware file for it. On this
+radio, report the problem.
+
 ## The install or the update stops
 
 On Windows, the Crucible site can show `Failed to execute 'open' on 'USBDevice': Access denied`. Update mode does not
@@ -57,3 +60,8 @@ have the WinUSB driver. Refer to [Windows: the update mode driver](update.md#win
 
 For other errors, refer to [If the install stops](update.md#if-the-install-stops) or
 [If the update stops](update.md#if-the-update-stops).
+
+## The radio does not start
+
+Read [Recovery and support](../help/index.html). It gives the steps for each radio and tells you how to get help.
+Use only the steps for your radio.

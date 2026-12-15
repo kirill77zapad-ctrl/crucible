@@ -205,10 +205,9 @@ would leave blank:
 | DCH FN 6 | `01 22 61 5F 2B 03 11 00 00 00` | Copied from the handheld byte for byte |
 | FICH DEV, VoIP, SQL | 0 | As the handheld |
 
-Which field tells a receiver the radio's model is not known. The CM and destination layout tell a radio-ID sender
-from a callsign-only one. The FN 6 block is the likeliest to name the model or its settings, but its bytes have not
-been decoded: other models' FN 6 still has to be recorded to compare. Until then it is sent as recorded, never
-changed per radio. A receiver reads none of it except the radio ID.
+The CM and destination layout tell a radio-ID sender from a callsign-only one. The FN 6 block is a record of the
+radio's equipment in the form of 4.5, without a position: its fifth byte names the model. It is sent as recorded, never
+changed per radio, except that a call with our position carries the position's record there (4.5). A receiver reads none of it except the radio ID.
 
 Received, the caller's radio ID comes from a destination that starts with `*****`, or from the last five characters of
 remarks 3-4, whichever arrives first; five characters that aren't all 0-9 or A-Z are no radio ID.
@@ -232,12 +231,80 @@ in every frame.
 | Data type | Communications frames | Voice frames |
 |---|---|---|
 | DN (DT 2) | FN 0-6, FT 6, the DCH cycle of 4.1 | Five AMBE+2 per frame, the DMR side's voice path |
-| V/D mode 1 (DT 0) | FN 0-2, FT 2. DCH: FN 0 destination and source (the header's CSD1), FN 1 and FN 2 spaces | Five AMBE+2 per frame, as DN |
+| V/D mode 1 (DT 0) | FN 0-2, FT 2 (one more of each with our position, 4.5; DN too). DCH: FN 0 destination and source (the header's CSD1), FN 1 and FN 2 spaces | Five AMBE+2 per frame, as DN |
 | VW (DT 3) | FN 0 throughout. The first is the sub-header, FT 1: its DCH (CSD3) is spaces. The others are FT 0, voice only | Two IMBE in the sub-header, five in each frame after it, from P25's voice path |
 
 As in 4.1, a frame goes on air once its first voice frame is in, and one still short of voice at the end is filled with
 silence of its kind. The FT values for V/D mode 1 and VW and the sub-header's content follow the fork's reading of
 Yaesu's tables (ADR 005 4): unverified on air. Receive accepts any FT (4.3).
+
+### 4.5 Positions
+
+A radio with its location sharing on sends its position in the voice call, as a record that takes the last DCHs of
+every cycle:
+
+| Data type | The record's DCHs | FT |
+|---|---|---|
+| DN | FN 6 and 7, 10 bytes each | 7 |
+| V/D mode 1 | FN 3 to 7 at most, 20 bytes each | the record's last |
+
+| Bytes | Content |
+|---|---|
+| 0 | a serial, not checked |
+| 1-2 | the kind: `22 62` a short position record (20 bytes), `47 64` a long one; any other kind has no position here |
+| 3-4 | `5F` and the radio's model |
+| 5-13 | the coordinates, below |
+| 14- | speed, course and, in a long record, text: not read |
+| last two | ETX (`03`) and the low byte of the sum of every byte before it, the ETX included |
+
+The coordinates are coded as APRS Mic-E codes them (APRS101 chapter 10). A digit is a byte's low nibble; its high
+nibble is 5 or 3.
+
+| Byte | Digit | High nibble 5 | High nibble 3 |
+|---|---|---|---|
+| 5, 6 | latitude, tens and units of degrees | | |
+| 7 | tens of minutes | | |
+| 8 | units of minutes | north | south |
+| 9 | tenths of a minute | longitude 0-9 or 100-179 degrees | longitude 10-99 degrees |
+| 10 | hundredths of a minute (10 is taken, as some radios send) | west | east |
+
+| Byte | Longitude | Code |
+|---|---|---|
+| 11 | degrees | 10-99: `26` + degrees - 10. Else 0-9: `76` + degrees; 100-109: `6C` + degrees - 100; 110-179: `26` + degrees - 110 |
+| 12 | minutes | 0-9: `58` + minutes; 10-59: `26` + minutes - 10 |
+| 13 | hundredths of a minute | `1C` + hundredths |
+
+**Receive** (`core/ysf/ysf_pos.c`, `CONFIG_YSF_POSITION`). The record is taken as it comes: it starts at its data type's
+first DCH, and a DCH whose check fails, or a gap in the FNs, drops it until the next cycle. It ends at the first ETX
+from byte 14 on that the sum of every byte before follows, so a sum that is itself `03` is taken too. Coordinates out
+of range are dropped. The call keeps the last position heard (`ysf_call_t.lat`, `lon`); a call starts with none. The
+radio core adds the distance and direction from our own position ([position.md](position.md)), exact, once a second
+(`radio_ysf_poll`). The call screen shows them on a line of their own, or the coordinates while the radio has no
+position, as for a DMR caller's GPS Info. Not checked on air yet; the host test has a record from another project's
+recording of a radio.
+
+**Transmit** (`ysf_pos_put`). Our position goes out only with **Settings > Location > Send in YSF calls** On: Off in a
+new radio, after a factory reset and after every firmware change ([settings-store.md](settings-store.md) 3). A YSF
+gateway can pass a position it hears on to APRS, which the radio says when the setting is turned On.
+
+| Rule | |
+|---|---|
+| When it is read | Consent and position together, once, as PTT starts (`position_ysf`): a change during the over counts from the next. The ambiguity setting applies, as for a DMR report ([position.md](position.md)) |
+| Off, or no position | The frames are those of 4.1 and 4.4, byte for byte |
+| DN | FN 0-7, FT 7; the record in FN 6 and 7. The equipment block of 4.2 makes room for it |
+| V/D mode 1 | FN 0-3, FT 3; the record in FN 3 |
+| VW, room commands | No position: VW's frames have no place for it |
+
+The record is the short kind, the same one all through the over:
+
+| Bytes | What we send |
+|---|---|
+| 0-4 | `01 22 62 5F 2B`: the model is the one of 4.2 |
+| 5-13 | the coordinates, cut down to a hundredth of a minute |
+| 14-17 | `6C 20 1C 20`: no speed, course or text |
+| 18-19 | ETX and the sum |
+
+A position with no code (a pole, 180 degrees of longitude) is not sent. Not checked on air yet.
 
 ## 5. The radio core
 
@@ -245,7 +312,7 @@ Yaesu's tables (ADR 005 4): unverified on air. Receive accepts any FT (4.3).
 |---|---|
 | Mode | `RADIO_MODE_YSF`, a channel's mode only: the board stays in its digital mode, its DMR stack stopped, as for P25 and NXDN. Offered where the board's air interface fits the profile (`radio_ysf_fits`) |
 | Channels | A stored channel of kind 103 runs in YSF with its own DG-IDs, voice mode and deviation ([ysf-codeplug.md](ysf-codeplug.md) 2); the VFO and a channel in YSF for now take the radio's YSF settings: DG-ID 0 both ways until the debug link or quick settings set others, and the voice mode and deviation in Settings > Talk & listen > YSF (stored, `settings_t.ysf_vfo`; DN Wide by default). A quick DG-ID on a stored channel keeps the channel's voice mode and deviation. A VW choice in a build without `CONFIG_YSF_VW` runs as DN |
-| Quick voice mode | Quick settings tile 6 (the other modes' monitor) shows the voice mode in force; OK sends VW to DN and anything else to VW (`ui_svc_ysf_voice`). In the VFO it sets `settings_t.ysf_vfo` as the Settings row does. On a stored channel it is for now (`radio_ysf_settings_t.temp_voice_chan`, `temp_voice`), never written to the codeplug, and goes when the channel's own mode is chosen again, another channel or the VFO is taken (`radio_ysf_channel`, through a channel in any mode; a dual watch look is not a change), or the radio restarts. The quick DG-ID follows the same rule. It keeps the quick DG-ID and the channel's deviation. Debug link op 44 drops it when it gives a voice mode. Without `CONFIG_YSF_VW` the tile is dimmed |
+| Quick voice mode | Quick settings tile 6 (the other modes' monitor) shows the voice mode in force; OK sends VW to DN and anything else to VW (`ui_svc_ysf_voice`). In the VFO it sets `settings_t.ysf_vfo` as the Settings row does. On a stored channel it is for now (`radio_ysf_settings_t.temp_voice_chan`, `temp_voice`), never written to the codeplug, and goes when the channel's own mode is chosen again, another channel or the VFO is taken (`radio_ysf_channel`, through a channel in any mode; a dual watch look is not a change), or the radio restarts. The quick DG-ID follows the same rule, and so do the DG-ID up and DG-ID down keys ([ui.md](ui.md) 3.1), which set it through the same request. It keeps the quick DG-ID and the channel's deviation. Debug link op 44 drops it when it gives a voice mode. Without `CONFIG_YSF_VW` the tile is dimmed |
 | Deviation | The engine opens its session with the channel's profile (`ysf_air_mode` Wide, `ysf_air_mode_narrow` Narrow); `ysf_engine_fit` takes the choice, so a provider can refuse one deviation and take the other. Receive and transmit use the same profile; a change of deviation (another channel, the VFO's setting) starts a new session, a change of voice mode alone does not |
 | Memory | The engine runs in P25's memory where P25's isn't lent to the vocoder, else in one block it shares with NXDN (`radio_air_mem.c`): one air mode runs at a time. With `CONFIG_YSF_VW` and P25's own memory, a VW call's voice takes that memory, so the engine has a block of its own (5.5) |
 | PTT | Refused without a callsign (`TXDENY_NO_ID`), without the vocoder (`TXDENY_NO_CODEC`), where the provider can't transmit the profile, and while the channel's transmit path isn't running: a call heard holds the other one, a switch is due, or the IMBE path found no memory (5.5) |
@@ -256,7 +323,7 @@ Yaesu's tables (ADR 005 4): unverified on air. Receive accepts any FT (4.3).
 | Receive DG-ID | Played |
 |---|---|
 | 0 | every voice call, whatever its DG-ID |
-| 1-99 | voice calls with that DG-ID only; the rest show as "Other DG-ID: not played" |
+| 1-99 | voice calls with that DG-ID, DG-ID 0 or break-out (127, `YSF_DGID_BREAK_OUT`), as Yaesu radios play them; the rest show as "Other DG-ID: not played" |
 
 PTT sends the transmit DG-ID. A channel stores both; the channel editor sets one value for both.
 
@@ -295,6 +362,13 @@ feature `ysf_vw` and for V/D mode 1, the same transmission in VW and V/D mode 1 
 V/D mode 1 call that `ysftool.py gen` writes and the bench's 4FSK transmitter plays, received by the radio (opt-in,
 `--allow-rf`). Receive is checked against our own transmit path; a Yaesu radio is the on-air check.
 
+`ysftool.py fich` reads an SDR recording of any YSF transmitter: the bench's FM discriminator (`fsk4_bench.py disc`,
+int16 LE with its JSON of `rate` and `full`) or a mono 16-bit WAV of it. It runs the firmware's soft modem on the wide
+and the narrow profile, keeps the one that decoded more frames, and prints every frame's FICH (3.2: FI, DT, CM, DEV,
+SQL, DG-ID, MR, FN/FT) with the deviation measured over the frame. Its self-test checks it on our own DN and V/D mode 1
+transmissions with DEV either way, made by `gen --narrow` and `mod`. A recording of a Yaesu radio stays outside the
+repository.
+
 ### 5.4 Receive through a repeater
 
 A repeater's chain cuts the upper band of the 4FSK (inter-symbol interference) and some repeaters send a CTCSS tone
@@ -320,7 +394,7 @@ memory: P25's voice runs in the DMR codec's working memory (`hal_vocoder_t.lend`
 The home path is the one the channel transmits on: IMBE on a VW channel, AMBE on a DN or V/D mode 1 channel. It starts
 with the engine and runs between calls; a call heard in the other kind switches away for its length (below), and a
 change of the channel's voice mode switches at the next poll. VW transmit takes P25's encoder at P25's TX level
-(`tx_level_p25`, ADR 005 4), and the mic gain P25 uses.
+(`tx_level_p25`, ADR 005 4), and the mic gain P25 uses. Its first mic block goes out as silence and the second fades in, as on P25 ([p25.md](p25.md) 5.2).
 
 | Step | Who | What |
 |---|---|---|
@@ -425,16 +499,15 @@ repeaters with callsign, radio ID and DG-ID, and the room basics (9). Not suppor
 | Function | Why |
 |---|---|
 | VW without `CONFIG_YSF_VW` | Shown on Home as "Not DN voice", not played |
-| Group Monitor (GM) | Not written |
-| Positions (GPS) in the frames | Our transmissions carry none |
+| Group Monitor (GM) | Not written, and not planned |
+| Positions (GPS) without `CONFIG_YSF_POSITION` | Not shown |
+| Our position without `CONFIG_YSF_POSITION` | Our transmissions carry none |
 | News, voice messages and pictures from a repeater or node | Not written |
 | Data at full rate other than the room commands | Not written |
 
 Planned next, once this is in the main line:
 
-1. Positions from the GPS in the frames sent to a repeater.
-2. Group Monitor.
-3. A repeater's or node's news: voice messages and pictures.
+1. A repeater's or node's news: voice messages and pictures.
 
 ## 9. Rooms (node commands)
 
@@ -476,14 +549,14 @@ with no buffer for a whole list:
 
 | Reply | Bytes 1-4 | Fields |
 |---|---|---|
-| Status, connect, disconnect | `5D 51 5F 26` (status), `5D 41 5F 26` (connect and disconnect) | [5..9] the node's ID, [10..19] its callsign, [20..33] its name, [34..35] `15` in a room (`12` not), [36..40] the room's ID, [41..56] its name |
+| Status, connect, disconnect | `5D 51 5F 26` (status), `5D 41 5F 26` (connect and disconnect) | [5..9] the node's ID, [10..19] its callsign, [20..33] its name, [34..35] its status: `13` in a room (`15` from a YSFGateway before May 2025), `10` offline or a connect that failed, `11` busy, `12` not in a room, [36..40] the room's ID, [41..56] its name |
 | Room list, search | `5D 46 5F 26` | [5] `0` for a search's result; [7..11] the node's ID, [12..21] its callsign; a list: [22..24] rooms on the page, [25..27] in all; a search: [23..24] the matches; from [29], 50 bytes a room: [1..5] its ID, [6..21] its name, [22..24] its users |
 
 ### 9.4 On the radio
 
 | Item | Rule |
 |---|---|
-| Where | Tools > Rooms (key 0 there, while no zone offer waits), # on Home and quick settings tile 3 on a YSF channel (Tone's place: YSF has no tones), a key set to Rooms (`KEYFN_YSF_ROOMS`). Off a YSF channel: "Rooms: on a YSF channel" |
+| Where | Tools > Rooms ([ui.md](ui.md) 2.7), # on Home and quick settings tile 3 on a YSF channel (Tone's place: YSF has no tones), a key set to Rooms (`KEYFN_YSF_ROOMS`). Off a YSF channel: "Rooms: on a YSF channel" |
 | The page | DG-ID (as quick settings tile 8: OK, two digits, OK sets both ways; BACK leaves it), Node (OK asks for the status), Room, Room ID (digits type it anywhere on the page, kept while the radio runs), Connect, Disconnect, Rooms (the list, 20 a page), Search (text entry) |
 | Waiting | Until the node answers what was asked: "Waiting..."; "No answer" after 8 s |
 | State | `radio_ysf_wx`: the last reply's fields, what was asked; `radio_ysf_wx_room`: the page of rooms. The provider's task writes them, the screens read them under a sequence count |

@@ -14,6 +14,9 @@ The Hotspot image has the hotspot in DMR, YSF, NXDN and M17, and the single freq
 operates as a radio in DMR, FM, YSF, NXDN and M17. The image does not have P25, APRS or scan. For a radio that
 you use to talk, use the Normal image. The Normal image does not have the hotspot.
 
+The {{boards/d578uv}} has no Hotspot image yet. Its DMR chip keeps the voice frames, so the hotspot and SFR cannot
+operate on it.
+
 ## Install the Hotspot image
 
 Use the Crucible installer, as for each update. The installer shows an **Image** choice for each radio.

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // UV380 family factory calibration reader (docs/spec/hardware-dm1701.md section 12).
 // Read only: the working copy at 0x010000 is used when it carries the marker, otherwise the factory table in the
 // SPI flash security registers 1-2 is converted in RAM the way a working copy would be. Each band comes from the working
-// copy when it passes the checks there, else from the factory table. Nothing is ever written.
+// copy when it passes the checks there, else from the factory table. Nothing is ever written. A person's own power rows
+// (pa_tune_uvf.c) are laid over the table's where set, never written into it.
 #include <string.h>
 #include "uvf.h"
 #include "radio/cal_curve.h"
@@ -53,6 +55,10 @@ static const uint8_t MARKER[8] = { 0x00, 0x25, 0x00, 0x40, 0x00, 0x45, 0x01, 0x4
 typedef enum { CAL_NONE, CAL_WORKING, CAL_FACTORY, CAL_MIXED } cal_source_t;
 
 static uint8_t table[CAL_SIZE];
+// The power rows in the order power tuning numbers them (very low first, hal_pa_tune.h rows), and each band's own
+// rows over them (UVF_PA_ROWS x UVF_PA_POINTS_MAX bytes, 0 = the table's value), or NULL
+static const row_t *const PA_ROWS[UVF_PA_ROWS] = { &ROW_VLOW, &ROW_LOW, &ROW_MID, &ROW_HIGH };
+static const uint8_t *pa_own[BAND_COUNT];
 static bool band_ok[BAND_COUNT];
 static cal_source_t source;	// for the debugger
 // Why each copy was rejected, for the diagnostics page: "<copy>:" then three characters per band (VHF, UHF):
@@ -264,9 +270,15 @@ static int32_t clamp(int32_t v, int32_t hi)
 	return v < 0 ? 0 : (v > hi ? hi : v);
 }
 
-static uint16_t power_at(const row_t *r, int band, uint32_t f10)
+static uint16_t power_at(uint8_t pa_row, int band, uint32_t f10)
 {
-	int32_t v = interpolate(row(r, band), POINTS[band], POWER_FIRST[band], POWER_STEP[band], f10, 16);
+	uint8_t p[UVF_PA_POINTS_MAX];
+	memcpy(p, row(PA_ROWS[pa_row], band), POINTS[band]);
+	for (uint8_t i = 0; pa_own[band] != NULL && i < POINTS[band]; i++) {
+		uint8_t v = pa_own[band][pa_row * UVF_PA_POINTS_MAX + i];
+		p[i] = v != 0u ? v : p[i];
+	}
+	int32_t v = interpolate(p, POINTS[band], POWER_FIRST[band], POWER_STEP[band], f10, 16);
 	return (uint16_t)clamp(v, 4095);
 }
 
@@ -290,10 +302,9 @@ bool uvf_cal_at(uint32_t hz, uvf_cal_point_t *out)
 	}
 	uint32_t f10 = hz / 10u;
 	out->valid = true;
-	out->power_dac[0] = power_at(&ROW_VLOW, band, f10);
-	out->power_dac[1] = power_at(&ROW_LOW, band, f10);
-	out->power_dac[2] = power_at(&ROW_MID, band, f10);
-	out->power_dac[3] = power_at(&ROW_HIGH, band, f10);
+	for (uint8_t r = 0; r < UVF_PA_ROWS; r++) {
+		out->power_dac[r] = power_at(r, band, f10);
+	}
 	out->fm_i = gain_at(&ROW_FM_I, band, f10);
 	out->fm_q = gain_at(&ROW_FM_Q, band, f10);
 	out->dmr_i = gain_at(&ROW_DMR_I, band, f10);
@@ -331,6 +342,22 @@ int8_t uvf_ref_trimmed(int8_t ref_offset, int32_t ppb)
 	int32_t half = ppb < 0 ? -UVF_REF_TRIM_PPB_PER_STEP / 2 : UVF_REF_TRIM_PPB_PER_STEP / 2;
 	int32_t v = ref_offset + (ppb + half) / UVF_REF_TRIM_PPB_PER_STEP;
 	return (int8_t)(v > 127 ? 127 : v < -128 ? -128 : v);
+}
+
+bool uvf_cal_pa_factory(uint8_t band, uint8_t pa_row, uint8_t point, uint8_t *v)
+{
+	if (band >= BAND_COUNT || !band_ok[band] || pa_row >= UVF_PA_ROWS || point >= POINTS[band]) {
+		return false;
+	}
+	*v = row(PA_ROWS[pa_row], band)[point];
+	return true;
+}
+
+void uvf_cal_pa_own(uint8_t band, const uint8_t *own)
+{
+	if (band < BAND_COUNT) {
+		pa_own[band] = own;
+	}
 }
 
 const char *uvf_cal_source(void)

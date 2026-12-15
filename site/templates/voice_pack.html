@@ -1,0 +1,31 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<section class="wrap section page-head">
+	<p class="eyebrow"><a href="{{home}}tools/index.html">{{t tools.title}}</a></p>
+	<h1>{{t tools.voice.title}}</h1>
+	<p class="lead">{{t tools.voice.text}}</p>
+</section>
+<section class="wrap section voice-pack" id="voice-pack">
+	<fieldset class="voice-releases" id="voice-pack-releases" hidden>
+		<legend>{{t tools.voice.releases}}</legend>
+		<div id="voice-pack-release-list" class="voice-release-list"></div>
+	</fieldset>
+	<div class="voice-source-actions">
+		<label class="btn btn-secondary voice-browse">
+			{{t tools.voice.browse}}
+			<input type="file" id="voice-pack-file" accept=".cvp,application/octet-stream">
+		</label>
+	</div>
+	<dl class="voice-summary" id="voice-pack-summary" hidden>
+		<div><dt>{{t tools.voice.lang}}</dt><dd id="voice-pack-lang"></dd></div>
+		<div><dt>{{t tools.voice.version}}</dt><dd id="voice-pack-version"></dd></div>
+		<div><dt>{{t tools.voice.clips}}</dt><dd id="voice-pack-clips"></dd></div>
+		<div><dt>{{t tools.voice.size}}</dt><dd id="voice-pack-size"></dd></div>
+	</dl>
+	<div class="voice-submit-actions">
+		<button class="btn btn-primary" type="button" id="voice-pack-load" disabled>{{t tools.voice.load}}</button>
+	</div>
+	<progress id="voice-pack-progress" max="1" value="0" hidden></progress>
+	<p id="voice-pack-status" class="small muted" role="status" aria-live="polite">{{t tools.voice.status.pick}}</p>
+	<p class="small muted voice-note">{{t tools.voice.note}}</p>
+</section>

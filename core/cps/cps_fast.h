@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The fast codeplug protocol (docs/spec/cps-fast.md): the debug link's CODEPLUG command reads and writes the
 // open-firmware codeplug image (the same bytes the open-firmware CPS shows, open-firmware-cps.md 7) in 4 KB blocks.
 // Blank blocks are reported, not sent; the host compares CRC-32s so only changed blocks move; blocks travel LZ4
@@ -27,10 +28,10 @@
 // Operations (the first payload byte)
 enum {
 	CPSF_OP_INFO = 0,	// -> the layout and limits
-	CPSF_OP_SUMS,		// addr u32, count u8 -> addr, count, blank mask u16, CRC-32 u32 x count
-	CPSF_OP_READ,		// addr u32, offset u16 -> addr, format u8, length u16, CRC-32 u32, offset u16, stream bytes
-	CPSF_OP_BEGIN,		// mode u8 (CPSF_MODE_*) -> stage_max u16: a write session
-	CPSF_OP_BLOCK,		// addr u32, format u8, length u16, CRC-32 u32: a block follows
+	CPSF_OP_SUMS,		// addr u32, count u8[, area u8] -> addr, count, blank mask u16, CRC-32 u32 x count
+	CPSF_OP_READ,		// addr u32, offset u16[, area u8] -> addr, format u8, length u16, CRC-32 u32, offset u16, stream bytes
+	CPSF_OP_BEGIN,		// mode u8 (CPSF_MODE_*)[, area u8] -> stage_max u16: a write session in one area
+	CPSF_OP_BLOCK,		// addr u32, format u8, length u16, CRC-32 u32 [, base CRC-32 u32 for a patch]: a block follows
 	CPSF_OP_DATA,		// offset u16, stream bytes -> received u16
 	CPSF_OP_END,		// -> none: the block is decoded, checked and written (direct) or staged
 	CPSF_OP_COMMIT,		// -> none: staged: the commit starts (poll STATUS); direct: the session ends
@@ -39,9 +40,15 @@ enum {
 };
 
 // Block formats: an LZ4 stream, or none at all for a block of 0xFF (0 is kept for a raw block, not offered: an LZ4
-// stream of incompressible data is only 0.4 % longer, and one format keeps the radio smaller)
-enum { CPSF_FMT_LZ4 = 1, CPSF_FMT_BLANK = 2 };
+// stream of incompressible data is only 0.4 % longer, and one format keeps the radio smaller), or a patch: an LZ4
+// stream whose matches may reach into the block's current contents, as if they came before it (cps-fast.md 3.7)
+enum { CPSF_FMT_LZ4 = 1, CPSF_FMT_BLANK = 2, CPSF_FMT_PATCH = 3 };
+// INFO flags
+enum { CPSF_INFO_STAGING = 1, CPSF_INFO_WRITABLE = 2, CPSF_INFO_PATCH = 4 };
 enum { CPSF_MODE_DIRECT = 0, CPSF_MODE_STAGED = 1 };
+// Areas (an optional last byte of SUMS, READ and BEGIN; 0 when left out): the codeplug image, or the voice prompt area
+// (hal_flash_map_t voice_addr, CONFIG_VOICE_PROMPTS; voice-prompts.md 7.1), addresses from its start
+enum { CPSF_AREA_IMAGE = 0, CPSF_AREA_VOICE = 1 };
 
 // STATUS states
 enum {
@@ -65,6 +72,7 @@ enum {
 	CPSF_R_CRC,		// the block decoded, but its CRC-32 differs from the one BLOCK gave
 	CPSF_R_STREAM,		// a corrupt stream: bad LZ4, a gap in the offsets, the wrong length
 	CPSF_R_FLASH,		// a flash operation failed
+	CPSF_R_BASE,		// a patch: the block on the radio isn't the one the patch was made against
 };
 
 typedef struct {

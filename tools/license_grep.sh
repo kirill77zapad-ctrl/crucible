@@ -11,9 +11,10 @@
 # what qdmr writes and reads; they name the key, not any code.
 # The MMDVMHost oracle's fetch script (tests/mmdvmhost/fetch.sh) names MMDVMHost's URL; MMDVMHost (GPL-2.0-or-later)
 # is fetched at test time and never committed.
+# CREDITS.md and core/ysf/ysf_pos.c credit Jonathan Naylor's YSFClients (GPL-2.0-or-later, so compatible).
 cd "$(dirname "$0")/.." || exit 2
 pattern='commercial purposes|Micrium|G4KLX|Naylor|Roger Clark|VK3KYY|Kai Ludwig|DG4KLU|F1RMB|Caujolle|G4EML|DL4LEX|open[g]d77|Hangzhou C-SKY|Wang Huibin'
-hits=$(git ls-files | grep -Ev '^(docs/|LICENSES/|FORKING.md|PROVENANCE.md|README.md|README.zh.md|tools/license_grep.sh|tools/codeplug_port\.py$|site/static/js/codeplug/qdmr\.js$|site/tests/qdmr\.test\.mjs$|tests/mmdvmhost/fetch\.sh$)' |
+hits=$(git ls-files | grep -Ev '^(docs/|LICENSES/|FORKING.md|PROVENANCE.md|README.md|README.zh.md|tools/license_grep.sh|tools/codeplug_port\.py$|site/static/js/codeplug/qdmr\.js$|site/tests/qdmr\.test\.mjs$|CREDITS\.md$|core/ysf/ysf_pos\.c$|tests/mmdvmhost/fetch\.sh$)' |
        xargs grep -niIE "$pattern" 2>/dev/null)
 readme=$(awk '/^## /{skip=($0=="## Acknowledgements")} !skip{print FILENAME":"FNR":"$0}' README.md |
          grep -iE "$pattern")

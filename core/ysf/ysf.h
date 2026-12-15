@@ -18,6 +18,7 @@
 #include "../air/air_framer.h"
 #include "../dmr/ambe/ambeFec.h"
 #include "ysf_vw.h"
+#include "ysf_pos.h"
 #include "ysf_wx.h"
 
 // ── The frame ──
@@ -48,9 +49,12 @@
 #define YSF_MR_UP_FREE		1		// to a repeater, which is idle
 #define YSF_MR_UP_BUSY		2
 #define YSF_FT_DN		6		// the DCH cycle of a DN call: frames FN 0..6
+#define YSF_FT_DN_POS		7		// ... with our position in it (ysf.md 4.5): FN 0..7
 #define YSF_FT_VD1		2		// ... of a V/D mode 1 call: FN 0..2 (voice only, no data frames)
+#define YSF_FT_VD1_POS		3		// ... with our position in it
 #define YSF_DGID_MAX		99
 #define YSF_DGID_ALL		0		// a receiver's DG-ID 0 takes every one
+#define YSF_DGID_BREAK_OUT	127		// a call any receiver plays, whatever its DG-ID (as is a call with DG-ID 0)
 
 typedef struct {
 	uint8_t fi, cs, cm;	// frame information; callsign information; call mode
@@ -173,6 +177,9 @@ typedef struct {
 	char dst[YSF_CS_LEN + 1];
 	char src_id[YSF_ID_LEN + 1];	// the caller's radio ID, "" until heard
 	int16_t rssi_dbm;
+	// The caller's position (CONFIG_YSF_POSITION, ysf.md 4.5): the last one heard, 1e-7 degree
+	bool pos;
+	int32_t lat, lon;
 } ysf_call_t;
 
 typedef struct {
@@ -206,6 +213,8 @@ typedef struct {
 	bool active;
 	ysf_call_t call;
 	uint8_t next_fn;		// the FN a frame placed without its FICH takes
+	uint8_t ft;			// the last FN of the call's cycle, from its last good FICH
+	ysf_pos_rx_t pos;		// the position record being received
 	ysf_call_stats_t stats;
 	ysf_wx_rx_t wx;			// a data transmission being received
 } ysf_call_rx_t;
@@ -236,11 +245,17 @@ typedef struct {
 	bool data;
 	uint8_t data_len, data_ft;
 	uint8_t data_buf[YSF_WX_CMD_MAX];
+	// Our position (CONFIG_YSF_POSITION, ysf.md 4.5) in a DN or V/D mode 1 call
+	bool pos;
+	uint8_t pos_rec[YSF_POS_REC_BYTES];
 	uint8_t frame[YSF_FRAME_BYTES];
 } ysf_call_tx_t;
 
 // dt: YSF_DT_VD2 (DN), YSF_DT_VD1 or YSF_DT_VW; narrow: FICH DEV
 void ysf_call_tx_begin(ysf_call_tx_t *t, const ysf_tx_id_t *id, uint8_t dt, bool narrow);
+// The position record a call sends in every cycle (ysf_pos_put), right after ysf_call_tx_begin. A VW call has no place
+// for it: nothing changes there
+void ysf_call_tx_position(ysf_call_tx_t *t, const uint8_t rec[YSF_POS_REC_BYTES]);
 // A data transmission instead (ysf.md 9.1): preamble, header, data frames FN 0 to the last, terminator; it ends by
 // itself, no voice asked for
 void ysf_call_tx_begin_data(ysf_call_tx_t *t, const ysf_tx_id_t *id, const uint8_t *data, uint8_t len);

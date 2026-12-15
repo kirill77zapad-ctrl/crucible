@@ -27,9 +27,29 @@ export const REFUSED_FIRST = [[53, 57, 54, 59, 63], [61, 62, 58, 63, 71], [74, 7
 // The second band's levels from its top row only: its first three rows feed none (#sim-patune&rows=unused)
 export const UNUSED_ROWS = [[], [0, 1, 2]];
 const LEVELS = 6;
+const GUIDE_POINTS = [
+	{ hz: 146000000, low: 144000000, high: 148000000 },
+	{ hz: 446000000, low: 440000000, high: 450000000 },
+	{ hz: 436000000, low: 430000000, high: 439999990 },
+];
+const GUIDE_BASE = [59, 59, 98, 154, 154];
 
 export class FakePaTune {
-	constructor({ ignored = [], factory = [], unused = [] } = {}) {
+	constructor({ ignored = [], fixed = [], factory = [], unused = [], rows = ROWS, unordered = [], guided = false, benchMax = 0 } = {}) {
+		if (guided) {
+			rows = ["Low", "Mid", "High", "-L", "L", "M", "H", "H+"];
+			unordered = [3, 4, 5, 6, 7];
+			factory = BANDS.map((b) => [59, 98, 154, ...GUIDE_BASE].map((v) => b.hz.map(() => v)));
+		}
+		this.fixed = fixed;	// the levels whose drive the rows don't make
+		this.rows = rows;
+		this.unordered = unordered;
+		this.levels = unordered.length || LEVELS;
+		this.points = guided ? GUIDE_POINTS : [];
+		this.benchMax = guided ? benchMax : 0;
+		this.profiles = new Map();
+		this.trial = null;
+		this.tested = 0;
 		this.bands = BANDS.map((b, i) => {
 			const f = factory[i] ? factory[i].map((r) => [...r]) : b.factory;
 			return { ...b, factory: f, own: f.map((r) => r.map(() => NONE)), ignored: ignored.includes(i), unused: unused[i] || null };
@@ -53,22 +73,83 @@ export class FakePaTune {
 			this.held = null;
 			if (this.transmitting) return [7];
 			for (const b of this.bands) b.own = b.factory.map((r) => r.map(() => NONE));
+			this.profiles.clear();
+			this.trial = null;
+			this.tested = 0;
 			this.clears++;
 			return [0];
 		}
 		if (op === 4 && p.length === 2) return this.commit(p[1]);
+		if (op >= 5 && op <= 7) return this.guide(p);
 		return [2];
 	}
 
 	info() {
-		let s = `patune.unit=drive step\npatune.rows=${ROWS.length}\npatune.levels=${LEVELS}\npatune.bands=${this.bands.length}\n`;
-		ROWS.forEach((n, r) => { s += `patune.row.${r}.name=${n}\n`; });
+		let s = `patune.unit=drive step\npatune.rows=${this.rows.length}\npatune.levels=${this.levels}\npatune.bands=${this.bands.length}\n` +
+			`patune.fixed=${this.fixed.join("|")}\n`;
+		if (this.unordered.length) s += `patune.unordered=${this.unordered.join("|")}\n`;
+		if (this.points.length) s += `patune.guided=${this.points.map((p) => p.hz).join("|")}\n`;
+		this.points.forEach((p, i) => { s += `patune.guide.${i}.range=${p.low}|${p.high}\n`; });
+		if (this.benchMax) s += `patune.guide.bench_max=${this.benchMax}\n`;
+		this.rows.forEach((n, r) => { s += `patune.row.${r}.name=${n}\n`; });
 		this.bands.forEach((b, i) => {
 			s += `patune.${i}.name=${b.name}\npatune.${i}.points=${b.hz.length}\npatune.${i}.hz=${b.hz.join("|")}\n` +
 				`patune.${i}.min=${b.min}\npatune.${i}.max=${b.max}\npatune.${i}.ignored=${b.ignored ? 1 : 0}\n` +
 				`patune.${i}.first_min=${b.first_min}\n` + (b.unused ? `patune.${i}.unused=${b.unused.join("|")}\n` : "");
 		});
 		return s;
+	}
+
+	// A test calls this in place of the operator pressing PTT.
+	consumeTrial(hz, dmr = false) {
+		const trial = this.trial;
+		this.trial = null;
+		if (trial?.hz !== hz || trial.dmr !== dmr) return 0;
+		this.tested = hz;
+		return trial.step;
+	}
+
+	guide(p) {
+		if (!this.points.length) return [4];
+		const [op, i] = p, slot = this.points[i];
+		if (p.length < 6 || !slot) return [2];
+		const v = new DataView(Uint8Array.from(p).buffer);
+		const profile = this.profiles.get(i);
+		const hz = v.getUint32(2, true) || (op === 5 ? profile?.hz ?? slot.hz : 0);
+		const max = hz >= slot.low && hz <= slot.high ? GUIDE_BASE.at(-1) : 0;
+		if (op === 5 && p.length === 6) {
+			const out = new Uint8Array(8 + 2 * this.levels);
+			const w = new DataView(out.buffer);
+			w.setUint32(1, hz, true);
+			w.setUint16(5, max, true);
+			out[7] = (this.tested === hz ? 1 : 0) | (profile?.hz === hz ? 2 : 0);
+			(profile?.steps ?? GUIDE_BASE).forEach((step, j) => w.setUint16(8 + 2 * j, max ? step : 0, true));
+			return [...out];
+		}
+		if (op === 6 && p.length === 9 && p[8] <= 1) {
+			const step = v.getUint16(6, true);
+			this.trial = null;
+			this.tested = 0;
+			if (!step) return [0];
+			if (this.transmitting) return [7];
+			const limit = max && !p[8] && this.benchMax ? this.benchMax : max;
+			if (step > limit || hz % 10) return [2];
+			this.trial = { hz, step, dmr: Boolean(p[8]) };
+			return [0];
+		}
+		if (op === 7 && p.length === 6 + 2 * this.levels) {
+			if (this.transmitting) return [7];
+			const steps = GUIDE_BASE.map((_, j) => v.getUint16(6 + 2 * j, true));
+			if (steps.every((step) => step === 0)) this.profiles.delete(i);
+			else {
+				if (hz % 10 || steps.some((step, j) => !step || step > max || step < steps[j - 1])) return [2];
+				this.profiles.set(i, { hz, steps });
+			}
+			this.trial = null;
+			this.tested = 0;
+			return [0];
+		}
+		return [2];
 	}
 
 	// The values in force at a point: own where set (and the band not ignored), else factory
@@ -84,7 +165,8 @@ export class FakePaTune {
 		// each level between two rows, as DAC counts (x16): a made-up spread, rising with the rows; the levels on the
 		// first row don't transmit where it is under first_min, as a radio's lowest tuned level can't
 		const at = [[0, 0], [0, 0.5], [1, 0], [2, 0], [2, 0.6], [3, 0]];
-		for (let l = 0; l < LEVELS; l++) b.hz.forEach((_, i) => {
+		for (let l = 0; l < this.levels; l++) b.hz.forEach((_, i) => {
+			if (this.unordered.length) return put(this.force(b, this.unordered[l], i) * 16);
 			// a band with unused rows: each level a part of the top row, the only one in use
 			if (b.unused) return put(Math.round(this.force(b, ROWS.length - 1, i) * 16 * (l + 1) / LEVELS));
 			const [r, f] = at[l];
@@ -97,7 +179,7 @@ export class FakePaTune {
 
 	row(p) {
 		const bi = p[1], r = p[2], b = this.bands[bi];
-		if (!b || r >= ROWS.length || p.length !== 3 + 2 * b.hz.length) return [2];
+		if (!b || r >= this.rows.length || p.length !== 3 + 2 * b.hz.length) return [2];
 		if (this.held?.band !== bi) this.held = { band: bi, rows: [] };
 		this.held.rows[r] = b.hz.map((_, i) => p[3 + 2 * i] | (p[4 + 2 * i] << 8));
 		return [0];
@@ -109,14 +191,14 @@ export class FakePaTune {
 		const b = this.bands[bi];
 		if (!b) return [2];
 		if (this.transmitting) return [7];
-		if (held?.band !== bi || ROWS.some((_, r) => !held.rows[r])) return [2];
+		if (held?.band !== bi || this.rows.some((_, r) => !held.rows[r])) return [2];
 		const v = held.rows;
 		const used = (r) => !(b.unused || []).includes(r);
 		for (const [r, row] of v.entries()) for (const x of row) if (x !== NONE && (!used(r) || x < b.min || x > b.max)) return [2];
 		for (let i = 0; i < b.hz.length; i++) {
 			const eff = v.map((row, r) => (row[i] !== NONE ? row[i] : b.factory[r][i]));
 			if (used(0) && eff[0] < b.first_min) return [2];
-			const inUse = eff.filter((_, r) => used(r));
+			const inUse = eff.filter((_, r) => used(r) && !this.unordered.includes(r));
 			for (let r = 1; r < inUse.length; r++) if (inUse[r] <= inUse[r - 1]) return [2];
 		}
 		b.own = v.map((row) => [...row]);

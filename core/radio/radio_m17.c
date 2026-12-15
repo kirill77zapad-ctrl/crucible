@@ -15,12 +15,16 @@
 #include "m17/m17_voice.h"
 #include "m17/m17_codeplug.h"
 #include "codeplug/codeplug_modes.h"
+#include "storage/storage.h"
 
 #define LOAD(x)		__atomic_load_n(&(x), __ATOMIC_ACQUIRE)
 #define STORE(x, v)	__atomic_store_n(&(x), (v), __ATOMIC_RELEASE)
 
 static const hal_audio_t *aud;
 static radio_m17_settings_t set;
+static radio_m17_settings_t *vfo_memory;
+static uint32_t vfo_target;
+static radio_m17_settings_t vfo_active;	// RAM-only edits also use this copy
 static m17_engine_t *eng;		// while running
 static radio_m17_settings_t run;	// the parameters in force while running
 static bool no_call;			// no callsign to send as (the view says so; PTT is refused)
@@ -41,6 +45,7 @@ void radio_m17_init(const hal_audio_t *audio)
 {
 	aud = audio;
 	memset(&set, 0, sizeof set);
+	radio_m17_use_vfo_memory(NULL, 0);
 	eng = NULL;
 	streaming = false;
 }
@@ -97,9 +102,26 @@ bool radio_m17_receives(void)
 	return (radio_m17_fit() & AIR_FIT_RX) != 0;
 }
 
-void radio_m17_settings(radio_m17_settings_t *out)
+uint32_t radio_m17_settings(radio_m17_settings_t *out, bool saved_vfo)
 {
-	*out = set;
+	storage_quick_lock();
+	uint32_t target = vfo_target;
+	if (out != NULL)
+		*out = target != 0 ? (saved_vfo ? *vfo_memory : vfo_active) : set;
+	storage_quick_unlock();
+	return target;
+}
+
+void radio_m17_use_vfo_memory(radio_m17_settings_t *memory, uint32_t target)
+{
+	storage_quick_lock();
+	if (vfo_memory != memory || vfo_target != target) {
+		vfo_memory = memory;
+		vfo_target = target;
+		if (memory != NULL)
+			vfo_active = *vfo_memory;
+	}
+	storage_quick_unlock();
 }
 
 // A destination as the codeplug holds it: upper case, the set m17_addr_dest takes, "ALL" as ""
@@ -118,18 +140,25 @@ static void dest_clean(char d[RADIO_M17_DEST_LEN + 1])
 		d[0] = '\0';
 }
 
-void radio_m17_set_settings(const radio_m17_settings_t *s)
+void radio_m17_set_settings(const radio_m17_settings_t *s, bool save_vfo)
 {
-	set = *s;
-	set.can &= M17_CP_CAN_MASK;
-	dest_clean(set.dest);
+	radio_m17_settings_t value = *s;
+	value.can &= M17_CP_CAN_MASK;
+	dest_clean(value.dest);
+	storage_quick_lock();
+	if (vfo_memory != NULL) {
+		vfo_active = value;
+		if (save_vfo)
+			*vfo_memory = value;
+	} else {
+		set = value;
+	}
+	storage_quick_unlock();
 }
 
-// The parameters for channel ch at number (0: the VFO): a live stored M17 channel's block, else the settings
-static void params(const channel_t *ch, uint16_t number, const char *radio_name, radio_m17_settings_t *p)
+void radio_m17_memory_settings(const channel_t *ch, uint16_t number, radio_m17_settings_t *p)
 {
 	m17_chan_t mc;
-	char call[M17_CP_CALL_LEN + 1];
 
 	if (number != 0 && m17_chan_load(number, ch, &mc)) {
 		p->can = mc.can;
@@ -139,6 +168,17 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 	} else {
 		*p = set;
 	}
+}
+
+// A memory's own settings, or the VFO's copy when it has one
+static void params(const channel_t *ch, uint16_t number, const char *radio_name, radio_m17_settings_t *p)
+{
+	char call[M17_CP_CALL_LEN + 1];
+
+	if (number == 0)
+		radio_m17_settings(p, false);
+	else
+		radio_m17_memory_settings(ch, number, p);
 	m17_callsign(radio_name, call);
 	no_call = call[0] == '\0' || !m17_addr_encode(call, strlen(call), &tx_id.src);
 	if (!m17_addr_dest(p->dest, strlen(p->dest), &tx_id.dst))
@@ -480,8 +520,14 @@ static void m17_tx_clear(void)
 	}
 }
 
+// At AIR_TX_DONE: the provider's path ended the transmission early (air_session_tx_failed)
+static bool m17_tx_failed(void)
+{
+	return eng != NULL && air_session_tx_failed(&eng->av.session);
+}
+
 const radio_air_ops_t radio_m17_air = {
-	radio_m17_running, m17_no_tx, m17_tx_prepare, m17_tx_go, m17_tx_stop, m17_tx_abort, m17_tx_state, m17_tx_clear,
+	radio_m17_running, m17_no_tx, m17_tx_prepare, m17_tx_go, m17_tx_stop, m17_tx_abort, m17_tx_state, m17_tx_clear, m17_tx_failed,
 };
 
 void radio_m17_stats(radio_m17_stats_t *out)

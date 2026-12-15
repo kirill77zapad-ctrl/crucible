@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The web emulator's face for this radio: the simulator's key map and the keys on its front (tools/crucible_emulator.py)
+map = "SIM_MAP_K"
+layout = "handheld"
+start = "callerdb:on gps:fix"
+
+# token: what the simulator is sent; hold: what it is sent while the key is held instead of a short and a long press
+keys = [
+  { id = "ptt", label = "PTT", hold = ["pttdown", "pttup"], key = " " },
+  { id = "sk1", label = "SK1", hold = ["mondown", "monup"], key = "m" },
+  { id = "sk2", label = "SK2", token = "abkey", key = "b" },
+  { id = "enc-", label = "Knob left", icon = "ccw", token = "enc-", key = "[" },
+  { id = "enc+", label = "Knob right", icon = "cw", token = "enc+", key = "]" },
+  { id = "ok", label = "OK", token = "ok", key = "Enter" },
+  { id = "up", label = "Up", icon = "up", token = "up", repeat = true, key = "ArrowUp" },
+  { id = "back", label = "Back", token = "back", key = "Backspace" },
+  { id = "left", label = "P1", icon = "left", token = "left", key = "ArrowLeft" },
+  { id = "down", label = "Down", icon = "down", token = "down", repeat = true, key = "ArrowDown" },
+  { id = "right", label = "P2", icon = "right", token = "right", key = "ArrowRight" },
+  { id = "1", label = "1", token = "1", key = "1" },
+  { id = "2", label = "2", sub = "ABC", token = "2", key = "2" },
+  { id = "3", label = "3", sub = "DEF", token = "3", key = "3" },
+  { id = "4", label = "4", sub = "GHI", token = "4", key = "4" },
+  { id = "5", label = "5", sub = "JKL", token = "5", key = "5" },
+  { id = "6", label = "6", sub = "MNO", token = "6", key = "6" },
+  { id = "7", label = "7", sub = "PQRS", token = "7", key = "7" },
+  { id = "8", label = "8", sub = "TUV", token = "8", key = "8" },
+  { id = "9", label = "9", sub = "WXYZ", token = "9", key = "9" },
+  { id = "quick", label = "*", sub = "Quick", token = "quick", key = "*" },
+  { id = "0", label = "0", token = "0", key = "0" },
+  { id = "ctx", label = "#", sub = "Caller", token = "ctx", key = "#" },
+]
+
+# The photo view (tools/emulator_photo.py), in the photo's pixels: x, y, width, height. width: how wide the page shows
+# it; tab: a key beside the radio, with its name on it
+[photo]
+light = 225	# its knobs shine
+crop = [340, 0, 470, 1172]
+screen = [504, 319, 200, 266]
+width = 500
+tabs = ["ptt", "sk1", "sk2"]
+
+[photo.keys]
+"enc-" = [555, 25, 48, 160]
+"enc+" = [603, 25, 48, 160]
+"ptt" = [348, 400, 84, 220]
+"sk1" = [348, 640, 84, 56]
+"sk2" = [348, 714, 84, 56]
+"ok" = [477, 613, 50, 108]
+"up" = [577, 613, 52, 50]
+"down" = [577, 669, 52, 52]
+"left" = [540, 630, 40, 74]
+"right" = [626, 630, 40, 74]
+"back" = [679, 613, 50, 108]
+"1" = [476, 746, 76, 40]
+"2" = [565, 746, 76, 40]
+"3" = [654, 746, 75, 40]
+"4" = [476, 799, 76, 40]
+"5" = [565, 799, 76, 40]
+"6" = [654, 799, 75, 40]
+"7" = [476, 852, 76, 40]
+"8" = [565, 852, 76, 40]
+"9" = [654, 852, 75, 40]
+"quick" = [476, 905, 76, 40]
+"0" = [565, 905, 76, 40]
+"ctx" = [654, 905, 75, 40]

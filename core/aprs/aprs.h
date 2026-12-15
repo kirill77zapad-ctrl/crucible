@@ -37,6 +37,7 @@
 #define APRS_STATUS_MAX		40
 #define APRS_STATIONS		12
 #define APRS_MESSAGES		4
+#define APRS_SENT_MAX		4		// messages we sent that are kept (CONFIG_APRS_SENT)
 #define APRS_MSG_TRIES		3
 
 typedef enum {
@@ -150,12 +151,26 @@ typedef struct {
 	char text[24];		// comment / status (truncated)
 } aprs_station_t;
 
+// What became of a message we sent (aprs.md 4.1.2). "On the air" is a transmission the radio finished
+typedef enum {
+	APRS_SENT_QUEUED,	// not on the air yet, and still to go out
+	APRS_SENT_WAIT_ACK,	// on the air, its ack still waited for
+	APRS_SENT_ACKED,	// the station's ack came (however late)
+	APRS_SENT_NO_ACK,	// on the air, its tries and their wait over with no answer
+	APRS_SENT_REJECTED,	// the station's rejection came
+	APRS_SENT_REPLACED,	// a newer message of ours took its place before its answer came: no more tries
+	APRS_SENT_ONCE,		// a message that asked for no ack, on the air
+	APRS_SENT_FAILED,	// given up without ever getting on the air
+	APRS_SENT_STATES,
+} aprs_sent_state_t;
+
 typedef struct {
-	char from[AX25_CALL_LEN + 4];
+	char from[AX25_CALL_LEN + 4];	// a message we sent: who it is to
 	char text[68];
 	char msgno[6];
 	uint32_t ms;
 	bool read;
+	uint8_t state;		// a message we sent: aprs_sent_state_t
 } aprs_msg_t;
 
 // --- The radio task ---
@@ -265,9 +280,16 @@ const char *aprs_path_text(uint8_t path);
 // A storage job (it writes flash; not the radio or UI task): our path, SSID and frequency into the codeplug's APRS
 // record 1, so the CPS reads what the radio uses. False when there is no such record or the write failed
 bool aprs_to_codeplug(void);
+#if CONFIG_APRS_SENT
+// The messages we sent since power-on, newest first (APRS_SENT_MAX at most)
+uint8_t aprs_sent_count(void);
+bool aprs_sent(uint8_t i, aprs_msg_t *out);
+#endif
 // The level an RF transmission keys at: APRS's own setting (aprs_cfg_t.power: n = the board's level n - 1, capped at
 // its highest) or, with none (0), the radio's current level
 uint8_t aprs_tx_power(uint8_t current);
+// Retire the transmit retry wait on the common radio tick, even when APRS polling is paused.
+void aprs_rf_retry_tick(uint32_t now_ms);
 // A transmission is waiting (the radio core then checks it can start)
 bool aprs_rf_pending(void);
 // The radio can receive APRS: a build with CONFIG_APRS_RX on a board with an AFSK receive path (board.afsk->rx_*) or

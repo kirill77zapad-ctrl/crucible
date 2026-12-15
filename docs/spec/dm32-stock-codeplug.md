@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # DM-32UV stock codeplug
 
@@ -9,10 +10,11 @@ read of a radio that ran the stock firmware therefore still holds the stock code
 installed. This page covers how the stock records are found (section 1), the records the converter reads (section 2),
 detection (section 3) and the conversion (section 4).
 
-Method (clean room, [CLEANROOM.md](../CLEANROOM.md)): data only. Data flash reads from two radios were compared with
+Original RadioFoundry method ([CLEANROOM.md](../CLEANROOM.md)): data only. Data flash reads from two radios were compared with
 `dmrconf decode` output of the same codeplugs (dmrconf run as an external program), and with reads taken before and
 after a single change in the stock radio's menu. No vendor or qdmr source was read. (R) marks a field proven by such
-an on-radio change; (D) one that matches dmrconf's decode on both radios; (O) one seen in the data only.
+an on-radio change. (D) matches dmrconf's decode on both radios. (O) was seen in the data only. The later
+Crucible file converter follows the cited stock CPS capture and independently documented field layouts.
 
 Code: `site/static/js/codeplug/stock_baofeng.js`, tests in `site/tests/stock_baofeng.test.mjs`.
 
@@ -41,7 +43,7 @@ stock software leaves old text after the end, so bytes past it carry no meaning.
 | 0x0F | RX group lists (2.4) |
 | 0x11 | Scan lists (not read) |
 | 0x12 | Channels 1-84 (2.2) |
-| 0x13-0x41 | Present on both radios, erased or zero, no channel past 84 seen (section 5) |
+| 0x13-0x41 | Channel continuation, 85 records per block starting at +0x00, up to stock slot 4000 (2.2) |
 | 0x42 | TX contact per channel (2.2) |
 | 0x44 | Contacts (2.3) |
 | 0x5C | Zones (2.5) |
@@ -51,21 +53,25 @@ stock software leaves old text after the end, so bytes past it carry no meaning.
 ### 2.2 Channel
 
 Block 0x12: +0x00 the channel count (u16), records of 48 bytes from +0x10, channel n at +0x10 + 48 × (n − 1).
+The first continuation block starts at stock slot 85, the next at 170. Slots advance by 85 even if a block is
+empty or absent. The normal channel table ends at slot 4000. The converter uses the count as the last slot to
+inspect, capped at 4000. The count semantics for sparse tables from all stock editors remain open. Compare
+the conversion to the original table before programming. [Stock CPS capture](https://github.com/infamy/DM32-Protocol-Spec/blob/62b9b36a9a2277360d55d1a2accbcd2aa9d80a35/04-MEMORY-LAYOUT.md) · [qdmr bank geometry and regression](https://github.com/hmatuschek/qdmr/commit/7a68bf7b5ed8afec10b9e1bd6bfcc28a9676829d)
 
 | Offset | Field |
 |---|---|
 | 0x00 | Name, 16 bytes (D) |
 | 0x10, 0x14 | RX, TX frequency: 8 BCD digits of 10 Hz, as a little-endian word (D) |
-| 0x18 | Bit 4: digital (D). Bits 1-2: power, 0 low, 1 mid, 2 high (D) |
+| 0x18 | High nibble: 0 analog, 1 digital, 2 fixed analog, 3 fixed digital. Bit 3: forbid TX. Bits 1-2: power, 0 low, 1 mid, 2 high (D) |
 | 0x19 | Bit 7: wide (25 kHz) FM (D). Bits 2-6: scan list number, 0 none (D, lists 1 and 3 seen). Bits 0-1 unknown |
 | 0x1D | Bit 4: time slot 2 (D). Bits 0-3: color code (D). Bit 5 unknown |
-| 0x1F | RX group list number, 1-based, 0 none (D) |
+| 0x1F | Bits 0–5: RX group list number, 1-based, 0 none (D). Bit 6: stock DMR encryption enabled |
 | 0x21, 0x23 | RX, TX tone, u16. 0xFFFF or 0 none. CTCSS: 4 BCD digits of 0.1 Hz (0x1035 = 103.5 Hz) (D). DCS: bit 15 set, the code's three octal digits as three BCD digits in bits 0-11, like the CTCSS word (0x8073 = D073, 0x8265 = D265) (D: two stock channels, set to D073 and D265 in the stock software, read these words). Bits 12-14 are not read (section 5) |
 | 0x1A, 0x1C, 0x20 | Unknown. Squelch, TX timeout and admit criterion are not mapped |
 
-TX contact (block 0x42): two bytes per channel, channel n at 2 × (n − 1). Byte 1 is the contact number, 1-based, 0
-none (R: one channel changed from TG 99 to 311 to 311340, and only this byte changed, 06 to 05 to 03). Byte 0 is 0x01
-on every digital channel seen; on analog channels it varies. dmrconf 0.15.1 decodes no TX contact for this radio.
+TX contact (block 0x42): two bytes per channel for slots 1–2047, channel n at 2 × (n − 1). Bit 0 of byte 0 marks
+digital. Its high nibble and byte 1 form a 12-bit stock contact number. Zero explicitly selects no contact.
+Missing or erased entries and references requiring block 0x43 are unresolved. [Stock channel fields](https://github.com/pskillen/codeplug-studio/blob/ea2111e831aa67e71a8c0bf06d2726964682bf75/docs/reference/radios/baofeng/dm-32uv/channel-record.md) · [Stock TX-contact fields](https://github.com/pskillen/codeplug-studio/blob/ea2111e831aa67e71a8c0bf06d2726964682bf75/docs/reference/radios/baofeng/dm-32uv/contacts-zones-lists.md)
 
 ### 2.3 Contact
 
@@ -109,38 +115,46 @@ converter takes the first valid ID and its name as the radio's.
 ## 3. Detection
 
 A read is a stock DM-32UV codeplug when its pages map (no block number on two pages) holds block 0x12 and its
-channels give evidence: a record with a valid name and both frequencies is good, any other bad. At least one good
-record and at most one bad one for every four good ones, as for the TYT layouts
-([codeplug-stock-tyt.md](codeplug-stock-tyt.md) 2).
+first-bank channels give evidence. A good record has a printable name, a supported mode and both frequencies.
+An explicitly receive-only record can have an erased TX frequency. Detection requires at least one good record
+and at most one bad record for every four good ones, as for the TYT layouts ([codeplug-stock-tyt.md](codeplug-stock-tyt.md) 2).
+For explicit file conversion, a count above 84 allows unused slots in that first bank. A continuation bank
+with enough good records can corroborate the evidence if the first bank also has a good record. Automatic
+installer detection uses only the first bank and counts unused slots up to the declared count as bad evidence.
 
 Inputs: the whole data flash (16 MB, `data-memory.bin` in a backup), or its start (`original-channels.bin`, up to the
 end of the area).
 
 ## 4. Conversion
 
-`importStock` fills the editing model as the TYT converter does ([codeplug-stock-tyt.md](codeplug-stock-tyt.md) 4),
-with the same note codes.
+`importStock` fills the editing model as the TYT converter does ([codeplug-stock-tyt.md](codeplug-stock-tyt.md) 4).
+It adds conversion notes for stock slots that could not be read and channels whose transmit settings need review.
 
 | Stock | Open-firmware |
 |---|---|
 | First radio ID, boot text | DMR ID, radio name (cut to 8), boot lines |
 | Channels | Table order. Power low, mid, high = "Low" (3), "Mid" (6), "High" (9). TX timeout is the radio's. Squelch the radio's default. Bandwidth only for FM. A DCS code with a digit above 7 is dropped (note `bad_tone`). Every DCS code comes as normal (N), with note `dcs_polarity`, until the polarity bit is mapped (5) |
-| TX contact | The channel's contact (digital channels only) |
+| Forbid TX | Receive-only. An erased TX on such a record uses RX as its native placeholder. Listen-band RX uses RX for the placeholder as well |
+| TX contact | The digital channel's original contact slot. Channels with unresolved destinations become receive-only |
+| TX setup | A channel with an invalid TX tone, a frequency outside the source radio's transmit bands, or stock DMR encryption becomes receive-only. An unusable RX frequency or malformed frequency field omits the channel |
 | Contacts | Contacts with time slot override off |
 | RX group lists | Lists with members or used by a channel. A member ID without a contact becomes a group contact named by its ID |
 | Zones | Zones |
 | Scan lists, roaming, everything else | Not converted. Scan lists are reported |
 
-Channels past the first block are not read; their number is reported as `too_many_channels`.
+The Editor and Tools read continuation blocks from files and backups. Original slot numbers resolve zone
+membership before the native codeplug compacts channel numbering. Conversion reports unavailable source slots,
+invalid records, unresolved references and channels exceeding the native 1,024-channel capacity separately.
 
 The web installer runs the conversion as its last step (`c7000ui.js` `bringChannels`, [web-flasher.md](../dev/web-flasher.md)):
 from the stock area its check step read, or read through RadioFoundry's CPS at physical addresses, then written at
-0x700000 by the Codeplug Editor's transport. The stock pages are never written, so the original stays on the radio.
+0x700000 by the Codeplug Editor's transport. The automatic installer reads only the first 84 slots. The stock
+pages are never written, so the original stays on the radio.
 
 ## 5. Open points
 
-- Channels past 84, contacts past 170 and zones past 28: the blocks that hold them (0x13 and up, 0x45 and up,
-  0x5D and up) and whether they carry a header. The two codeplugs seen fit in the first block of each.
-- TX contact byte 0, and contact numbers above 255.
+- Compare the continuation conversion to a known stock table with sparse slots. This comparison is required
+  before the installer can convert past slot 84 automatically.
+- Contacts past 170 and zones past 28, and the TX contact crossover to block 0x43.
 - DCS: the polarity bit (bits 12-14 are not read).
-- Squelch, TX timeout, RX only, VOX, admit criterion and talkaround.
+- Squelch, TX timeout, VOX, admit criterion and talkaround.

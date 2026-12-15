@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The scan engine (docs/spec/radio-features.md 2): when to move on, where to go next, nuisance delete. No hardware and
 // no channel reading here: the radio core (radio_sm.c) tunes, reads the codeplug and tells the engine what it hears.
@@ -21,7 +22,9 @@ typedef enum { SCAN_PH_LISTEN, SCAN_PH_PROBE, SCAN_PH_HOLD, SCAN_PH_RESUME, SCAN
 typedef enum { SCAN_RESUME_TIME, SCAN_RESUME_CARRIER, SCAN_RESUME_STOP } scan_resume_t;
 typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
 
+#ifndef SCAN_SETTLE_MS			// a board define overrides it (radio_sm.h, the scan timing)
 #define SCAN_SETTLE_MS		50	// readings right after a retune belong to the last stop
+#endif
 #define SCAN_PRIORITY_EVERY	2	// with priority on: the priority channel again after this many others
 #define SCAN_PEEK_MS		2000	// a zone's priority channel: checked this often while another channel holds
 #define SCAN_NO_PEEK		0xFFFFu	// scan_t.peek_from: no peek under way
@@ -69,6 +72,7 @@ typedef struct {
 	// in the radio core, which alternates between them on SCAN_ACT_NEXT
 	uint16_t origin_pos;
 	uint32_t origin_hz;
+	uint32_t origin_tx_hz;
 	bool origin_vfo;
 	uint16_t sweep_pos;	// the zone sweep's last position (priority revisits don't move it)
 	uint8_t since_priority;	// stops since the priority channel

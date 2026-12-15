@@ -64,6 +64,10 @@ bool f4_board_parse(const uint8_t *rec, uint32_t n, f4_board_t *b);
 // The STM32F405/407 sector map (16, 16, 16, 16, 64, then 128 KB each) and PEEK's ranges besides the flash
 extern const stubeng_run_t f4_sector_runs[3];
 extern const stubeng_range_t f4_peek_ranges[4];
+#define F4_FLASH_INIT(bytes) { \
+	.base = F4_FLASH_BASE, .size = (bytes), .runs = f4_sector_runs, .nruns = 3, \
+	.prog_unit = 4, .min_app_base = F4_MIN_APP_BASE, \
+}
 // The engine's flash description for a part with flash_kb of flash
 stubeng_flash_t f4_flash(uint16_t flash_kb);
 

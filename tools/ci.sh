@@ -7,7 +7,8 @@
 #
 #   tools/ci.sh                 host tests, Python checks, every board with its feature matrix, license checks
 #   tools/ci.sh --quick         the same with only each board's default and maximal builds (no matrix)
-#   tools/ci.sh --board dm1701  one board only (or a comma separated list: --board dm1701,md380); an unknown id fails
+#   tools/ci.sh --board dm1701  one board only (or a comma separated list: --board dm1701,md380); an unknown id fails.
+#                               Repeated, --board, --platform and --toolchain add to their list, as a comma would
 #   tools/ci.sh --toolchain arm every board whose platform builds with that toolchain (platform.toml [toolchain] id,
 #                               or a comma separated list), from the registry; what each CI firmware job runs
 #   tools/ci.sh --platform stm32f4   every board on that platform (or a comma separated list); with --toolchain,
@@ -47,9 +48,12 @@
 #      the codeplug settings area's keys agree in the spec, the firmware and the Codeplug Editor (tools/check_keys.py);
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
 #      (tools/check_modes.py); the editor's standard signaling tones match the firmware's (tools/sig_defaults.py --check);
+#      host tools and tests name every debug link and MMDVM command and the names agree with
+#      the firmware (tools/check_protocol_ids.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
-#      documentation build and audit (tools/crucible_site.py --docs-only)
+#      documentation build and audit (tools/crucible_site.py --docs-only); the Discord helper simulator is current and its
+#      tests pass (docs/crucible/discord-helper, Node 20+), and so do its live adapter's knowledge check and tests
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
 #      notice naming what installs it, its platform.toml toolchain.build):
 #        default            the board's defaults
@@ -68,8 +72,8 @@
 #                           needs to fit)
 #      and each platform.toml stubs entry (a flash stub: make -C <dir> all check) of a platform with a selected board,
 #      with that platform's compiler.
-#      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
-#      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
+#      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default, the
+#      maximal and the fm-minimal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin.
 #   4. tools/license_grep.sh, and `reuse lint` (reuse on PATH, else a pinned reuse through uvx; skipped with a notice
 #      when neither is there, or when uvx can't fetch reuse)
@@ -92,9 +96,10 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--quick) QUICK=1 ;;
 	--matrix) MATRIX=1 ;;
-	--board) ONLY="$2"; shift ;;
-	--platform) PLATFORMS="$2"; shift ;;
-	--toolchain) TOOLCHAINS="$2"; shift ;;
+	# repeated, these add to the list: a second --board once kept only the last board, and the run still passed
+	--board) ONLY="${ONLY:+$ONLY,}$2"; shift ;;
+	--platform) PLATFORMS="${PLATFORMS:+$PLATFORMS,}$2"; shift ;;
+	--toolchain) TOOLCHAINS="${TOOLCHAINS:+$TOOLCHAINS,}$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
 	-h|--help) sed -n '5,72p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
@@ -137,6 +142,10 @@ if [ -n "$PLATFORMS$TOOLCHAINS" ]; then
 	echo "ci: $sel: ${ONLY:-no boards}"
 	[ -n "$ONLY" ] || ONLY=","
 fi
+# before Crucible narrows the list, which would drop a misspelled id and pass with it unbuilt
+for b in $(echo "$ONLY" | tr ',' ' '); do
+	[ -f "boards/$b/board.mk" ] || { echo "ci: unknown board $b (no boards/$b/board.mk)" >&2; exit 2; }
+done
 # Crucible (crucible.toml): only the boards it ships, of those selected; the same message as an empty selection
 if [ -f crucible.toml ] && [ -n "$REG_PY" ]; then
 	if [ -z "$ONLY" ]; then ONLY=$($REG_PY tools/crucible.py boards)
@@ -147,9 +156,6 @@ if [ -f crucible.toml ] && [ -n "$REG_PY" ]; then
 	# board:id per line ([[variants]], ADR 013); a bad table fails CI (in the firmware step, where bad is counted)
 	CRUCIBLE_VARIANTS=$($REG_PY tools/crucible.py variants 2>&1) || CRUCIBLE_VARIANTS_ERR=$CRUCIBLE_VARIANTS
 fi
-for b in $(echo "$ONLY" | tr ',' ' '); do
-	[ -f "boards/$b/board.mk" ] || { echo "ci: unknown board $b (no boards/$b/board.mk)" >&2; exit 2; }
-done
 
 # ── 0. board registry ────────────────────────────────────────────────────────
 if step registry; then
@@ -178,6 +184,22 @@ if [ -n "$REG_PY" ]; then
 	else
 		cat "$OUT/registry-docs.log"
 		bad "generated docs (run tools/boards.py docs; see $OUT/registry-docs.log)"
+	fi
+	# every board's defaults resolve with DMR or FM off (unless the board requires it), as the nightly's fm-minimal and
+	# no-<F> builds turn them off: a default that needs a backend the radio lacks stops print-config, and pull requests
+	# build only one board per platform
+	cfg_bad=
+	for b in $(reg list); do
+		required=" $(make -s BOARD="$b" print-required 2>/dev/null) "
+		for f in DMR FM; do
+			case "$required" in *" $f "*) continue ;; esac
+			make -s BOARD="$b" CONFIG_$f=n print-config > /dev/null 2> "$OUT/config-$b-$f.log" || cfg_bad="$cfg_bad $b:$f=n"
+		done
+	done
+	if [ -z "$cfg_bad" ]; then
+		ok "switch defaults resolve on every board with DMR or FM off"
+	else
+		bad "switch defaults stop with:$cfg_bad (see $OUT/config-<board>-<switch>.log)"
 	fi
 fi
 fi
@@ -317,12 +339,13 @@ for f in sys.argv[1:]:
 	if python3 -c 'import pytest' 2>/dev/null; then
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_skip_kinds.py tests/hil/test_radio_reconnect.py tests/hil/test_bench_line.py \
 			tests/hil/test_bench_envelope.py tests/hil/test_pa_cal.py tests/hil/test_pa_shape.py \
-			tests/hil/test_tx_guard.py tests/hil/test_rig_state.py tests/hil/test_dmr_packets.py tests/hil/test_gps_nmea.py tests/hil/test_debug_cli.py \
+			tests/hil/test_tx_guard.py tests/hil/test_rig_state.py tests/hil/test_dmr_packets.py tests/hil/test_gps_nmea.py \
+			tests/hil/test_debug_cli.py tests/hil/test_view_sections.py \
 			> "$OUT/hil-skip-test.log" 2>&1; then
-			ok "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA helper and debug CLI tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-skip-test.log"))"
+			ok "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, view section helper and debug link tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-skip-test.log"))"
 		else
 			tail -20 "$OUT/hil-skip-test.log"
-			bad "HIL skip, reconnect, TX guard, rig state and bench line helper tests (see $OUT/hil-skip-test.log)"
+			bad "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA and view section helper tests (see $OUT/hil-skip-test.log)"
 		fi
 	fi
 	# the feature checklist (tests/hil/README.md, "Bring-up mode"): tools/bringup.py check, and the bring-up
@@ -409,6 +432,12 @@ for f in sys.argv[1:]:
 		head -20 "$OUT/modes.log"
 		bad "channel-mode registry (see $OUT/modes.log)"
 	fi
+	if python3 tools/check_protocol_ids.py > "$OUT/protocol-ids.log" 2>&1; then
+		ok "protocol command numbers: $(tail -1 "$OUT/protocol-ids.log" | sed 's/^check_protocol_ids: //')"
+	else
+		head -20 "$OUT/protocol-ids.log"
+		bad "protocol command numbers (see $OUT/protocol-ids.log)"
+	fi
 	if python3 tools/glossary.py --check > "$OUT/glossary.log" 2>&1; then
 		ok "glossary: $(tail -1 "$OUT/glossary.log" | sed 's/^glossary: //')"
 	else
@@ -485,6 +514,36 @@ for f in sys.argv[1:]:
 	else
 		skip "web flasher tests: node not installed"
 	fi
+	# Crucible's Discord helper simulator (docs/crucible/discord-helper): the page is current and its tests pass
+	if [ -f docs/crucible/discord-helper/build.py ]; then
+		if command -v node > /dev/null; then
+			if { python3 docs/crucible/discord-helper/build.py --check \
+				&& node --test docs/crucible/discord-helper/tests/; } > "$OUT/discord-helper.log" 2>&1; then
+				ok "Discord helper simulator: $(grep -E '^. pass' "$OUT/discord-helper.log" | sed 's/^. //') tests"
+			else
+				tail -30 "$OUT/discord-helper.log"
+				bad "Discord helper simulator (see $OUT/discord-helper.log)"
+			fi
+		else
+			skip "Discord helper simulator: node not installed"
+		fi
+	fi
+	# its live test adapter (docs/crucible/discord-helper/live): the knowledge is current and the offline tests pass
+	if [ -f docs/crucible/discord-helper/live/build_knowledge.py ]; then
+		if command -v node > /dev/null; then
+			if { python3 docs/crucible/discord-helper/live/build_knowledge.py --check \
+				&& node --test docs/crucible/discord-helper/live/tests/ \
+				&& python3 -m unittest discover -s docs/crucible/discord-helper/live/tests; } \
+				> "$OUT/discord-helper-live.log" 2>&1; then
+				ok "Discord helper live adapter: $(grep -E '^. pass' "$OUT/discord-helper-live.log" | sed 's/^. //') node tests, $(grep -E '^Ran ' "$OUT/discord-helper-live.log" | sed 's/^Ran //; s/ in .*//') python"
+			else
+				tail -30 "$OUT/discord-helper-live.log"
+				bad "Discord helper live adapter (see $OUT/discord-helper-live.log)"
+			fi
+		else
+			skip "Discord helper live adapter: node not installed"
+		fi
+	fi
 	if command -v bash > /dev/null; then
 		if tools/ci-runner/job-gate-test.sh > "$OUT/job-gate.log" 2>&1; then
 			ok "runner job gate: $(tail -1 "$OUT/job-gate.log" | sed 's/^job-gate: //')"
@@ -529,8 +588,9 @@ build() {
 		grep -i 'warning:' "$log" | sort -u | head -10
 		bad "$b $name: warnings ($*; see $log)"
 	fi
-	# the static stack check (docs/dev/stack-check.md) on the default, the maximal and a Crucible variant's configuration
-	if [ "$name" = default ] || [ "$name" = maximal ] || [ "${name#variant-}" != "$name" ]; then
+	# the static stack check (docs/dev/stack-check.md) on the default, the maximal, fm-minimal (other stack sizes:
+	# no DMR, no debug link) and a Crucible variant's configuration
+	if [ "$name" = default ] || [ "$name" = maximal ] || [ "$name" = fm-minimal ] || [ "${name#variant-}" != "$name" ]; then
 		if make -s BOARD="$b" BUILD="$dir" "$@" stack-check > "$dir.stack.log" 2>&1; then
 			ok "$b $name: $(grep -E '^stack check .*: every task fits' "$dir.stack.log" | sed 's/^stack check [^:]*: //')"
 		else
@@ -652,16 +712,37 @@ for bm in boards/*/board.mk boards/*/; do
 	# shellcheck disable=SC2086
 	build "$b" maximal $all_on $maximal_vars
 	# Crucible's second images of this board (crucible.toml [[variants]]): built as released, with the stack check.
-	# The board registry is made stale first: its regeneration inside a variant's make must not read the variant for
-	# every other board (boards.py make_vars)
+	# The board registry regenerated inside a variant's make must not read the variant for every other board
+	# (boards.py make_vars). That make regenerates it into this run's own tree (the JSON and the make's build stamps,
+	# BUILD=), and the result must equal a plain regeneration there. This catches a regeneration that fails in a
+	# variant's make, and a variant whose switches change the registry. Today's variants change no registry field, so a
+	# make_vars leak alone shows as no difference (boards.py's self-test checks the stripping). The shared
+	# tools/rfoundry/rfoundry/registry.json is never backdated or rewritten here: a run beside this one
+	# (tools/crucible_ci.py) reads it in every image build, and a stale or half-written copy fails that build
 	if [ -n "${CRUCIBLE_VARIANTS_ERR:-}" ]; then
 		bad "crucible.toml [[variants]]: $CRUCIBLE_VARIANTS_ERR"
 		CRUCIBLE_VARIANTS_ERR=""; CRUCIBLE_VARIANTS=""		# once, not for every board
 	else
 		for bv in ${CRUCIBLE_VARIANTS:-}; do
 			[ "${bv%%:*}" = "$b" ] || continue
-			touch -t 200001010000 tools/rfoundry/rfoundry/registry.json
-			build "$b" "variant-${bv#*:}" "VARIANT=${bv#*:}"
+			v=${bv#*:}
+			reg_plain=$OUT/registry-plain.json
+			reg_var=$OUT/registry-$b-$v.json
+			rm -f "$reg_var"
+			if [ -z "${reg_plain_made:-}" ]; then		# once per run: an older run's copy may predate a source edit
+				rm -f "$reg_plain"
+				make -s REGISTRY_JSON="$reg_plain" registry > "$OUT/registry-plain.log" 2>&1
+				reg_plain_made=1
+			fi
+			if [ ! -s "$reg_plain" ]; then
+				bad "board registry: the plain regeneration for the $b $v variant check failed (see $OUT/registry-plain.log)"
+			elif make -s BOARD="$b" VARIANT="$v" BUILD="$OUT/registry-$b-$v" REGISTRY_JSON="$reg_var" registry \
+			     > "$OUT/registry-$b-$v.log" 2>&1 && cmp -s "$reg_plain" "$reg_var"; then
+				ok "board registry regenerated in the $b $v variant's make: the same as without the variant"
+			else
+				bad "board registry regenerated in the $b $v variant's make: differs or failed (see $OUT/registry-$b-$v.log)"
+			fi
+			build "$b" "variant-$v" "VARIANT=$v"
 		done
 	fi
 done

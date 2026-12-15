@@ -47,7 +47,10 @@ const dmr_call_view_t *dmr_call_view(void)
 	return &call;
 }
 
-void dmr_call_get_stats(dmr_call_stats_t *s) { memset(s, 0, sizeof(*s)); }
+void dmr_call_get_stats(dmr_call_stats_t *s)
+{
+	*s = (dmr_call_stats_t){ .rx_index_jumps = UINT32_MAX };
+}
 void dmr_call_reset_stats(void) {}
 void dmr_call_tx_alias(char out[DMR_TA_TEXT_MAX + 1])
 {
@@ -89,8 +92,16 @@ int main(void)
 	CHECK(strstr(text, "voice.mic_pcm_db=22\n") != NULL);
 	CHECK(strstr(text, CONFIG_TX_MIC_LIMITER ? "voice.tx_mic_low_db=-1\n" : "voice.tx_mic_low_db=-\n") != NULL);
 	CHECK(strstr(text, "dmr.modem_lost_regs=1,40,80,0\n") != NULL);
-	CHECK(strstr(text, "voice.tx_mic_level_db=51\nvoice.tx_mic_spread_db=21\nvoice.tx_mic_zc=84\n"
-			   "voice.tx_mic_blocks=300\n") != NULL);
+#if CONFIG_AUDIO_PROBE
+	CHECK(strstr(text, "voice.tx_mic_peak=32768\n") != NULL);
+	CHECK(strstr(text, "voice.tx_mic_level_db=") == NULL);	// in dmr_tx_audio
+#else
+	CHECK(strstr(text, "voice.tx_mic_peak=") == NULL);
+	CHECK(strstr(text, "voice.tx_mic_level_db=") == NULL);
+	CHECK(strstr(text, "voice.tx_mic_spread_db=") == NULL);
+	CHECK(strstr(text, "voice.tx_mic_zc=") == NULL);
+	CHECK(strstr(text, "voice.tx_mic_blocks=") == NULL);
+#endif
 	size_t dmr_size = t.len;
 
 	dl_text_init(&t, text, sizeof(text));
@@ -104,6 +115,13 @@ int main(void)
 	CHECK(strstr(text, "voice.tx_profile=ysf\nvoice.tx_target_rms=2068\n") != NULL);
 #if CONFIG_TX_MIC_LIMITER
 	CHECK(strstr(text, "voice.tx_target_dmr=3277\nvoice.tx_target_ysf=2068\n") != NULL);
+#endif
+	CHECK(strstr(text, "call.rx_index_jumps=4294967295\n") != NULL);
+#if CONFIG_AUDIO_PROBE
+	CHECK(strstr(text, "voice.tx_mic_level_db=51\nvoice.tx_mic_spread_db=21\nvoice.tx_mic_zc=84\n"
+			   "voice.tx_mic_blocks=300\n") != NULL);
+#else
+	CHECK(strstr(text, "voice.tx_mic_level_db=") == NULL);
 #endif
 	printf("dmrViewTest: dmr %zu bytes, dmr_tx_audio %zu bytes, %d failures\n", dmr_size, t.len, failures);
 	return failures != 0;

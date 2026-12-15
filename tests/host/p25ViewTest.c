@@ -7,6 +7,7 @@
 #include "board.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/dl_frame.h"
+#include "p25/p25_engine.h"
 #include "p25/p25Voice.h"
 #include "radio/radio_p25.h"
 #include "settings/settings.h"
@@ -35,17 +36,18 @@ uint32_t settings_read_field(size_t offset, size_t size)
 
 void p25VoiceParrotView(p25_parrot_view_t *out) { *out = parrot; }
 
-void radio_p25_settings(radio_p25_settings_t *out)
+uint32_t radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo)
 {
 	*out = (radio_p25_settings_t){
 		.rx_nac = 659, .tx_nac = 659, .rx_tgid = 1, .talkaround = RADIO_P25_TA_ON,
 		.tx_dst = 293, .unit_id = 2718281,
 	};
+	return false;
 }
 
 bool radio_p25_in_force(radio_p25_settings_t *out)
 {
-	radio_p25_settings(out);
+	radio_p25_settings(out, false);
 	return running;
 }
 
@@ -54,6 +56,13 @@ void radio_p25_stats(radio_p25_stats_t *out)
 	*out = (radio_p25_stats_t){
 		.begins = 1, .rx_calls = 1, .units = 1, .voice = 98, .rx_chunks = 35430,
 	};
+}
+
+// The view's p25.fit line (the engine is not linked here): RX and TX
+uint32_t p25_engine_fit(const hal_air_t *a)
+{
+	(void)a;
+	return AIR_FIT_RX | AIR_FIT_TX;
 }
 
 void p25VoiceGetStats(p25_voice_stats_t *out)
@@ -77,11 +86,28 @@ static void render(dl_text_t *t, char *text, size_t cap)
 	text[t->len] = '\0';
 }
 
+// The p25_voice section on its own, as the debug link sends it
+static void render_voice(dl_text_t *t, char *text, size_t cap)
+{
+	dl_text_init(t, text, cap);
+	dl_text(t, "section=p25_voice\n");
+	debuglink_view_p25_voice(t);
+	text[t->len] = '\0';
+}
+
+// The p25_parrot section on its own, as the debug link sends it
+static void render_parrot(dl_text_t *t, char *text, size_t cap)
+{
+	dl_text_init(t, text, cap);
+	dl_text(t, "section=p25_parrot\n");
+	debuglink_view_p25_parrot(t);
+	text[t->len] = '\0';
+}
+
 static void check_conventional(const char *text)
 {
 	CHECK(strstr(text, "p25.lookup.built=1\np25.lookup.enabled=1\n") != NULL);
-	CHECK(strstr(text, "p25parrot.built=1\np25parrot.state=0\n") != NULL);
-	CHECK(strstr(text, "p25parrot.frames=") == NULL);
+	CHECK(strstr(text, "p25parrot.") == NULL);	// its own section, p25_parrot
 	CHECK(strstr(text, "p25.tx_filler=0\n") != NULL);
 	CHECK(strstr(text, "p25.units=1\n") != NULL);
 	CHECK(strstr(text, "p25.voice=98\n") != NULL);
@@ -98,13 +124,21 @@ int main(void)
 	CHECK(!t.full);
 	check_conventional(text);
 	CHECK(strstr(text, "p25.rx_work_us=") == NULL);
-	CHECK(strstr(text, "p25v.tx_encoded=0\np25v.tx_dropped=0\np25v.tx_silent=0\np25v.tx_mic_peak=0\n") != NULL);
+	CHECK(strstr(text, "p25v.") == NULL);	// its own section, p25_voice
 	size_t without_load = t.len;
+
+	render_voice(&t, text, sizeof(text));
+	CHECK(!t.full && strstr(text, "p25v.built=1\np25v.in=98\n") != NULL);
+	CHECK(strstr(text, "p25v.tx_encoded=0\np25v.tx_dropped=0\np25v.tx_silent=0\np25v.tx_mic_peak=0\n") != NULL);
+
+	render_parrot(&t, text, sizeof(text));
+	CHECK(strstr(text, "p25parrot.built=1\np25parrot.state=0\n") != NULL && strstr(text, "p25parrot.frames=") == NULL);
 
 	load_available = true;
 	render(&t, text, sizeof(text));
 	check_conventional(text);
 	CHECK(strstr(text, "p25.rx_work_us=1406478\np25.rx_span_us=3786100\n") != NULL);
+	CHECK(!t.full);
 	size_t with_load = t.len;
 
 	running = false;
@@ -118,7 +152,7 @@ int main(void)
 		.mic_mean = -32768, .mic_dc_peak = 32768, .mic_ac_db10 = -960, .input_rail_samples = 80000,
 		.speech_db10 = { -960, -960, -960 }, .speech_blocks = { 500, 500, 500 },
 	};
-	render(&t, text, sizeof(text));
+	render_parrot(&t, text, sizeof(text));
 	static const char *const results[] = {
 		"p25parrot.built=1\n", "p25parrot.state=4\n", "p25parrot.frames=400\n",
 		"p25parrot.input_db10=-541\n", "p25parrot.encoder_db10=-351\n", "p25parrot.output_db10=-410\n",
@@ -135,8 +169,9 @@ int main(void)
 			failures++;
 		}
 	}
-	CHECK(strstr(text, "p25.on=0\n") != NULL);
 	CHECK(!t.full);
+	render(&t, text, sizeof(text));
+	CHECK(!t.full && strstr(text, "p25.on=0\n") != NULL && strstr(text, "p25.units=1\n") != NULL);
 	parrot.mode = CODEC_DIAG_CALIBRATE;
 	parrot.cal_status = P25_CAL_OK;
 	parrot.cal_pass = P25_CAL_PASSES;
@@ -146,13 +181,12 @@ int main(void)
 	for (unsigned i = 0; i < P25_CAL_PASSES; i++) {
 		parrot.cal[i] = (p25_cal_result_t){ -350, -960, -960, 100, 100, UINT32_MAX };
 	}
-	render(&t, text, sizeof text);
+	render_parrot(&t, text, sizeof text);
 	CHECK(!t.full);
 	CHECK(strstr(text, "p25parrot.mode=P25/calibration\n") != NULL);
 	CHECK(strstr(text, "p25parrot.suggested_db10=-250\n") != NULL);
 	CHECK(strstr(text, "p25parrot.startup_rails=4294967295\n") != NULL);
 	CHECK(strstr(text, "p25parrot.cal5=-350,-960,-960,100,100,4294967295\n") != NULL);
-	CHECK(strstr(text, "p25.on=0\n") != NULL);
 	printf("p25ViewTest: RX %zu bytes, RX with load %zu bytes, diagnostic %zu bytes, %d failures\n",
 	       without_load, with_load, t.len, failures);
 	return failures != 0;

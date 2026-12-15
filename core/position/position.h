@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Where the radio is (docs/spec/position.md): the board GPS, a host feeding NMEA, or a typed fixed position, chosen by
 // the Position source setting. One service for every protocol that reports a position (DMR GPS Info, LRRP, APRS) and
 // for the Position screen, so none of them needs another one built in. Built with CONFIG_POSITION (any of them, or the
@@ -35,6 +36,7 @@ typedef struct {
 	int16_t fix_alt_m;		// INT16_MIN = none
 	uint8_t ambiguity;		// 0-4: the blur DMR reports get (APRS101 ch. 8; APRS encodes its own)
 	bool dmr_gps;			// our position in DMR voice calls (ETSI GPS Info LC, CONFIG_DMR_GPS)
+	bool ysf_pos;			// our position in YSF voice calls (CONFIG_YSF_POSITION): Off after every firmware change
 } position_cfg_t;
 
 typedef struct {
@@ -62,6 +64,8 @@ void position_cfg_store(settings_t *s);
 uint8_t position_ambiguity(void);
 
 #if CONFIG_GPS || CONFIG_POSITION_HOST
+// Retire stale live inputs on the common radio tick, using actual monotonic time rather than a prediction time.
+void position_tick(uint32_t now_ms);
 // An NMEA sentence from the host, or (gps true) from a board GPS driver
 void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms);
 #endif
@@ -83,6 +87,11 @@ void position_blur(int32_t *lat, int32_t *lon, uint8_t src, uint32_t *err_m);
 // Its position only (DMR GPS Info): false when there is none. dmr_gps the "send position in DMR calls" setting (set
 // even when false)
 bool position_now(int32_t *lat, int32_t *lon, uint32_t *err_m, bool *dmr_gps, uint32_t now_ms);
+#if CONFIG_YSF_POSITION
+// The position our YSF voice calls send (ysf.md 4.5), with the ambiguity setting applied: false when the user hasn't
+// turned "Send in YSF calls" on, or there is none
+bool position_ysf(int32_t *lat, int32_t *lon, uint32_t now_ms);
+#endif
 #if CONFIG_GPS
 // Settings > Location > GPS: off drops the board GPS fix and ignores its sentences, so the position falls back at once
 void position_gps_enable(bool on);
@@ -92,6 +101,11 @@ bool position_save_gps(uint32_t now_ms);
 #endif
 // Settings > Location > GPS as last applied, by whichever path (the menu, the debug link, start-up)
 bool position_gps_enabled(void);
+#if CONFIG_BEEP
+// The first onboard fix after boot, for the radio task. Taking it consumes the event even if it has gone stale.
+bool position_gps_first_fix_pending(void);
+bool position_gps_take_first_fix(uint32_t now_ms);
+#endif
 // The board GPS as it is now, for the Position screen: false when it is off or has sent nothing for a minute
 typedef struct {
 	bool fix;		// a position under a minute old
@@ -100,7 +114,7 @@ typedef struct {
 	int32_t alt_m;		// POSITION_ALT_NONE
 	uint16_t hdop10;	// x 10, 0xFFFF unknown
 	uint16_t speed_kmh, course;	// 0xFFFF unknown
-	uint32_t utc_hms;	// hhmmss of the last fix, 0xFFFFFFFF
+	uint32_t utc_hms;	// fresh hhmmss, 0xFFFFFFFF unknown
 	uint8_t mode;		// GSA (CONFIG_GPS_SKY): 1 no fix, 2 2D, 3 3D, 0 unknown
 	uint8_t in_view;	// satellites in the table (position_gps_sat)
 } position_gps_t;

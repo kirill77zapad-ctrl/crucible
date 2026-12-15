@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try Crucible</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="standalone.css">
+<link rel="stylesheet" href="emulator.css">
+<script type="module" src="emulator.mjs"></script>
+</head>
+<body>
+<!-- tools/crucible_site.py puts this main in the site's shell, as try/index.html -->
+<main id="main" class="emu">
+<div class="emu-head">
+	<h1>Try Crucible</h1>
+	<p class="lead">These are the radio's real menus, running in your browser. It is a simulation: there is no sound,
+	nothing is transmitted and no radio is needed.</p>
+	<div class="picker" role="group" aria-label="Radio" id="picker"></div>
+</div>
+<noscript><p class="emu-head">Turn on JavaScript to try the radio.</p></noscript>
+<div class="stage">
+	<section id="radio" aria-label="The radio"><p class="loading">Starting the radio…</p></section>
+	<aside>
+		<h2>Make something happen</h2>
+		<div class="actions">
+			<button type="button" data-do="call">Receive a call</button>
+			<button type="button" data-do="text">Receive a text message</button>
+			<button type="button" data-do="restart">Restart the radio</button>
+		</div>
+		<p id="status" role="status"></p>
+		<div id="view" hidden>
+			<h2>Radio view</h2>
+			<div class="picker" role="group" aria-label="Radio view">
+				<button type="button" data-view="photo">Photo</button>
+				<button type="button" data-view="plain">Simple</button>
+			</div>
+		</div>
+		<div id="style" hidden>
+			<h2>Menu style</h2>
+			<div class="picker" role="group" aria-label="Menu style">
+				<button type="button" data-style="grid">Grid</button>
+				<button type="button" data-style="list">List</button>
+			</div>
+		</div>
+		<h2>Number keys</h2>
+		<div id="numbers" class="picker" role="group" aria-label="Number keys">
+			<button type="button" data-numbers="keys">Shortcuts</button>
+			<button type="button" data-numbers="dial">Search</button>
+		</div>
+		<h2 class="keyboard">Keyboard</h2>
+		<p class="keyboard">Hold a key for its long press, on the screen or the keyboard.</p>
+		<dl id="help"></dl>
+	</aside>
+</div>
+</main>
+</body>
+</html>

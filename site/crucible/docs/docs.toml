@@ -11,13 +11,13 @@ groups = ["Start", "Modes", "Operate", "Data and tools", "Help"]
 # them, or they only serve another feature. The audit fails a switch that is on, not here and not on a page
 AIR_RX_ADAPT = "receive filters a mode turns on by itself; no setting"
 DEBUGLINK = "the link the Crucible site and the tools use; the user does not operate it"
+DEBUG_MEM = "memory reads over the debug link for developer tools; the user does not operate it"
 DMR_UDP_COMPRESS = "a header format of DMR data; no setting"
 FAULT_TRACE = "a developer trace on the serial port"
 HOSTLINK = "the protocol switch of the cable port; the user does not see it"
 NAND_STORAGE = "where one radio keeps its settings; no setting"
 NET_HTTP_GZIP = "how the radio stores its web page files; no setting"
 NET_TCP = "the transport of the network services; no setting"
-SQL_TONE_HOLD = "Experimental squelch: kept out of the user docs while it is tested (Regula u111)"
 STUB_ENTRY = "the update path of the Crucible site; the update page describes the update, not the path"
 TASK_STACKS = "a developer view on the debug link"
 USB = "the USB port itself; the update, channels and network pages describe what goes through it"
@@ -27,8 +27,10 @@ WATCHDOG = "restarts a radio that stops; the Problems page describes the restart
 # short names for the features table, where the name in config/features.mk is long
 M17 = "M17 voice (Codec 2 3200)"
 DSTAR = "D-STAR DV receive"
+DSTAR_TX = "D-STAR DV transmit"
 YSF = "YSF DN voice"
 YSF_VW = "YSF VW and V/D mode 1"
+YSF_POSITION = "YSF positions"
 NXDN = "NXDN voice, 4800 and 9600 bit/s"
 P25 = "P25 Phase 1 conventional voice"
 DMR = "DMR Tier II voice"
@@ -44,6 +46,7 @@ GPS = "GPS receiver"
 GPS_SKY = "GPS screen"
 SATELLITE_TLE = "Satellite passes and Doppler"
 NXDN_SCRAMBLER = "NXDN scrambler"
+NXDN_ID_LOOKUP = "NXDN caller callsigns"
 CALLER_DETAILS = "Caller details on Home"
 TX_MIC_LIMITER = "Microphone limiter and TX levels"
 TX_DC_BLOCK = "Microphone DC removal"
@@ -51,6 +54,7 @@ RX_AGC = "Digital receive AGC"
 APRS = "APRS"
 APRS_RX = "APRS receive and station list"
 APRS_IGATE = "APRS iGate"
+APRS_SENT = "APRS sent messages"
 APRS_AFSK = "APRS on FM"
 APRS_DMR = "APRS over DMR"
 SUPPORT_INFO = "Support info on About"
@@ -60,6 +64,7 @@ P25_ID_LOOKUP = "P25 caller names"
 HOTSPOT_M17 = "M17 in hotspot mode"
 HOTSPOT_NXDN = "NXDN in hotspot mode"
 HOTSPOT_YSF = "YSF in hotspot mode"
+HOTSPOT_DSTAR = "D-STAR in hotspot mode"
 
 [off_names]
 # words that name a feature Crucible turns off (config/crucible.mk): a page that uses one fails while the switch is
@@ -69,6 +74,7 @@ P25_TRUNK = ["trunking", "trunked"]
 ZONE_SHARE = ["zone sharing", "share a zone", "share a channel"]
 NET_USRP = ["AllStarLink", "DVSwitch", "USRP"]
 DSTAR = ["D-STAR"]
+SQL_TONE_HOLD = ["Experimental squelch"]
 
 [stale]
 # text that goes out of date: a version (use {{latest}} or the releases page) and a count of radios (use {{radios}}

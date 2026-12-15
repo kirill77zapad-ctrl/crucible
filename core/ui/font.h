@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Fixed-cell fonts: ASCII 0x20..0x7E plus a few extra glyphs reached through the byte codes below, and in a build
-// with a translation (CONFIG_LANG_ANY) the Latin-1 letters 0xA0..0xFF, one byte each as in ISO 8859-1 (a font
-// without them, or a build without, shows the letter without its accent). Glyphs are 1 bit a
+// with a translation (CONFIG_LANG_ANY) or CONFIG_FONT_LATIN1 the Latin-1 letters 0xA0..0xFF, one byte each as in
+// ISO 8859-1 (a font without them, or a build without, shows the letter without its accent). Glyphs are 1 bit a
 // pixel (ink or not) or 2 (anti-aliased: coverage 0..3, blended with what is under them on color panels)
 #ifndef UI_FONT_H
 #define UI_FONT_H
@@ -31,7 +31,7 @@
 #define GLYPH_FIRST_EXTRA	0x80
 #define GLYPH_EXTRA_COUNT	4	// the extras a font can hold; the icons after them are drawn from lines only
 #define FONT_LATIN1_FIRST	0xA0u
-#define FONT_LATIN1		CONFIG_LANG_ANY
+#define FONT_LATIN1		(CONFIG_LANG_ANY || CONFIG_FONT_LATIN1)
 
 typedef struct {
 	uint8_t w, h;		// cell size in pixels; every glyph advances w

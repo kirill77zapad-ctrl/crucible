@@ -28,6 +28,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "sim/ui_sim.h"
+#include "sim/menu_keys.h"
 #include "ui/ui_app.h"
 #include "config.h"
 #include "ui/ui_screens.h"
@@ -38,13 +39,23 @@
 	"Time_zone:_UTC_Units:_metric_Echo:_off_Thanks."
 
 // Screens for the gallery: a name and the script that reaches it from Home (zone 0, channel 3, a DMR channel)
-// Talk & listen counted from its end: Mic input auto (CONFIG_MIC_AUTO) is one more row above the TX levels
+// Talk & listen counted from its end: with Auto, the menu has both Mic input rows
 #if CONFIG_MIC_AUTO
-#define TL_MAUTO_UP " up"
+#define TL_MIC_INPUT_UP " up up"
+#elif CONFIG_MIC_TEST
+#define TL_MIC_INPUT_UP ""
 #else
-#define TL_MAUTO_UP ""
+#define TL_MIC_INPUT_UP " up"
+#endif
+#if CONFIG_P25_RX_SMOOTHING
+#define TL_SMOOTHING_UP " up"
+#else
+#define TL_SMOOTHING_UP ""
 #endif
 static const struct { const char *name, *script; } gallery[] = {
+#if CONFIG_P25_RX_SMOOTHING
+	{ "p25_rx_smoothing", MK_TALK " up up up" },
+#endif
 	{ "boot", "splash" },
 	{ "stub_entry", "splash:loader" },	// while the flashing tools have the radio (web flasher)
 #if CONFIG_P25_ID_LOOKUP
@@ -59,7 +70,14 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "caller_database_dual_p25", "p25 dlvfo:438800000 dlmode:p25 p25names:on callerdb:on quick 7 tune:a p25rx:9991234,7" },
 #endif
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },
+	{ "home_heard", "callerdb:on call:9995678,91,g wait:60000 call:9990042,0,p wait:60000 call:9991234,91,g wait:11000" },
 	{ "home_reply", "call:9991234,91,g" },
+	// ADR 010: a talkgroup chosen for now (D2, the arrow inverted); a call PTT does not answer (D3, its talkgroup
+	// inverted) with each hint: Call back on a key, Reply time 0, and a call on the talk target (not inverted)
+	{ "home_talkgroup_for_now", "hints:on tgnext wait:3000" },
+	{ "rx_group_elsewhere", "hints:on keyfn:0,12 rx:9995678,91,g" },
+	{ "rx_group_elsewhere_reply0", "hints:on reply:0 rx:9995678,91,g" },
+	{ "rx_group_talk_target", "hints:on rx:9995678,3100,g" },
 	{ "home_fm", "down" },
 #if CONFIG_TX_POWER_MENU
 	{ "home_temporary", "down quick 1 down ok 2 up back" },
@@ -69,7 +87,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_vfo", "ok 4 up up ok" },
 	{ "home_vfo_entry", "ok 4 up up ok 4 4 6" },
 	{ "home_vfo_dmr", "ok 4 up up ok quick 4 back" },
-	{ "home_large_text", "ok 7 2 down down down down down ok long:back" },
+	{ "home_large_text", MK_DISPLAY " down down down down down ok long:back" },
 	{ "home_monitor", "down mondown" },
 #if CONFIG_P25
 	{ "home_p25_nac_any", "p25 dlmode:p25 mondown monup wait:3000" },	// digital monitor: receive takes every NAC
@@ -99,7 +117,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "quick_fm", "down quick" },
 #if CONFIG_TX_POWER_MENU
 	{ "power_quick", "quick 1" },
-	{ "power_default", "ok 7 3 up ok" },
+	{ "power_default", MK_TALK " up ok" },
 	{ "channel_power_default", "ok 5 ok down down down down down" },
 #endif
 	{ "quick_fm_squelch", "down quick 2 up" },
@@ -112,6 +130,12 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_vfo_dmr_tx", "ok 4 up up ok quick 4 5 up ok back pttdown" },	// the call screen's TX line
 	{ "quick_vfo_dmr", "ok 4 up up ok quick 4" },
 	{ "quick_vfo_cc_editor", "ok 4 up up ok quick 4 3 7" },
+#if CONFIG_HOME_KEYS
+	{ "home_keys", "numkeys:shortcuts 0" },		// the number keys' functions, 0 on Home
+	{ "home_dial", "numkeys:shortcuts ctx" },	// ... and # there
+	{ "home_jump", "numkeys:shortcuts ctx 4" },	// ... its Jump to channel
+	{ "settings_number_keys", MK_KEYS " up up ok down" },	// the number keys' rows
+#endif
 	{ "find_name", "5 6 3" },
 	{ "find_number", "3 1 0 0" },
 	{ "find_channel", "1 2" },
@@ -132,6 +156,11 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "contact_actions", "ok 1 5 6 ctx" },
 	{ "messages", "msg:9991234,Meet_at_the_north_lot msg:9995678,On_my_way wait:9000 ok 2" },
 	{ "messages_empty", "ok 2" },
+#if CONFIG_APRS_SENT
+	{ "aprs_sent", "aprssent:Q4WAB-9,2,Meet_at_the_north_lot_at_six aprssent:Q4WABC-15,3,On_my_way "
+		"aprssent:QJ4XYZ,1,Call_me_on_the_repeater wait:120000 ok 2 up ok" },
+	{ "aprs_sent_view", "aprssent:Q4WAB-9,1,Meet_at_the_north_lot_at_six wait:120000 ok 2 up ok ok" },
+#endif
 	{ "recent", "call:9991234,91,g call:9995678,3100,g call:9992222,0,p ok 3" },
 	{ "zones", "ok 4" },
 	{ "channels", "ok 5" },
@@ -164,19 +193,25 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "zone_offer_preview", "zoneoffer:9991234 ctx 2" },
 	{ "zone_offer_ch", "zoneoffer:9991234,c ctx" },
 #if CONFIG_MIC_TEST
-	{ "mic_test", "dlmode:dmr ok 7 3 down down down down down ok" },	// Settings > Talk & listen > Mic test
-	{ "mic_test_good", "dlmode:dmr ok 7 3 down down down down down ok mictest:good" },
-	{ "mic_test_quiet", "dlmode:dmr ok 7 3 down down down down down ok mictest:quiet" },
-	{ "mic_test_clip", "dlmode:dmr ok 7 3 down down down down down ok mictest:clip" },
-	{ "mic_test_fm", "dlmode:fm ok 7 3 down down down down down ok mictest:good" },
+	{ "mic_test", "dlmode:dmr " MK_TALK " down down down down down ok" },	// Settings > Talk & listen > Mic test
+	{ "mic_test_good", "micin dlmode:dmr " MK_TALK " down down down down down ok mictest:good" },
+	{ "mic_test_quiet", "micin dlmode:dmr " MK_TALK " down down down down down ok mictest:quiet" },
+	{ "mic_test_clip", "micin dlmode:dmr " MK_TALK " down down down down down ok mictest:clip" },
+	{ "mic_test_fm", "micin dlmode:fm " MK_TALK " down down down down down ok mictest:good" },
 #endif
 #if CONFIG_TONE_SEARCH
-	{ "tone_search", "dlmode:fm ok 6 up up ok ok tsearch:check" },	// Tools > Tone search, a search running
-	{ "tone_search_found", "dlmode:fm ok 6 up up ok ok tsearch:found" },
-	// Tools > RSSI graph: a station rising out of the noise and fading, 5 s window, fixed scale
-	{ "rssi_graph", "dlmode:fm ok 6 up ok rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-115 rssi:-118 rssi:-115 rssi:-117 rssi:-113 rssi:-110 rssi:-111 rssi:-106 rssi:-107 rssi:-102 rssi:-97 rssi:-97 rssi:-93 rssi:-94 rssi:-90 rssi:-87 rssi:-89 rssi:-88 rssi:-92 rssi:-92 rssi:-92 rssi:-97 rssi:-98 rssi:-104 rssi:-105 rssi:-105 rssi:-111 rssi:-111 rssi:-115 rssi:-115 rssi:-114 rssi:-118 rssi:-116 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117" },
+	{ "tone_search", "dlmode:fm " MK_TONE_SEARCH " ok tsearch:check" },	// Tools > Tone search, a search running
+	{ "tone_search_found", "dlmode:fm " MK_TONE_SEARCH " ok tsearch:found" },
 #endif
-	{ "tools_zone_offer", "zoneoffer:9991234 back ok 6 down down down down down down down down down" },	// Tools > Zones/Chs Received
+#if CONFIG_MODE_SEARCH
+	{ "mode_search", "dlvfo:438800000 dlmode:fm " MK_MODE_SEARCH " ok msearch:p25" },		// Tools > Mode search, a search running
+	{ "mode_search_found", "dlvfo:438800000 dlmode:fm " MK_MODE_SEARCH " ok msearch:p25,0x293" },
+#endif
+#if CONFIG_RSSI_GRAPH
+	// Tools > RSSI graph: a station rising out of the noise and fading, 5 s window, fixed scale
+	{ "rssi_graph", "dlmode:fm " MK_RSSI_GRAPH " rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-115 rssi:-118 rssi:-115 rssi:-117 rssi:-113 rssi:-110 rssi:-111 rssi:-106 rssi:-107 rssi:-102 rssi:-97 rssi:-97 rssi:-93 rssi:-94 rssi:-90 rssi:-87 rssi:-89 rssi:-88 rssi:-92 rssi:-92 rssi:-92 rssi:-97 rssi:-98 rssi:-104 rssi:-105 rssi:-105 rssi:-111 rssi:-111 rssi:-115 rssi:-115 rssi:-114 rssi:-118 rssi:-116 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117" },
+#endif
+	{ "tools_zone_offer", "zoneoffer:9991234 back ok 6 9" },	// Tools > Zones/Chs Received
 	{ "zone_offer_channel", "zoneoffer:9991234,c ctx 1" },
 	{ "zone_imported", "zoneoffer:9991234 ctx 1 wait:300" },
 #if CONFIG_ZONE_EDIT
@@ -191,63 +226,75 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 #endif
 	{ "tools", "ok 6" },
+	{ "tools_more", "ok 6 9" },
+	{ "settings_more", "ok 7 9" },
+	{ "tools_list", "menulist ok 6" },	// Menu style: List
 #if CONFIG_SATELLITE_TLE
-	{ "satellite_passes", "ok 6 9" },
-	{ "satellite", "ok 6 9 ok" },
-	{ "satellite_passes_predicting", "satpredict ok 6 9" },
-	{ "satellite_tle_text", "ok 6 9 ok ctx" },
+	{ "satellite_passes", MK_SATELLITE },
+	{ "satellite", MK_SATELLITE " ok" },
+	{ "satellite_before", "satfuturepass " MK_SATELLITE " ok" },	// below the horizon: the coming pass's maximum (u212)
+	{ "satellite_passes_predicting", "satpredict " MK_SATELLITE },
+	{ "satellite_tle_text", MK_SATELLITE " ok ctx" },
 	// A session names the satellite, not the channel, and runs it as FM (u124). The default channel (DMR): the
 	// layout check runs each shot again with worst-case content, where a stand-in P25 record (chkind) has no room
 	{ "satellite_home", "sattrack:2" },
-	{ "satellite_quick", "ok 6 9 ok quick" },	// TX freq: the uplink, not a 290 MHz offset (u128)
+	{ "satellite_quick", MK_SATELLITE " ok quick" },	// TX freq: the uplink, not a 290 MHz offset (u128)
 #endif
 	{ "home_gps_off", "gps:off" },		// the status strip's GPS dish: off (hollow)
 	{ "home_gps_search", "gps:search" },	// on, no fix (solid)
 	{ "home_gps_fix", "gps:fix" },		// with a fix (waves)
-	{ "position", "ok 6 2" },
-	{ "gps_sky", "ok 6 2 2" },
-	{ "gps_signal", "ok 6 2 3" },
-	{ "gps_grid", "ok 6 2 4" },
+	{ "position", MK_POSITION },
+	{ "gps_sky", MK_POSITION " 2" },
+	{ "gps_signal", MK_POSITION " 3" },
+	{ "gps_grid", MK_POSITION " 4" },
 #if CONFIG_GPS_UTM
-	{ "gps_utm", "posfmt:3 ok 6 2" },	// Status with the Position format UTM (UI_POS_UTM)
+	{ "gps_utm", "posfmt:3 " MK_POSITION },	// Status with the Position format UTM (UI_POS_UTM)
 #endif
-	{ "hotspot_info", "ok 6 3" },
-	{ "diagnostics", "battery-mv:7640 ok 6 7" },	// with the battery voltage line
-	{ "roaming", "ok 6 6 1 wait:4000" },
+	{ "hotspot_info", MK_HOTSPOT },
+	{ "diagnostics", "battery-mv:7640 " MK_DIAG },	// with the battery voltage line
+	{ "roaming", MK_ROAM " 1 wait:4000" },
 	{ "settings", "ok 7" },
-	{ "settings_sound", "ok 7 1" },
-	{ "settings_sound_tones", "ok 7 1 down down down down down down" },	// the tones (radio-features.md)
-	{ "settings_display", "ok 7 2" },
-	{ "settings_editor", "ok 7 2 ok up" },
-	{ "settings_freq_trim", "trim ok 7 up ok up" },	// on a radio with a reference trim (radio-features.md 6.1)
-	{ "freq_trim", "trim ok 7 up ok up ok ctx 2 1 3 ok" },
-	{ "freq_trim_typing", "trim ok 7 up ok up ok 1 2 5" },
-	{ "settings_signaling", "ok 7 up up ok" },	// Settings > Signaling tones (radio-features.md 4.3)
-	{ "signaling_steps", "ok 7 up up ok down down down down down down ok" },
-	{ "signaling_step_edit", "ok 7 up up ok down down down down down down ok ok 1 5 7 0" },
-	{ "settings_advanced", "ok 7 up ok" },
+	{ "settings_sound", MK_SOUND },
+	{ "settings_sound_tones", MK_SOUND " down down down down down down" },	// the tones (radio-features.md)
+	{ "settings_display", MK_DISPLAY },
+	{ "settings_editor", MK_DISPLAY " ok up" },
+	{ "settings_freq_trim", "trim " MK_ADVANCED " up" },	// on a radio with a reference trim (radio-features.md 6.1)
+	{ "freq_trim", "trim " MK_ADVANCED " up ok ctx 2 1 3 ok" },
+	{ "freq_trim_typing", "trim " MK_ADVANCED " up ok 1 2 5" },
+	{ "settings_signaling", MK_SIG_TONES },	// Settings > Signaling tones (radio-features.md 4.3)
+	{ "signaling_steps", MK_SIG_TONES " down down down down down down ok" },
+	{ "signaling_step_edit", MK_SIG_TONES " down down down down down down ok ok 1 5 7 0" },
+	{ "settings_advanced", MK_ADVANCED },
 #if CONFIG_SIGNAL_METER
 	{ "settings_rssi_correction", "7 7 7 4 ok ok" },
 #endif
-	{ "factory_reset", "ok 7 up ok down down down ok" },
+	{ "factory_reset", MK_ADVANCED " down down down ok" },
 #if CONFIG_UI_SETTINGS && CONFIG_DMR_AES
-	{ "aes_recovery", "aesrecover ok 7 up ok up ok expect:screen=aes-recovery expect:focus=Cancel" },
-	{ "aes_recovery_keep", "aesrecover ok 7 up ok up ok down ok expect:shows=verified?" },
-	{ "aes_recovery_rekey", "aesrecover ok 7 up ok up ok down down ok expect:shows=retired?" },
+	{ "aes_recovery", "aesrecover " MK_ADVANCED " up ok expect:screen=aes-recovery expect:focus=Cancel" },
+	{ "aes_recovery_keep", "aesrecover " MK_ADVANCED " up ok down ok expect:shows=verified?" },
+	{ "aes_recovery_rekey", "aesrecover " MK_ADVANCED " up ok down down ok expect:shows=retired?" },
 #endif
-	{ "about", "ok 7 up ok ok" },
-	{ "crash_log", "crash:on ok 7 up ok down down down down ok" },
+	{ "about", MK_ADVANCED " ok" },
+	{ "crash_log", "crash:on " MK_ADVANCED " down down down down ok" },
 	{ "crash_prompt", "crash:ask wait:2500" },
-	{ "crash_send_to", "crash:on ok 7 up ok down down down down ok 2" },
+	{ "crash_send_to", "crash:on " MK_ADVANCED " down down down down ok 2" },
 	{ "talk_target_picker", "call:9991234,91,g tt" },
 	{ "talk_target_picker_vfo", "ok 4 up up ok quick 4 tt" },
-	{ "scan_actions", "ok 6 1 ctx" },
+	{ "scan_actions", MK_SCAN " ctx" },
+	{ "scan_display", MK_DISPLAY " up up ok" },
+	{ "scan_last_empty", "scandisplay:last " MK_SCAN " wait:2500" },
+	{ "scan_last_caller", "scandisplay:last " MK_SCAN " call:9991234,91,g scanhop:4 wait:2500" },
 #if CONFIG_DUAL_WATCH
 	// Dual watch (docs/ux/dual-watch.md): A = channel 3, B = channel 5 of the zone unless the script picks another
 	{ "dual_pick", "quick 7 ctx 3" },
 	{ "dual_zones", "quick 7 ctx 3 up up up up ok" },
 	{ "home_dual", "quick 7 ctx 3 5 ok wait:3000" },
+#if CONFIG_DMR_AES
+	{ "home_dual_aes", "chkind:0,aes up down quick 7 wait:3000 tune:a fmrx" },
+#endif
 	{ "home_dual_rx_b", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 tune:b rx:9991234,91,g wait:2500" },
+	// A call on A, the receiver on A: its name row filled green
+	{ "home_dual_rx_a", "quick 7 ctx 3 5 ok wait:3000 tune:a rx:9997777,3100,g wait:2500" },
 	{ "home_dual_heard", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000" },
 	// The wait after a call on B: a look at A found a signal there
 	{ "home_dual_busy", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g busy:a" },
@@ -255,20 +302,21 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_tx", "quick 7 ctx 3 5 ok wait:3000 pttdown" },
 	{ "home_dual_vfo", "quick 7 ctx 1 vfokey ctx 1 wait:3000" },
 	{ "home_dual_vfo_entry", "quick 7 ctx 1 vfokey tune:a 1 4 6 5" },
-	{ "home_dual_vfo_entry_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey 1 4 6 5" },
+	{ "home_dual_vfo_entry_large_text", MK_DISPLAY " down down down down down ok long:back quick 7 ctx 1 vfokey 1 4 6 5" },
 	// A name that needs row 1 whole beside the PTT pill: the pill moves to row 3 where there is one
 	{ "home_dual_pill_row3", "quick 7 ctx 1 wait:3000" },
 	{ "home_dual_other_zone", "quick 7 ctx 1 zone+ ctx 1 wait:3000 tune:b fmrx" },
 	{ "home_dual_fm", "quick 7 ctx 3 2 ok wait:3000" },
 	{ "home_dual_rx_fm", "quick 7 ctx 3 2 ok wait:3000 tune:b fmrx wait:1000" },
 	{ "home_dual_not_played", "quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g rxfiltered wait:1000" },
-	{ "home_dual_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g" },
+	{ "home_dual_large_text", MK_DISPLAY " down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g" },
 	// A radio with a receiver per channel: calls on both at once, the second one muted
 	{ "home_dual_two_rx", "receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	// Talking on B while a call arrives on A
 	{ "home_dual_tx_b", "receivers:2 quick 7 ctx 3 5 ok wait:3000 ctx 1 wait:500 rxa:9991234,3100,g wait:1000 pttdown" },
-	{ "home_dual_two_rx_large_text", "ok 7 2 down down down down down ok long:back receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
-	{ "home_dual_talk_back", "ok 7 3 down down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g wait:4000" },
+	{ "home_dual_tx_large_text", MK_DISPLAY " down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 pttdown" },
+	{ "home_dual_two_rx_large_text", MK_DISPLAY " down down down down down ok long:back receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
+	{ "home_dual_talk_back", MK_TALK " down down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g wait:4000" },
 	{ "dual_actions", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 ctx" },
 #endif
 	{ "emergency", "emergency:9991234" },
@@ -281,22 +329,29 @@ static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_DMR
 	{ "volume_bar_call", "rx:9991234,3100,g wait:500 knob:50 knob:31" },
 #endif
+	// A knob per side (hal_power_t.volume_b): side B's turned, both stacked, B marked; side A's in dual watch, A marked
+	{ "volume_bar_ab", "knob:50 knobb:40 knobb:62" },
+#if CONFIG_DUAL_WATCH
+	{ "volume_bar_ab_dual", "quick 7 ctx 3 5 ok wait:3000 knob:50 knobb:40 knob:75" },
+#endif
 #endif
 #if CONFIG_DMR
-	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
-	{ "dmr_id_entry", "ok 7 0 ok 3 1 0 9" },
-	{ "mic_level", "micin miclearn ok 7 0 up up up" },	// My radio > Mic level (Mic input auto)
-	{ "mic_reset", "micin miclearn ok 7 0 up up ok" },	// ... Reset mic level's confirmation
+	{ "dmr_id", MK_MY_RADIO " ok" },		// Settings > My radio
+	{ "dmr_id_entry", MK_MY_RADIO " ok 3 1 0 9" },
+#if CONFIG_MIC_AUTO
+	{ "mic_level", "micin miclearn " MK_MY_RADIO " up up up" },	// My radio > Mic level (Mic input auto)
+	{ "mic_reset", "micin miclearn " MK_MY_RADIO " up up ok" },	// ... Reset mic level's confirmation
+#endif
 #endif
 #if CONFIG_P25
 	// Settings > Talk & listen > P25 (ADR 009 4): the radio default's page, and the NAC edited by its cursor digit
 	// Settings > Keys with Hold Up/Down focused (Crucible): Scan by default
-	{ "settings_keys_hold", "ok 7 8 down down down" },
-	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up up" TL_MAUTO_UP " ok" },
-	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up up" TL_MAUTO_UP " ok ok up" },
+	{ "settings_keys_hold", MK_KEYS " down down down" },
+	{ "settings_p25", "p25 " MK_TALK " up up up up up up up up up" TL_MIC_INPUT_UP TL_SMOOTHING_UP " ok" },
+	{ "settings_p25_nac", "p25 " MK_TALK " up up up up up up up up up" TL_MIC_INPUT_UP TL_SMOOTHING_UP " ok ok up" },
 #endif
 #if CONFIG_DMR_PRIVACY
-	{ "privacy", "ok 7 4" },	// the Privacy row, Off by default (ADR 009 6)
+	{ "privacy", MK_PRIVACY },	// the Privacy row, Off by default (ADR 009 6)
 #endif
 	{ "volume_muted", "softvol volkey down down down down down down down down" },
 	{ "hotspot", "hotspot:on" },
@@ -305,6 +360,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "hotspot_m17", "hotspot:m17" },	// the M17 mode holds the radio: M17, its CAN and last call
 	{ "hotspot_nxdn", "hotspot:nxdn" },	// the NXDN mode holds the radio: NXDN, its RAN and last call by ID
 	{ "hotspot_ysf", "hotspot:ysf" },	// the YSF mode holds the radio: YSF, its DG-ID and last call by call sign
+	{ "hotspot_dstar", "hotspot:dstar" },	// the D-STAR mode holds the radio: D-STAR, the power and last call (MY, UR)
 	// A YSF hotspot after a few calls: the last one with its age, the ones before it where there is room
 	{ "hotspot_calls", "hotspot:ysf wait:400000 hscall:JA2ABC,ALL,rf wait:180000 hscall:JA3XYZ/P,CQ wait:45000 hscall:JA4QRS,ALL wait:12000" },
 #endif
@@ -316,22 +372,22 @@ static const struct { const char *name, *script; } audit_extra[] = {
 	{ "hub", "ok" DOWN12 },
 	{ "tools", "ok 6" DOWN12 },
 	{ "settings", "ok 7" DOWN12 },
-	{ "settings_sound", "ok 7 1" DOWN12 },
-	{ "settings_display", "ok 7 2" DOWN12 },
-	{ "settings_talk", "ok 7 3" DOWN12 },
-	{ "settings_privacy", "ok 7 4" DOWN12 },
-	{ "settings_privacy_16", "ok 7 4 ok ok" },	// the 16-bit key type: its long name beside the row's label
-	{ "settings_location", "ok 7 5" DOWN12 },
-	{ "settings_connections", "ok 7 6" DOWN12 },
-	{ "settings_power", "ok 7 7" DOWN12 },
-	{ "settings_keys", "ok 7 8" DOWN12 },
-	{ "settings_my_radio", "ok 7 0" DOWN12 },
-	{ "settings_signaling", "ok 7 up up ok" DOWN12 },
-	{ "settings_advanced", "ok 7 up ok" DOWN12 },
-	{ "about_scrolled", "ok 7 up ok ok" DOWN12 DOWN12 },
-	{ "codeplug", "ok 7 up ok down ok" },
-	{ "battery", "ok 6 9" },
-	{ "my_radio", "ok 7 0 ok" },
+	{ "settings_sound", MK_SOUND DOWN12 },
+	{ "settings_display", MK_DISPLAY DOWN12 },
+	{ "settings_talk", MK_TALK DOWN12 },
+	{ "settings_privacy", MK_PRIVACY DOWN12 },
+	{ "settings_privacy_16", MK_PRIVACY " ok ok" },	// the 16-bit key type: its long name beside the row's label
+	{ "settings_location", MK_LOCATION DOWN12 },
+	{ "settings_connections", MK_CONNECT DOWN12 },
+	{ "settings_power", MK_POWER DOWN12 },
+	{ "settings_keys", MK_KEYS DOWN12 },
+	{ "settings_my_radio", MK_MY_RADIO DOWN12 },
+	{ "settings_signaling", MK_SIG_TONES DOWN12 },
+	{ "settings_advanced", MK_ADVANCED DOWN12 },
+	{ "about_scrolled", MK_ADVANCED " ok" DOWN12 DOWN12 },
+	{ "codeplug", MK_ADVANCED " down ok" },
+	{ "battery", MK_SATELLITE },
+	{ "my_radio", MK_MY_RADIO " ok" },
 	{ "caller_actions", "call:9991234,91,g wait:11000 ctx" DOWN12 },
 	{ "contact_actions", "ok 1 5 6 ctx" DOWN12 },
 	{ "recent", "call:9991234,91,g call:9995678,3100,g call:9992222,0,p ok 3" DOWN12 },
@@ -350,7 +406,7 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_reply", "call:9999999,16776415,g" },
 	{ "w_lastheard", "call:9999999,16776415,g wait:11000" },
 	{ "w_lastheard_unknown", "call:9991999,16776414,g wait:11000" },
-	{ "w_status_marks", "msg:9999999," LONG_MSG " msg:9998765,OK wait:9000 quick 5 6 back ok 6 1 power:3 "
+	{ "w_status_marks", "msg:9999999," LONG_MSG " msg:9998765,OK wait:9000 quick 5 6 back " MK_SCAN " power:3 "
 		"battery:5 long:quick" },
 	{ "w_fm_marks", "down quick 5 7 1 back battery:100" },
 	{ "w_tx", "power:3 pttdown" },
@@ -384,37 +440,38 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_vfo", "ok 4 up up ok 4 4 6 0 0 6 2 5 ok" },
 	{ "w_vfo_entry", "ok 4 up up ok 4 4 6 0 0 6 2" },
 	{ "w_temporary", "quick 1 2 3 1 5 ok back" },
-	{ "w_scan", "ok 6 1" },
+	{ "w_scan", MK_SCAN },
 	{ "w_lock_toast", "long:quick 5" },
-	{ "w_large", "ok 7 2 down down down down down ok long:back" },
-	{ "w_large_fm", "ok 7 2 down down down down down ok long:back down" },
+	{ "w_large", MK_DISPLAY " down down down down down ok long:back" },
+	{ "w_large_fm", MK_DISPLAY " down down down down down ok long:back down" },
 	{ "w_off_banner", "offfailed" },
 	{ "w_low_battery", "battery:5" },
-	{ "w_hub_unread", "msg:9999999,OK msg:9998765,OK wait:9000 ok 6 1 ok" },
-	{ "w_roaming", "ok 6 6 1 wait:4000" },
-	{ "w_aprs", "ok 6 8" },
-	{ "w_aprs_nocall", "aprs:nocall ok 6 8" },
-	{ "w_fixed_position", "ok 7 5 down down ok 1 3 3 7 4 9 0 ok 2 8 4 3 8 8 0 down ok wait:3000" },
-	{ "w_fixed_position_edit", "ok 7 5 down down ok 1 3 3 7" },
-	{ "w_aprs_heard", "ok 6 8 up ok" },
-	{ "w_aprs_station", "wait:600000 ok 6 8 up ok ok" },
-	{ "w_aprs_station_text", "ok 6 8 up ok ok up up" },
-	{ "w_aprs_station_evicted", "ok 6 8 up ok ok aprs:evict down" },
-	{ "w_usb", "ok 6 4" },
-	{ "w_sfr", "ok 6 5" },
-	{ "w_satellite", "ok 6 9" },
-	{ "w_my_radio", "ok 7 0 ok" },
-	{ "w_codeplug", "ok 7 up ok down ok" },
-	{ "w_settings_number", "ok 7 3 ok up" },
-	{ "w_freq_trim", "trim ok 7 up ok up ok ctx 1 0 0 0 ok" },
-	{ "w_settings_privacy", "ok 7 4 ok ok down ok up" },
-	{ "w_settings_range", "ok 7 7 down down ok 9 9 ok" },
+	{ "w_hub_unread", "msg:9999999,OK msg:9998765,OK wait:9000 " MK_SCAN " ok" },
+	{ "w_roaming", MK_ROAM " 1 wait:4000" },
+	{ "w_aprs", MK_APRS },
+	{ "w_aprs_nocall", "aprs:nocall " MK_APRS },
+	{ "w_fixed_position", MK_LOCATION " down down ok 1 3 3 7 4 9 0 ok 2 8 4 3 8 8 0 down ok wait:3000" },
+	{ "w_fixed_position_edit", MK_LOCATION " down down ok 1 3 3 7" },
+	{ "w_aprs_heard", MK_APRS " up ok" },
+	{ "w_aprs_station", "wait:600000 " MK_APRS " up ok ok" },
+	{ "w_aprs_station_text", MK_APRS " up ok ok up up" },
+	{ "w_aprs_station_evicted", MK_APRS " up ok ok aprs:evict down" },
+	{ "w_usb", MK_USB_NET },
+	{ "w_sfr", MK_SFR },
+	{ "w_satellite", MK_SATELLITE },
+	{ "w_my_radio", MK_MY_RADIO " ok" },
+	{ "w_codeplug", MK_ADVANCED " down ok" },
+	{ "w_settings_number", MK_TALK " ok up" },
+	{ "w_freq_trim", "trim " MK_ADVANCED " up ok ctx 1 0 0 0 ok" },
+	{ "w_settings_privacy", MK_PRIVACY " ok ok down ok up" },
+	{ "w_settings_range", MK_POWER " down down ok 9 9 ok" },
 	{ "w_hotspot", "hotspot:on" },
 	{ "w_hotspot_tx", "hotspot:on pttdown" },
 #if CONFIG_HOTSPOT_AIR
 	{ "w_hotspot_m17", "hotspot:m17" },
 	{ "w_hotspot_nxdn", "hotspot:nxdn" },
 	{ "w_hotspot_ysf", "hotspot:ysf" },
+	{ "w_hotspot_dstar", "hotspot:dstar" },
 #endif
 };
 
@@ -444,7 +501,7 @@ static int run_layout(const char *only)
 		// line on displays 100 px and higher, never squeezed to the font's bare cell to fit one more row
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
 		const ui_layout_t *L = &ui_layout;
-		int pitch = L->small->h + (gfx_width() >= 220 ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
+		int pitch = L->small->h + (gfx_width() >= 220 && gfx_height() >= UI_TALL_PX ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
 		if (L->row_h < pitch || (gfx_height() >= 100 && L->strip_h < L->small->h + 1)) {
 			printf("%-10s rows squeezed: row pitch %d, strip %d (small font %d px high)\n", sim_geoms[g].name,
 				L->row_h, L->strip_h, L->small->h);
@@ -480,6 +537,11 @@ static int run_layout(const char *only)
 					printf("FAIL %s %s: %s\n", sim_geoms[g].name, name, err);
 					problems++;
 					continue;
+				}
+				const char *missed = sim_color_missed();
+				if (missed != NULL) {
+					printf("%-10s %-20s the color %s drawn as another\n", sim_geoms[g].name, name, missed);
+					problems++;
 				}
 				screens++;
 				if (shots != NULL) {	// RFOUNDRY_LAYOUT_SHOTS=DIR: every screen checked, as DIR/<geom>/<name>.png
@@ -607,8 +669,12 @@ static const struct { const char *name; unsigned flags; } gallery_color[] = {
 	{ "rx_group", G_THEMES },
 	{ "tx", G_THEMES },
 #if CONFIG_DUAL_WATCH
+	{ "home_dual_rx_a", G_COLORS | G_THEMES },	// the filled name rows beside the filled strip in each color
 	{ "home_dual_rx_b", G_THEMES },
+	{ "home_dual_tx", G_COLORS | G_THEMES },
 	{ "home_dual_two_rx", G_THEMES },
+	{ "home_dual_large_text", G_THEMES },
+	{ "home_dual_tx_large_text", G_THEMES },
 #endif
 	{ "channels", G_COLORS | G_THEMES },	// the focus row in the color
 	{ "settings_display", G_THEMES },
@@ -755,7 +821,7 @@ static int run_parrot_gallery(const char *dir)
 	for (int g = 0; g < sim_geom_count; g++) {
 		char path[512], err[256];
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
-		if (!sim_run("ok 7 up ok up ok expect:screen=p25parrot", err, sizeof err)) {
+		if (!sim_run(MK_ADVANCED " up ok expect:screen=p25parrot", err, sizeof err)) {
 			fprintf(stderr, "%s: %s\n", sim_geoms[g].name, err);
 			return 1;
 		}
@@ -787,8 +853,15 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "nxdnrx:1234,7 wait:1000" },
 	{ "home_dual_rx_ysf", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "ysfrx:N1ABC,12 wait:1000" },
+	// A YSF caller's position (ysf.md 4.5): how far and which way, and where without ours
+	{ "home_rx_ysf_distance", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf agc:3,5,464 ysfrx:N1ABC,12 "
+	  "ysfpos:434540000,66971667,3200,45 wait:1000" },
+	{ "home_rx_ysf_where", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf ysfrx:N1ABC,12 ysfpos:434540000,66971667 wait:1000" },
 	{ "home_dual_rx_m17", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "m17rx:N1ABC,M17-M17_A,0 wait:1000" },
+	// M17 (m17.md 6.4): a call on Large text Home, and one not played for another CAN, whose CAN the chip gives
+	{ "home_large_rx_m17", MK_DISPLAY " down down down down down ok long:back dlmode:m17 m17rx:N1ABC,#ECHO,5 wait:1000" },
+	{ "home_rx_m17_other_can", "dlmode:m17 m17rx:N1ABC,@ALL,7,1 wait:1000" },
 #if CONFIG_DSTAR
 	// D-STAR, receive only (docs/spec/dstar.md 10): idle, a call through a repeater with its message, and dual watch
 	{ "home_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar wait:500" },
@@ -796,6 +869,9 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "wait:1000" },
 	{ "home_dual_rx_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "dstarrx:N1ABC,CQCQCQ wait:1000" },
+	// Tools > D-STAR heard (dstar.md 9.1): the last message and position, a while after their call
+	{ "dstar_heard", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar "
+	  "dstarrx:N1ABC,CQCQCQ,ID52,W1AW___B,QRV_on_the_net,422500000,-835000000 dstarend wait:150000 " MK_DSTAR " wait:500" },
 #endif
 };
 

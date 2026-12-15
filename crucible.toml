@@ -20,25 +20,31 @@ upstream = "https://github.com/radiofoundry/radiofoundry"
 # for new features, the major (from 1.0.0) for a change that breaks settings or codeplugs. prerelease true marks every
 # release a GitHub pre-release (a test release); false, from 0.3.0, makes it a full release, the flasher's default.
 [release]
-version = "0.8.3"
-prerelease = false
+version = "0.15.0"
+prerelease = true
 
 # The radios Crucible builds, releases, tests and documents: board ids (boards/<id>/). The other boards stay in the tree
 # untouched, so upstream changes to them merge without conflicts; they are just never built or listed here.
 [radios]
-boards = ["db25d", "dm1701", "dm32", "dm36", "md9600", "mduv380"]
+boards = ["d578uv", "d578uva", "db25d", "dm1701", "dm32", "dm36", "md9600", "mduv380"]
 
 # Radios in [radios] that are experimental: built, released and listed with every release, each with a note of what is
 # known to be wrong. The front page, the flasher (the radio picker and a notice on every step after it, before the
 # write), the Codeplug Editor, the docs and the release notes show the Experimental mark and the note. note is the
 # English; the flasher and the editor show site/i18n's flash.experimental.note.<id> (en.json must match note). To
-# drop the mark, delete the table.
+# drop the mark, delete the table. A board that runs as a variant of another (board.toml variant_of: d578uva) has no
+# table of its own: its radio's note covers both.
+[[experimental]]
+id = "d578uv"
+note = "This radio is still in testing. The AT32 version is in early testing. The GD32 version has less memory, so it has fewer features. It has no hotspot image yet."
+
 [[experimental]]
 id = "dm36"
-note = "Still needs work in RadioFoundry. The speaker has a noticeable hiss."
+note = "This radio is still in testing. FM and DMR voice testing is ongoing."
 
 # Second images of a radio, built with make VARIANT=<id> from config/crucible-variants/<id>.mk (tools/crucible.py
-# variants; ADR 013). The radio's normal image stays the full build
+# variants; ADR 013). The radio's normal image stays the full build. The AT-D578UV (d578uv, d578uva) has no hotspot
+# image: RadioFoundry has not written the hotspot or SFR for its baseband, which keeps the voice frames off the MCU
 [[variants]]
 id = "hotspot"
 board = "db25d"
@@ -87,7 +93,7 @@ note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NX
 # configurations: each switch here built off, so a release can drop it cleanly. Every other switch keeps its default and
 # is never built off: upstream's CI covers those. Host tests all run.
 [ci]
-matrix = ["P25", "NXDN", "YSF", "YSF_VW", "M17", "DMR_IP_GATEWAY", "USB_NETWORK", "APRS", "SATELLITE_TLE", "TONE_SEARCH", "ZONE_PRIORITY", "MDC1200", "MDC1200_RX", "RSSI_GRAPH", "GPS_UTM", "MIC_TEST", "MIC_AUTO", "BEEP"]
+matrix = ["P25", "P25_RX_SMOOTHING", "NXDN", "YSF", "YSF_VW", "YSF_POSITION", "M17", "MODE_SEARCH", "HOTSPOT", "HOTSPOT_SPLIT", "SFR", "DMR_IP_GATEWAY", "USB_NETWORK", "APRS", "SATELLITE_TLE", "TONE_SEARCH", "REPEATER_OPERATION", "ZONE_PRIORITY", "MDC1200", "MDC1200_RX", "APRS_SENT", "RSSI_GRAPH", "GPS_UTM", "MIC_TEST", "VOICE_PROMPTS", "BEEP", "CALLER_BIG", "SIGNAL_SLOPE", "HOME_COLORS", "HEARD_LIST", "HOME_KEYS", "MENU_GRID"]
 # Best effort: features upstream maintains that Crucible ships but doesn't test on its radios. Their host tests run;
 # a failure is a warning in the release notes, not a blocker on its own (CRUCIBLE.md, "Releases")
 best_effort = ["DMR_IP_GATEWAY", "USB_NETWORK", "SATELLITE_TLE"]

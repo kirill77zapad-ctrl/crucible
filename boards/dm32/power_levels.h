@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The DM-32UV's five power levels (hardware-dm32.md 11.4): the drive each takes at a TX frequency, from the radio's
-// own calibration rows (the lowest extended down from the next two), and the PA ramps. The names are in
-// board.c (power_names, power_names_vhf), in the same order
+// Copyright (c) 2026 David Behnke
+// Five power levels from the radio's PA calibration and the PA ramps (hardware-dm32.md 11.4). Their names are in
+// board_keys.h in the same order.
 #ifndef DM32_POWER_LEVELS_H
 #define DM32_POWER_LEVELS_H
 
@@ -10,70 +10,67 @@
 #include <stdbool.h>
 #include "cal/baofeng/baofeng_cal.h"
 #include "radio/apc_ramp.h"
+#include "radio/pa_level.h"
 
 #define DM32_POWER_LEVELS	5u
 #define DM32_UHF_FROM_HZ	280000000u	// the PA / LNA band split (8.5): the levels follow it
 
-// The levels over the lowest: 1 W, 2.5 W, 5 W, then the high row (8 W UHF, 9 W VHF). VHF: places on the rows
-// (bf_cal_drive_pos). UHF: parts of the high row in thousandths, because there the low row doesn't follow the PA (it
-// falls from 400 to 435 MHz and rises again) and the levels as places on it were 1-1.6 dB off over the band
-static inline uint16_t dm32_row_drive(const bf_cal_power_points_t *rows, uint32_t hz, uint8_t i)
+// -L and L use Low, M uses Mid, and H and H+ use High unless a preset has its own drive.
+static inline uint8_t dm32_power_row(uint8_t level)
 {
-	static const uint16_t vhf_pos[DM32_POWER_LEVELS - 1u] = { 782, 1122, 1985, BF_CAL_POS_HIGH };
-	static const uint16_t uhf_part[DM32_POWER_LEVELS - 1u] = { 418, 563, 754, 1000 };
-	return hz < DM32_UHF_FROM_HZ ? bf_cal_drive_pos(rows, vhf_pos[i])
-		: (uint16_t)(((uint32_t)rows->high * uhf_part[i] + 500u) / 1000u);
-}
-// The lowest level, 500 mW: this radio's 1 W and 2.5 W drives extended down in a straight line, a third of the 1 W
-// to 2.5 W step under 1 W ((1 - 0.5) / (2.5 - 1)). The PA's output bends upward over its turn-on, so this reads
-// 0.6-0.75 W, on purpose: a drive that gives 0.5 W can sit within 25 counts of the turn-on, where the output drops
-// out. The line follows each radio's calibration and with it the turn-on, which moves from radio to radio: a fixed
-// drive set just over one radio's turn-on can be under another's, which leaves its PA dark or creeping
-static inline uint16_t dm32_floor_drive(const bf_cal_power_points_t *rows, uint32_t hz)
-{
-	int32_t one = dm32_row_drive(rows, hz, 0u);
-	int32_t step = (int32_t)dm32_row_drive(rows, hz, 1u) - one;
-	int32_t d = one - (step > 0 ? (step + 1) / 3 : 0);
-	return (uint16_t)(d > 0 ? d : 0);
+	return level < 2u ? 0u : level == 2u ? 1u : 2u;
 }
 
-// The PA ramps' knee and the anchor of the DMR key-up's lift: a part of the lowest level's drive, at the PA's turn-on.
-// Swept on the measured radio, the turn-on is 0.83-0.91 of the lowest level's drive. The ramps and the lift were set
-// on a knee at the turn-on, and 0.92 of the lowest level puts the knee within 0.94-1.02 of where it was then
+static inline uint16_t dm32_level_drive(const bf_cal_power_points_t *rows, uint32_t hz, uint8_t level)
+{
+	uint8_t row = dm32_power_row(level);
+	uint16_t drive = row == 0u ? rows->low : row == 1u ? rows->mid : rows->high;
+	if (drive != 0u) {
+		return drive;
+	}
+	// Without a usable row, keep the conservative drives used before factory presets.
+	return row == 0u ? (hz < DM32_UHF_FROM_HZ ? 1064u : 1217u) : BF_CAL_FALLBACK_DAC;
+}
+
+static inline uint16_t dm32_level_drive_at(uint32_t hz, uint8_t level)
+{
+	bf_cal_power_points_t rows = { 0 };
+	(void)bf_cal_power_held(hz, &rows);
+	return dm32_level_drive(&rows, hz, level);
+}
+
+// Reference above the PA's turn-on. The previous low-power sweep set these two curve points and extended their
+// slope down by a third of their difference. Retain that reference for ramp timing and the tuning floor.
+static inline uint16_t dm32_floor_drive(const bf_cal_power_points_t *rows, uint32_t hz)
+{
+	int32_t lower, upper;
+	if (hz < DM32_UHF_FROM_HZ) {
+		lower = bf_cal_drive_pos(rows, 782);
+		upper = bf_cal_drive_pos(rows, 1122);
+	} else {
+		lower = ((uint32_t)rows->high * 418u + 500u) / 1000u;
+		upper = ((uint32_t)rows->high * 563u + 500u) / 1000u;
+	}
+	// 500 mW on the straight line in power through 1 W (lower) and 2.5 W (upper), extended down (radio/pa_level.h)
+	return pa_level_below((uint16_t)(lower > 0 ? lower : 0), 1000u, (uint16_t)(upper > 0 ? upper : 0), 2500u, 500u);
+}
+
+static inline uint16_t dm32_ramp_drive_at(uint32_t hz)
+{
+	bf_cal_power_points_t rows;
+	if (bf_cal_power_held(hz, &rows) && rows.high != 0u &&
+	    (hz >= DM32_UHF_FROM_HZ || (rows.low != 0u && rows.mid != 0u))) {
+		return dm32_floor_drive(&rows, hz);
+	}
+	return hz < DM32_UHF_FROM_HZ ? 946u : 1076u;
+}
+
+// The PA ramps' knee and DMR key-up lift use the ramp reference. The measured turn-on was 0.83-0.91 of this
+// reference. At 0.92 of the reference, the knee is within 0.94-1.02 of where the ramps and lift were measured.
 #define DM32_KNEE_PM	920u
 static inline uint16_t dm32_knee_drive(uint16_t floor)
 {
 	return (uint16_t)((uint32_t)floor * DM32_KNEE_PM / 1000u);
-}
-
-// A level's drive on the held rows at a TX frequency
-static inline uint16_t dm32_level_drive(const bf_cal_power_points_t *rows, uint32_t hz, uint8_t level)
-{
-	uint16_t floor = dm32_floor_drive(rows, hz);
-	if (level == 0u) {
-		return floor;
-	}
-	uint8_t i = (uint8_t)((level < DM32_POWER_LEVELS ? level : DM32_POWER_LEVELS - 1u) - 1u);
-	uint16_t drive = dm32_row_drive(rows, hz, i);
-	return drive > floor ? drive : floor;	// rows out of order: never under the lowest level
-}
-
-// A level's drive at a TX frequency on this radio's held rows (bf_cal_power_held). Without calibration the levels take
-// the rows of the radio the levels were set on (its held rows at 440 and 155 MHz) but never more than the fallback
-// drive (11.3, about 2 W), the most an uncalibrated radio was given before: 500 mW and 1 W stay under it, 2.5 W and up
-// are the fallback. A row the band's levels use (UHF: only the high row) reading 0 at the TX frequency counts as
-// uncalibrated, so the PA is never keyed dark
-static inline uint16_t dm32_level_drive_at(uint32_t hz, uint8_t level)
-{
-	static const bf_cal_power_points_t typical_uhf = { .low = 1389, .mid = 1981, .high = 2912 };
-	static const bf_cal_power_points_t typical_vhf = { .low = 1360, .mid = 1840, .high = 3024 };
-	bf_cal_power_points_t rows;
-	if (bf_cal_power_held(hz, &rows) && rows.high != 0u &&
-	    (hz >= DM32_UHF_FROM_HZ || (rows.low != 0u && rows.mid != 0u))) {
-		return dm32_level_drive(&rows, hz, level);
-	}
-	uint16_t drive = dm32_level_drive(hz < DM32_UHF_FROM_HZ ? &typical_vhf : &typical_uhf, hz, level);
-	return drive < BF_CAL_FALLBACK_DAC ? drive : BF_CAL_FALLBACK_DAC;
 }
 
 // The PA ramps (hardware-dm32.md 11.4): DAC B in two parts on the shared APC ramp's curve, with the PA selected. The

@@ -47,10 +47,16 @@ key. The most common hints:
 
 ## Receiving
 
-During a DMR call, Home shows the caller:
+During a digital call, Home shows who is calling in large letters: the callsign, the contact's name when there is no
+callsign, or the ID when the radio doesn't know the name. Builds with the large callsign feature draw it twice as large and, on color
+displays, in yellow or your highlight color. On a 128x64 display the talkgroup is at the right of the callsign, and the ID and the timeslot
+leave when there is no room. The reason a call isn't played and where **PTT** goes always have their row: the callsign gets
+smaller first, and on a 128x64 display a talker alias leaves.
 
-- the name, from your contacts or else from the DMR ID database in the codeplug. A database record shows whole where
-  the screen has room: the callsign, the first name, then the rest (often where the caller is) on up to two rows;
+During a DMR call, Home also shows:
+
+- the rest of the name, from your contacts or else from the DMR ID database in the codeplug. A database record shows
+  whole where the screen has room: the first name, then the rest (often where the caller is) on up to two rows;
 - the DMR ID and the timeslot, on one row;
 - the talker alias as it arrives, unless **Settings > Talk & listen > Show talker alias** is off;
 - the talkgroup, or "Private to you";
@@ -63,6 +69,15 @@ A call that the radio hears but doesn't play shows why. The reasons are "Other T
 listen to), "Encrypted: not played" and "No codec: voice off". Hold **Monitor** to hear a call on another talkgroup.
 
 On FM, the activity region shows "Receiving" while the squelch is open, or "Squelch open" (monitor).
+
+### Stations heard
+
+Builds with the stations heard feature list the last stations on Home on a digital channel, newest first: the callsign,
+the first name and how long ago. Each station is there once. A larger display lists up to five, a 160x128 display three;
+a 128x64 display keeps one line with the last call. The list stays when you change the channel and is empty after
+power-off. Your own calls and calls the radio didn't play aren't listed. The newest row also shows the call's talkgroup or
+DG-ID where there is room. A private call's row shows "To you" or "Private", so one you missed stands out. The talkgroup
+of an older call is in **Recent calls**.
 
 ## Transmitting
 
@@ -102,8 +117,10 @@ once with the deny tone. On a busy channel there is no tone, and the call you ar
 | DMR modem not running | The DMR chip didn't start | Restart the radio. See [Troubleshooting](20-troubleshooting.md) |
 | Set: Board revision (or another hardware option) | The radio can't detect it and won't transmit until it knows | Settings > Advanced > Hardware ([Radios](23-radios.md) says what to pick) |
 | Restart to apply | A hardware option was changed and applies from the next start | Switch the radio off and on |
-| Radio refused to send | The radio's transmitter refused this transmission | "Release PTT, try again". If it repeats, restart the radio |
+| Radio refused to send | The radio's transmitter refused this transmission, or a P25 or NXDN transmission stopped because the radio's audio path to the transmitter stopped | "Release PTT, try again". If it repeats, restart the radio |
 | Modem refused to send | The DMR chip refused the call, or took it and sent nothing for 1.5 s | "Release PTT, try again". If it repeats, restart the radio |
+| DMR modem is restarting | The DMR chip stopped answering, and the radio restarts the chip | "Release PTT, try again" after a few seconds |
+| Unsupported baseband version | P25 or NXDN on a radio whose DMR chip runs a software version RadioFoundry doesn't support yet | Report the version on the Diagnostics page's `sct sw` line in an issue |
 
 The low and critical battery levels also limit transmitting. See [Battery and power](16-battery-and-power.md).
 
@@ -115,6 +132,8 @@ it fits. The radio keeps this setting across power off. It keeps **Settings > Di
 On a P25 or NXDN channel the second line shows the mode and power until a call comes in. During a call it shows the
 call's talk group ("TG 8501"), with the contact's name when the talk group is in Contacts ("TG 8501 Law 1", or
 "Law 1" with **Talkgroup name first** on). In dual watch, the channel that receives keeps the caller below its name.
+On an M17 channel a call played shows its caller and destination ("N1ABC→#ECHO"), or the caller alone in a call to
+all.
 
 <img src="../ux/screens/160x120i5/home_large_text.png" width="200" alt="Home in large text">
 
@@ -124,6 +143,8 @@ Builds with the signal-meter feature show a segmented meter and numeric dBm in t
 digital reception. The usual bottom controls return afterward; their keys still work during reception. Large text
 retains its existing layout. The nine S cells reach S9 at −93 dBm; the four over cells mark +10, +20, +40 and +60 dB.
 The value at the right is estimated RF input power in dBm, not audio loudness. An unavailable reading shows `--`.
+
+Builds with the rising meter draw the segments as a hill, each higher than the one before (not on a 128x64 display).
 
 On color displays, S1–S9 are green, the next two cells yellow and the final two red. On monochrome displays,
 active S cells are outlines, active over cells are filled and inactive positions are underlined. There is no divider

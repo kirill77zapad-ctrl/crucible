@@ -57,6 +57,9 @@ SECTIONS
 		KEEP(*(.vectors))
 	} >RAM
 
+	/* The by-name rules here and in .text above (*hrc7000_dmr.o ...) need their sources in platform.mk
+	 * HRC_RAM_BY_FILE, compiled without LTO: an LTO partition has no file name to match. Name any new one there;
+	 * tools/check_ram_placement.py, run after each link, fails otherwise */
 	.ramfunc :
 	{
 		. = ALIGN(4);

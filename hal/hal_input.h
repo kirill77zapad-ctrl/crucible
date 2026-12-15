@@ -35,8 +35,16 @@ typedef enum {
 	ACT_HOME_KEY_1, ACT_HOME_KEY_2, ACT_HOME_KEY_3, ACT_HOME_KEY_4,
 	ACT_SELECT_AB,		// Select normally; Home hold selects the other A/B memory or pane
 	ACT_KNOB_ZONE,		// the encoder on Home steps zones / back to its own job (a side key function, not saved)
-	ACT_SELECTOR_TOGGLE,	// the encoder's next job on Home: Channel, Volume, Zone (a side key function, Knob sticky)
+	ACT_SELECTOR_TOGGLE,	// the encoder's next job on Home: Channel, Volume, Zone, Talkgroup (a side key function, Knob sticky)
 	ACT_SATELLITE,		// Tools > Satellite, or the live screen while tracking (a side key function)
+	ACT_TG_NEXT, ACT_TG_PREV,	// DMR: the next / previous talkgroup of the channel's list (a side key function, ADR 010 D1)
+	ACT_TALKAROUND, ACT_REPEATER_REVERSE,	// temporary repeater-channel operation
+	ACT_SAY_AGAIN, ACT_SAY_STATUS,	// voice prompts: Say again, Say status (side key functions, voice-prompts.md 10)
+	ACT_MONITOR_HOLD,	// raw edges: the squelch (FM) or digital monitor on while held (a side key function)
+	// Upstream's one repeater key (#1234): repeat, talkaround, reverse in turn on a duplex channel. After Crucible's
+	// numbers, which releases and the debug link use
+	ACT_SPLIT,
+	ACT_YSF_DGID_UP, ACT_YSF_DGID_DOWN,	// YSF: the next / previous DG-ID (side key functions, on a YSF channel)
 	ACT_COUNT
 } input_action_t;
 
@@ -89,6 +97,27 @@ typedef struct {
 	uint32_t stall_gpio_pending, stall_gpio_enabled, stall_gpio_masked;
 } hal_encoder_stats_t;
 
+// A serial hand mic's decoder (a mic with its own MCU that sends its keys as frames), for the debug link
+// (core/input, input_hand_mic_stats)
+typedef struct {
+	bool present;		// frames are arriving
+	bool ptt;		// PTT held, from the frames
+	uint8_t key;		// the key held, in the mic's own codes; 0 for none
+	uint32_t frames;	// frames accepted since start
+	uint32_t errors;	// bytes dropped (no frame, broken frames, UART errors)
+} hal_hand_mic_stats_t;
+
+// A Bluetooth module's PTT and keys (its PTT button, its hand mic), for the debug link (core/input, input_bt_stats)
+typedef struct {
+	bool present;		// the module has answered
+	bool ptt;		// PTT held, from any of the module's sources
+	uint8_t key;		// the last key event, in the module's own codes; 0 for none yet
+	uint32_t keys;		// key events since start
+	uint32_t lines;		// lines taken since start
+	uint32_t errors;	// bytes or lines dropped
+	uint8_t links;		// links up (key fob, hand mic, headset, host)
+} hal_bt_stats_t;
+
 typedef struct {
 	void (*init)(void);
 	// Bit mask of physical keys held now (bits defined by the board, matching its key map)
@@ -98,6 +127,15 @@ typedef struct {
 	int8_t (*encoder)(void);
 	// The decoder's counts (NULL: none)
 	void (*encoder_stats)(hal_encoder_stats_t *st);
+	// The serial hand mic's decoder state (NULL: no serial hand mic)
+	void (*hand_mic_stats)(hal_hand_mic_stats_t *st);
+	// The Bluetooth module's state (NULL: no module, or CONFIG_BT_PTT off)
+	void (*bt_stats)(hal_bt_stats_t *st);
+	// The user's Bluetooth setting (Settings > Connections > Bluetooth): use the module (true) or ignore it, no PTT,
+	// keys or links (false). Never a supply switch: the module keeps its power and set-up either way, since its
+	// supply and state move audio levels on a radio whose module loads an audio line (NULL: no module, or
+	// CONFIG_BT_PTT off). Any task; the board applies it from its key scan
+	void (*bt_enable)(bool on);
 	// The channel knob turns between end stops (a 16-position switch), not endlessly: false for a quadrature encoder
 	bool encoder_limited;
 	// A channel switch read as an absolute position (drivers/input/chswitch), on a radio whose knob picks the zone's

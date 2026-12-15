@@ -41,6 +41,9 @@ PTY_US = 200            # loopback UDP passes a frame on in well under a millise
 checks = failures = 0
 
 
+# MMDVMHost's P25 voice frame: core/hotspot/mmdvm.h has no P25 data, so the bridge NAKs it
+P25_LDU = 0x31
+
 def check(cond, what):
     global checks, failures
     checks += 1
@@ -307,7 +310,7 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
             check(60 <= delay_ms <= 400, f"{label}: repeat delay through MMDVMHost {delay_ms:.0f} ms")
 
         # What the bridge answers itself
-        r, _ = client.ask(sdh.frame(0x31, bytes(10)), lambda r: r[2] in (sdh.ACK, sdh.NAK) and r[3] == 0x31)
+        r, _ = client.ask(sdh.frame(P25_LDU, bytes(10)), lambda r: r[2] in (sdh.ACK, sdh.NAK) and r[3] == P25_LDU)
         check(r is not None and r[2] == sdh.NAK and r[4] == 2, f"{label}: P25 data NAK 2 ({r and r.hex()})")
         r, _ = client.ask(sdh.frame(sdh.DMR_START, b"\x00"), lambda r: r[2] in (sdh.ACK, sdh.NAK) and
                           r[3] == sdh.DMR_START)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The backup before the install (origbackup.js) against fake.js's original firmware and bootloader: the allowlist,
 // the order (the internal flash mirror before program mode), the SPI reads and their limits, the restart, the bundle,
 // and a write after a bootloader backup. Run with site/tests/run.sh, or: node --test site/tests/
@@ -76,7 +77,7 @@ test("which device: the strings tell the original firmware from the bootloader",
 	assert.equal(deviceKind(board0, await r.dfuTransport().fingerprint()), "original");
 	r.enterBootloader();
 	assert.equal(deviceKind(board0, await r.dfuTransport().fingerprint()), "bootloader");
-	assert.equal(deviceKind(board0, { interfaces: ["@Internal Flash  /0x08000000/03*016Kg,01*016Kg"] }), null);
+	assert.equal(deviceKind(board0, { primary: "@Internal Flash  /0x08000000/03*016Kg,01*016Kg" }), null);
 	assert.equal(deviceKind(board0, null), null);
 });
 

@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Battery and Power
 
@@ -13,7 +14,7 @@ status line, so the battery shows on Home and on the larger screens' pages. The 
 battery warning level and below. The level is set in **Settings > Power saving > Low battery warning** (15 % by default).
 
 The radio reads the battery once a second. It doesn't read it while transmitting or for 3 s after, because the
-voltage sags under transmit.
+voltage sags under transmit. The percentage stays where it was while you transmit.
 
 ## Low and critical battery
 
@@ -47,8 +48,10 @@ current radio default. Names follow the transmit band where the board provides d
 | **Power level** key on Home | All of the radio's levels, one per press (radios with that key only) |
 
 Both changes are temporary on a saved channel. Hold **OK** on Home to save the level to the channel.
-The VFO keeps its own power across restarts. Builds without `CONFIG_TX_POWER_MENU` keep the older
-three-step Quick cycle and omit the default-power menu; the channel editor still offers every level.
+The VFO keeps its own power across restarts. Builds without `CONFIG_TX_POWER_MENU` omit the default-power menu.
+Quick Power cycles through the lowest, factory default and highest levels. If the factory default is the lowest
+or highest and the radio has at least three levels, the second level serves as the middle stop. On a radio with
+one or two levels, Quick Power uses those levels. The channel editor still offers every level.
 
 Power levels use the radio's factory calibration. Use the lowest power that reaches the other station.
 
@@ -61,7 +64,7 @@ backlight out of the audio, and returns to its set level when idle. Key beeps le
 **Settings > Display > Backlight Dim/Off** sets two times: when the backlight dims to a fifth of the brightness, and
 when it goes off. `30s/2m` dims after 30 s and goes off after 2 minutes. `30s/dim` dims after 30 s and stays on,
 readable at a glance (on a desk or a bench), at the cost of some battery. Any key brings it back; with the
-backlight off, that key only turns it on, except PTT, Monitor and Emergency, which act at once.
+backlight off, that key only turns it on, except PTT, Monitor, Monitor (hold) and Emergency, which act at once.
 
 The backlight also comes on for what needs you:
 
@@ -75,8 +78,12 @@ The backlight also comes on for what needs you:
 ## Battery saver
 
 **Settings > Power saving > Battery saver** puts the receiver to sleep on an idle FM channel. After 10 s without activity the
-receiver sleeps and wakes for 100 ms at a time to listen. Any signal in a listening window wakes it fully. It is off
-by default.
+receiver sleeps and wakes for 100 ms at a time to listen. It is off by default.
+
+A carrier heard during a listening window keeps the receiver awake so it can check the channel's RX tone. With
+squelch set to Open, the saver uses the default squelch level to detect a carrier. A weaker call can be missed
+while the receiver is cycling. A carrier with the wrong tone or no tone keeps the receiver awake with the speaker
+muted and can use more battery. The idle delay starts again when the carrier clears.
 
 These stop the battery saver:
 

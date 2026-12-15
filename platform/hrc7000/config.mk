@@ -10,6 +10,10 @@ ifeq ($(origin CONFIG_DMR_IP_GATEWAY)$(CONFIG_DMR_IP_GATEWAY),command linen)
 CONFIG_NET_PPP ?= n
 endif
 CONFIG_NET_PPP ?= $(if $(and $(filter y,$(CONFIG_HOSTLINK)),$(filter y,$(CONFIG_DMR))),y,n)
+# Link time optimization on our sources and the third-party code (about 49 KB smaller). The files the linker
+# script places in SRAM by file name stay out of it (platform.mk HRC_RAM_BY_FILE). LTO=0 builds the plain way
+LTO ?= 1
+LTO_3P ?= 1
 # TCP connections (core/net/tcp.h, 4 elsewhere): about 1.5 KB of RAM each across TCP, HTTP and rigctld, and RAM is the
 # limit on these radios. Three hold a browser's two and rigctld (TIME_WAIT slots are reused)
 TCP_CONNS ?= 3

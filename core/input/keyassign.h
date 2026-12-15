@@ -47,17 +47,27 @@ typedef enum {
 	KEYFN_BACK,		// ordinary Back; long press follows the normal Home navigation
 	KEYFN_YSF_ROOMS,	// the Rooms page (CONFIG_YSF; on a YSF channel)
 	KEYFN_KNOB_ZONE,	// the encoder on Home steps zones, and back (a radio with an encoder; not saved)
-	KEYFN_SELECTOR_TOGGLE,	// the knob's next job on Home: Channel, Volume, Zone (a radio with an encoder)
+	KEYFN_SELECTOR_TOGGLE,	// the knob's next job on Home: Channel, Volume, Zone, Talkgroup (a radio with an encoder)
 	KEYFN_SATELLITE,	// Tools > Satellite, or the live screen while tracking (CONFIG_SATELLITE_TLE)
 	KEYFN_QUICK,		// quick settings, as the QUICK key's press (a press only: a held QUICK is the key lock)
 	KEYFN_OK,		// OK, as the OK key: a press is OK, a hold a held OK
+	KEYFN_TG_NEXT,		// DMR: the next talkgroup of the channel's list, a talk target for now (ADR 010 D1)
+	KEYFN_TG_PREV,		// DMR: the previous one
+	KEYFN_TALKAROUND,	// toggle transmit on the repeater output
+	KEYFN_REPEATER_REVERSE,	// toggle swapped FM repeater frequencies and tones
+	KEYFN_SAY_AGAIN,	// voice prompts: the last prompt again; stops one that plays (CONFIG_VOICE_PROMPTS)
+	KEYFN_SAY_STATUS,	// voice prompts: the channel, the mode and the battery
+	KEYFN_MONITOR_HOLD,	// the squelch (FM) or digital monitor on while held, raw edges (press only)
+	KEYFN_SPLIT,		// a duplex channel's repeat, talkaround, reverse in turn, for now (radio-features.md 6.3)
+	KEYFN_YSF_DGID_UP,	// YSF: the next DG-ID, 99 wraps to 0 (CONFIG_YSF; on a YSF channel)
+	KEYFN_YSF_DGID_DOWN,	// YSF: the previous DG-ID, 0 wraps to 99
 	KEYFN_COUNT
 } keyfn_t;
 
 // fn may go in a press (hold false) or long press slot
 bool keyassign_allowed(uint8_t fn, bool hold);
 // The same for a home key (board.home_keys): its arrow sends a press and a long press, never raw edges, so the
-// functions held for as long as the key is (Monitor, Tone burst) can't go there
+// functions held for as long as the key is (Monitor, Monitor (hold), Tone burst) can't go there
 bool keyassign_home_allowed(uint8_t fn, bool hold);
 // The input action a function sends (ACT_NONE for Default and Nothing)
 uint8_t keyassign_action(uint8_t fn);

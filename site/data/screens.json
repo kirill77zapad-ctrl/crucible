@@ -34,6 +34,24 @@
     "STUB_ENTRY"
    ]
   },
+  "home_keys": {
+   "group": "home",
+   "needs": [
+    "HOME_KEYS"
+   ]
+  },
+  "home_dial": {
+   "group": "home",
+   "needs": [
+    "HOME_KEYS"
+   ]
+  },
+  "home_jump": {
+   "group": "home",
+   "needs": [
+    "HOME_KEYS"
+   ]
+  },
   "home_fm": {
    "group": "home",
    "needs": [
@@ -132,7 +150,19 @@
    "group": "home",
    "needs": []
   },
+  "home_heard": {
+   "group": "home",
+   "needs": [
+    "HEARD_LIST"
+   ]
+  },
   "home_reply": {
+   "group": "home",
+   "needs": [
+    "DMR"
+   ]
+  },
+  "home_talkgroup_for_now": {
    "group": "home",
    "needs": [
     "DMR"
@@ -238,6 +268,24 @@
     "DMR"
    ]
   },
+  "rx_group_elsewhere": {
+   "group": "calls",
+   "needs": [
+    "DMR"
+   ]
+  },
+  "rx_group_elsewhere_reply0": {
+   "group": "calls",
+   "needs": [
+    "DMR"
+   ]
+  },
+  "rx_group_talk_target": {
+   "group": "calls",
+   "needs": [
+    "DMR"
+   ]
+  },
   "incoming-call": {
    "group": "calls",
    "needs": [
@@ -294,6 +342,18 @@
    "group": "messages",
    "needs": [
     "DMR_SMS"
+   ]
+  },
+  "aprs_sent": {
+   "group": "messages",
+   "needs": [
+    "APRS_SENT"
+   ]
+  },
+  "aprs_sent_view": {
+   "group": "messages",
+   "needs": [
+    "APRS_SENT"
    ]
   },
   "message_view": {
@@ -360,6 +420,18 @@
    "group": "tools",
    "needs": [
     "TONE_SEARCH"
+   ]
+  },
+  "mode_search": {
+   "group": "tools",
+   "needs": [
+    "MODE_SEARCH"
+   ]
+  },
+  "mode_search_found": {
+   "group": "tools",
+   "needs": [
+    "MODE_SEARCH"
    ]
   },
   "tools_zone_offer": {
@@ -595,7 +667,35 @@
     "SCAN"
    ]
   },
+  "scan_last_empty": {
+   "group": "channels",
+   "needs": [
+    "SCAN",
+    "UI_SETTINGS"
+   ]
+  },
+  "scan_last_caller": {
+   "group": "channels",
+   "needs": [
+    "SCAN",
+    "UI_SETTINGS",
+    "DMR"
+   ]
+  },
   "home_dual": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH"
+   ]
+  },
+  "home_dual_aes": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "DMR_AES"
+   ]
+  },
+  "home_dual_rx_a": {
    "group": "home",
    "needs": [
     "DUAL_WATCH"
@@ -685,6 +785,12 @@
     "DUAL_WATCH"
    ]
   },
+  "home_dual_tx_large_text": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH"
+   ]
+  },
   "home_dual_two_rx_large_text": {
    "group": "home",
    "needs": [
@@ -719,6 +825,18 @@
    "group": "tools",
    "needs": []
   },
+  "tools_more": {
+   "group": "tools",
+   "needs": [
+    "MENU_GRID"
+   ]
+  },
+  "tools_list": {
+   "group": "tools",
+   "needs": [
+    "MENU_GRID"
+   ]
+  },
   "tools": {
    "group": "tools",
    "needs": []
@@ -727,6 +845,12 @@
    "group": "tools",
    "needs": [
     "HOTSPOT"
+   ]
+  },
+  "dstar_heard": {
+   "group": "tools",
+   "needs": [
+    "DSTAR"
    ]
   },
   "hotspot_cooling": {
@@ -751,6 +875,12 @@
    "group": "tools",
    "needs": [
     "HOTSPOT_YSF"
+   ]
+  },
+  "hotspot_dstar": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_DSTAR"
    ]
   },
   "hotspot_calls": {
@@ -796,6 +926,12 @@
    ]
   },
   "satellite": {
+   "group": "tools",
+   "needs": [
+    "SATELLITE_TLE"
+   ]
+  },
+  "satellite_before": {
    "group": "tools",
    "needs": [
     "SATELLITE_TLE"
@@ -867,6 +1003,12 @@
     "RSSI_GRAPH"
    ]
   },
+  "settings_more": {
+   "group": "settings",
+   "needs": [
+    "MENU_GRID"
+   ]
+  },
   "settings": {
    "group": "settings",
    "needs": [
@@ -889,6 +1031,13 @@
    "group": "settings",
    "needs": [
     "UI_SETTINGS"
+   ]
+  },
+  "scan_display": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "SCAN"
    ]
   },
   "settings_advanced": {
@@ -938,6 +1087,13 @@
    "needs": [
     "DMR",
     "MIC_AUTO"
+   ]
+  },
+  "settings_number_keys": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "HOME_KEYS"
    ]
   },
   "settings_keys_hold": {
@@ -990,6 +1146,21 @@
    "needs": [
     "VOLUME_BAR"
    ]
+  },
+  "volume_bar_ab": {
+   "group": "home",
+   "needs": [
+    "VOLUME_BAR"
+   ],
+   "knobs": 2
+  },
+  "volume_bar_ab_dual": {
+   "group": "home",
+   "needs": [
+    "VOLUME_BAR",
+    "DUAL_WATCH"
+   ],
+   "knobs": 2
   },
   "factory_reset": {
    "group": "settings",
@@ -1103,6 +1274,12 @@
    "group": "settings",
    "needs": [
     "P25_PARROT"
+   ]
+  },
+  "p25_rx_smoothing": {
+   "group": "settings",
+   "needs": [
+    "P25_RX_SMOOTHING"
    ]
   },
   "mic_test": {
@@ -1240,6 +1417,30 @@
    "needs": [
     "DUAL_WATCH",
     "M17"
+   ]
+  },
+  "home_large_rx_m17": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "home_rx_m17_other_can": {
+   "group": "calls",
+   "needs": [
+    "M17"
+   ]
+  },
+  "home_rx_ysf_distance": {
+   "group": "calls",
+   "needs": [
+    "YSF_POSITION"
+   ]
+  },
+  "home_rx_ysf_where": {
+   "group": "calls",
+   "needs": [
+    "YSF_POSITION"
    ]
   },
   "home_dstar": {

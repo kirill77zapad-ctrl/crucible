@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Satellite input and Doppler tracking service; radio tuning remains externally owned.
 #include <string.h>
 #include "satellite/store.h"

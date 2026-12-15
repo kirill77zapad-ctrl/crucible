@@ -23,6 +23,7 @@
 #include "modem/hrc6000/hrc6000.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "modem/hrc_common/hrc6000_dmr.h"
 #include "hrc/hrc_bus.h"
 #include "hrc/i2s_pcm.h"
@@ -35,8 +36,6 @@
 #define UVF_TX_OFFSET_HZ_12K5	0
 #define UVF_TX_OFFSET_HZ_25K		0
 
-// APC DAC value when no calibration is loaded: deliberately very low, never an uncalibrated high drive
-#define UVF_DAC_UNCALIBRATED		300u
 #define UVF_POWER_TOP			0xFFu	// power_to_dac: any level past the last is the top one
 #define DAC_MAX				4095u
 
@@ -88,7 +87,7 @@ static struct {
 	bool asleep;			// rx_sleep(true): receiver off
 	volatile bool afsk;		// APRS AFSK running (afsk_uvf.c): the TIM6 interrupt owns I2C3
 	bool inject;			// FM TX audio from the MCU (fm_tx_inject) instead of the microphone
-	volatile int8_t mic_offset_db;	// hal_radio_t.mic_gain: taken at the next FM TX start, DMR entry or DMR TX start
+	volatile int8_t mic_offset_db, fm_mic_offset_db;	// taken at the next TX start, or at DMR entry
 
 	// DMR per-burst keying (shared with the modem ISRs)
 	volatile bool dmr_armed;	// tx() in DMR mode: TX frequency and drive known
@@ -126,10 +125,10 @@ static uint8_t dmr_mic_gain(void)
 	return hrc6000_mic_gain(hrc_mic_gain_steps(DMR_MIC_LEVEL, mic_input_steps), r.mic_offset_db);
 }
 
-// FM's: the same, on FM_MIC_GAIN
+// FM uses its own baseline and the manual offset, independent of DMR Mic AGC
 static uint8_t fm_mic_gain(void)
 {
-	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), r.mic_offset_db);
+	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), r.fm_mic_offset_db);
 }
 
 static I2C_HandleTypeDef i2c3;
@@ -333,47 +332,23 @@ static void rx_supply(bool on, bool uhf)
 	PIN_WRITE(PIN_RX_VHF_5V, on && !uhf);
 }
 
-static int32_t lerp(int32_t a, int32_t b, uint16_t per_mille)
-{
-	return a + (b - a) * (int32_t)per_mille / 1000;
-}
-
-// Board power level -> DAC value from the four calibrated curves (hardware-dm1701.md 7, the radio's fractions)
 // The PA drive set over the debug link for the next transmission (power calibration; hal_radio_t.tx_drive), 0 = the
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
+// An FM transmission's top level drive at its frequency (hal_radio_t.tx_drive_top), 0 otherwise
+static volatile uint16_t fm_top;
 
+// Board power level -> DAC value from the four calibrated curves (power_uvf.h)
 static uint32_t power_to_dac(const uvf_cal_point_t *cal, uint8_t level, bool uhf)
 {
-	const uint16_t *f = uvf_variant.frac[uhf ? 1 : 0];
-	int32_t vl = cal->power_dac[0], lo = cal->power_dac[1], mid = cal->power_dac[2], hi = cal->power_dac[3];
-	int32_t v;
-	if (uvf_variant.power5 != NULL) {
-		const uvf_power_band_t *p = &uvf_variant.power5[uhf ? 1 : 0];
-		switch (level) {
-		case 0:
-		case 1: v = p->low[level]; break;
-		case 2: v = lerp(vl, lo, p->frac[0]); break;
-		case 3: v = lerp(lo, mid, p->frac[1]); break;
-		default: v = hi; break;
-		}
-		return (uint32_t)v > DAC_MAX ? DAC_MAX : (uint32_t)v;
-	}
-	switch (level) {
-	case 0: v = vl > 160 ? vl - 160 : 0; break;
-	case 1: v = vl; break;
-	case 2: v = lerp(vl, lo, f[0]); break;
-	case 3: v = lerp(vl, lo, f[1]); break;
-	case 4: v = lo; break;
-	case 5: v = mid; break;
-	case 6: v = lerp(mid, hi, f[2]); break;
-	case 7: v = lerp(mid, hi, f[3]); break;
-	default: v = hi; break;
-	}
-	if (v < 0) {
-		v = 0;
-	}
-	return (uint32_t)v > DAC_MAX ? DAC_MAX : (uint32_t)v;
+	const uvf_power_band_t *p = uvf_variant.power5 != NULL ? &uvf_variant.power5[uhf ? 1 : 0] : NULL;
+	return uvf_level_drive(cal->power_dac, p, uvf_variant.upper[uhf ? 1 : 0], level);
+}
+
+uint16_t uvf_level_dac(uint32_t hz, uint8_t level)
+{
+	uvf_cal_point_t cal;
+	return uvf_cal_at(hz, &cal) && cal.valid ? (uint16_t)power_to_dac(&cal, level, hz >= UHF_MIN_HZ) : 0xFFFFu;
 }
 
 // --- Helpers ---
@@ -646,6 +621,12 @@ void uvf_rf_dmr_counters(uint32_t *skipped, uint32_t *unarmed, uint32_t *rx_retr
 
 static void dmr_tx_end(void);
 
+#if CONFIG_DMR && CONFIG_AIR
+// The FM copy through the AT1846S: flat to about 2.75 kHz, and to 3.1 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -761, 2381, -8041, 23898, -2859, 1761, -113, 117 };
+const hal_baseband_t uvf_copy = STM32_HRC_BASEBAND(3100u, copy_eq, 8, 3);
+#endif
+
 // The shared DMR glue's view of this board: the modem's interrupt lines are PC0-PC2
 static const stm32_hrc_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
@@ -653,10 +634,10 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 	.ts_service = uvf_rf_dmr_service,
 	.rf_counters = uvf_rf_dmr_counters,
 	.tx_end = dmr_tx_end,
-#if CONFIG_AIR
+#if CONFIG_DMR && CONFIG_AIR
 	// The AT1846S's DMR set-up gives the HR_C6000 the low-frequency baseband with its audio filters off
 	// (hardware-dm1701.md, Air interface)
-	.air_tap = true,
+	.air_tap = &uvf_copy,
 	// P25 and NXDN checked on air both ways on a radio of the family (hardware-dm1701.md, Air interface): the same
 	// chips and code on every one
 	.air_verified = true,
@@ -921,7 +902,7 @@ static void inject_stop(void)
 	if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
 		count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)((e0 | 0x40u) & ~0x06u)));	// the microphone again
 	}
-	count(hrc_set_mic_gain(&r.modem, hrc6000_mic_gain(FM_MIC_GAIN, r.mic_offset_db)));	// at the user's level
+	count(hrc_set_mic_gain(&r.modem, fm_mic_gain()));	// at the user's level
 }
 
 bool uvf_fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
@@ -954,8 +935,6 @@ static void inject_stop(void)
 // oscillator, so receive and transmit move together (uvf_ref_trimmed)
 static volatile int16_t trim_ppb;
 
-#if CONFIG_REF_TRIM
-// Taken at the next tune, so the RF chips' bus stays the radio task's: true asks the core for one
 // The mic ADC gain (4:0xE4) on the mode's level: now in DMR mode or during an FM transmission, else at dmr_enter or
 // the next FM transmission (leaving FM TX always passes through dmr_enter)
 static void mic_input(int8_t steps)
@@ -971,6 +950,8 @@ static void mic_input(int8_t steps)
 #endif
 }
 
+#if CONFIG_REF_TRIM
+// The next tune applies the trim in the radio task.
 static bool ref_trim(int16_t ppb)
 {
 	trim_ppb = ppb;
@@ -1063,18 +1044,24 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	if (band == NULL || !band->tx) {
 		return false;
 	}
+	// Without calibration at the TX frequency there is no drive that gives a known power: no TX, as on every board.
+	// Before fifo_fm: a refusal leaves the receiver's beep path, so the deny tone plays
+	uvf_cal_point_t cal;
+	if (!uvf_cal_at(hz, &cal) || !cal.valid) {
+		return false;
+	}
 	bool uhf = hz >= UHF_MIN_HZ;
-	fifo_fm(false);		// keyed: no beep from the speaker into the microphone
 	if (board.power_count > 0 && power >= board.power_count) {
 		power = (uint8_t)(board.power_count - 1);
 	}
-
-	uvf_cal_point_t cal;
-	bool calibrated = uvf_cal_at(hz, &cal) && cal.valid;
-	uint32_t drive = calibrated ? power_to_dac(&cal, power, uhf) : UVF_DAC_UNCALIBRATED;
+	uint32_t drive = power_to_dac(&cal, power, uhf);
 	if (drive_override != 0u) {
 		drive = drive_override;
 	}
+	if (drive == 0u) {
+		return false;	// rows too far apart for this level here: no drive gives a known power
+	}
+	fifo_fm(false);		// keyed: no beep from the speaker into the microphone
 
 	if (r.mode == RADIO_MODE_DMR) {
 		// Arm only: the receiver stays on the RX frequency (a repeater's slot timing is followed until our first
@@ -1087,10 +1074,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		r.dmr_drive = drive;
 		r.dmr_uhf = uhf;
 		// The burst's key-up points from the cal table at the TX frequency (radio/pa_keyup.h)
-		uint16_t top = calibrated ? (uint16_t)power_to_dac(&cal, UVF_POWER_TOP, uhf) : (uint16_t)drive;
+		uint16_t top = (uint16_t)power_to_dac(&cal, UVF_POWER_TOP, uhf);
 		const pa_keyup_cfg_t *kb = uvf_variant.keyup != NULL ? &uvf_variant.keyup[uhf ? 1 : 0] : &keyup_cfg;
 		// The dead zone's anchor: the calibration's low row
-		uint16_t ref = calibrated ? cal.power_dac[1] : (uint16_t)drive;
+		uint16_t ref = cal.power_dac[1];
 #if CONFIG_DMR
 		pa_keyup_select(kb);
 		r.ku = pa_keyup_plan((uint16_t)drive, top, ref);
@@ -1131,6 +1118,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	count(at1846s_set_state(&r.rf, AT1846S_STATE_FM_TX));
 
 	uvf_backlight_tx(true);	// the TX rate before the PA comes on
+	fm_top = (uint16_t)power_to_dac(&cal, UVF_POWER_TOP, uhf);
 	apc_set(drive);
 	PIN_WRITE(PIN_PA_EN1, true);
 	PIN_WRITE(PIN_PA_BAND, uhf);
@@ -1140,13 +1128,26 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 }
 
 // keep: as in rx_set
+// PTT is up for the sub-audio tail: the microphone off, as for a TX tone, until the tail or the transmission ends
+static bool tail_mic_off;
+
+static void tail_mic(bool off)
+{
+	count(hrc_mic(&r.modem, !off));
+	tail_mic_off = off;
+}
+
 static void tx_end(bool keep)
 {
+	if (tail_mic_off) {
+		tail_mic(false);
+	}
 	if (r.mode == RADIO_MODE_DMR) {
 		dmr_disarm();	// after DMR_EV_TX_DONE this only disarms; before it, the transmission is cut
 		r.rf_isr_dirty = !r.rx_valid;	// rx() below retunes with forced writes; without it, resync here
 		rf_resync();
 	}
+	fm_top = 0u;
 	pa_off();
 	inject_stop();
 	if (r.rx_valid) {
@@ -1181,6 +1182,24 @@ static bool tx_drive(uint16_t drive)
 	}
 	drive_override = drive;
 	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): the APC DAC at once during an FM transmission; the drive stays where the
+// sweep leaves it until the transmission ends
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool sweep_write(uint16_t drive)
+{
+	apc_set(drive);
+	return true;
+}
+
+static bool tx_drive_now(uint16_t drive)
+{
+	return pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
 }
 
 // stm32_hrc_dmr_board_t.tx_end: the burst switch left the AT1846S receiving
@@ -1268,7 +1287,11 @@ static bool tx_tail(bool on)
 	if (!r.tx_on || r.mode != RADIO_MODE_FM) {
 		return false;
 	}
-	return at1846s_tx_tail(&r.rf, on);
+	if (!at1846s_tx_tail(&r.rf, on)) {
+		return false;
+	}
+	tail_mic(on);
+	return true;
 }
 
 // voice_sel selects tone1; with voice_sel left at "nothing" the carrier was unmodulated (gotchas 3.10). high != 0:
@@ -1394,14 +1417,19 @@ static void rx_sleep(bool sleep)
 	}
 }
 
-// SFR only (hal_radio_t.dmr_direct_query): rf_key asks at each burst whether it may key straight from RX
-// Settings > Mic gain as a dB offset (hal_radio_t.mic_gain): only stored, since any task may call; the next FM TX
-// start, DMR entry or DMR TX start writes 0xE4 with it
+// Settings > Mic gain as a dB offset (hal_radio_t.mic_gain): only stored, since any task may call. The next DMR entry
+// or TX start writes the stored offset to the modem
 static void mic_gain(int8_t db)
 {
 	r.mic_offset_db = db;
 }
 
+static void set_fm_mic_gain(int8_t db)
+{
+	r.fm_mic_offset_db = db;
+}
+
+// SFR only (hal_radio_t.dmr_direct_query): rf_key asks at each burst whether it may key straight from RX
 static void dmr_direct_query(bool (*sfr_repeats)(void))
 {
 	r.sfr_repeats = sfr_repeats;
@@ -1456,14 +1484,17 @@ const hal_radio_t uvf_radio = {
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
 	.ref_trim_hz = ref_trim_hz,
+#endif
 	.mic_input = mic_input,
 	.mic_input_db = 3,	// 4:0xE4 moves 3 dB a step
-#endif
 	.dmr_direct_query = dmr_direct_query,
 	.dmr_keying = dmr_keying,
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 	.mic_gain = mic_gain,
+	.fm_mic_gain = set_fm_mic_gain,
 };
 
 void uvf_radio_diag(uvf_radio_diag_t *d)

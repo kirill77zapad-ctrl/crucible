@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The manual install kit (manual.js): which radios get one and where, its README per install route, its files, the
 // tool zip's check against site.json, and the panel and line the page shows, against a small stand-in for the DOM.
 // Run with site/tests/run.sh.
@@ -266,4 +267,17 @@ test("kit line: under a failed install, only where it can help", () => {
 	assert.ok(line.textContent.includes(en["flash.kit.line_title"]) && line.textContent.includes(en["flash.kit.download"]));
 	assert.equal(kit.kitLine(args(NONE)), null);
 	assert.equal(kit.kitLine(args(SERIAL, { firmware: null })), null);
+});
+
+test("kit: power images identify the physical label and pass the manifest option to both commands", () => {
+	const rt = Object.values(radios).find((r) => r.flash.build_options?.some((o) => o.name === "POWER"));
+	const b = brd(rt.id);
+	for (const POWER of ["5w", "10w"]) {
+		const text = kit.kitReadme({ radio: rt, board: b, base: b.id, site: SITE,
+			manifest: { ...manifest(b.id), build_options: { POWER } } });
+		assert.match(text, /output label/);
+		assert.match(text, /Plus marking/);
+		assert.match(text, /--stock and put the radio in update mode before running either command/);
+		assert.equal(text.split(`--option POWER=${POWER}`).length - 1, 4, "both platforms get dry-run and write");
+	}
 });

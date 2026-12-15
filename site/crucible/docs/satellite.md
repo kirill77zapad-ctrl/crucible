@@ -25,11 +25,19 @@ the TLEs are 14 days old.
 
 ## Track a satellite
 
-1. Push **OK**, then **6**, and select **Satellite**.
+1. Push **OK**, **6** and **6** to open **Satellite**.
 2. Select a pass. The list shows the time to the start of each pass. The radio calculates the passes again each
    time you open the list. During the calculation, the radio shows the last list below **Predicting passes**.
 3. Push **OK** to track the pass.
 4. Push **OK** again to stop.
+
+During the pass, the sky plot shows the position of the satellite. The large number shows the elevation of the satellite
+in degrees. On a color display, the label **Elev** is above the number. On the small display, a diamond shows the
+position of the satellite.
+
+Before the satellite rises, the large number is dim and has the label **Max**. It shows the maximum elevation of the
+subsequent pass. If the radio does not know the maximum, the number is negative and shows the elevation of the satellite
+below the horizon.
 
 You can set a key to **Satellite** in **Settings > Keys**. Push that key to open the list of passes from any screen.
 Push **Back** to return. When the radio tracks a satellite, the key opens the Satellite screen again. When you push

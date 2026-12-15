@@ -3,24 +3,17 @@
 // Copyright (c) 2026 David Behnke
 #include "power_levels.h"
 
-// The power levels, per band (power_levels.h, hardware-dm32.md 11.4: set with a wattmeter). The lower four are the same
-// on both bands, the top is the high calibration row. Boards that share this file get the same levels, unmeasured
-static const char *const power_names[] = { "500mW", "1W", "2.5W", "5W", "8W" };
-static const char *const power_names_vhf[] = { "500mW", "1W", "2.5W", "5W", "9W" };
-_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == DM32_POWER_LEVELS &&
-	       sizeof(power_names_vhf) / sizeof(power_names_vhf[0]) == DM32_POWER_LEVELS,
+// Relative levels on both bands. H uses the former 5 W slot, and the end presets mirror L and H until tuned.
+static const char *const power_names[] = { "-L", "L", "M", "H", "H+" };
+_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == DM32_POWER_LEVELS,
 	       "a name for each level of power_levels.h");
-static const board_power_band_t power_bands[] = {
-	{ 136000000u, 174000000u, power_names_vhf },
-	{ 400000000u, 480000000u, power_names },
-};
 
 // docs/ux/information-architecture.md 7.1 (the DM-32 has no top key; SK1 / SK2 are the side keys below the PTT)
 static const keymap_entry_t keymap[] = {
-	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 0 },
-	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 0 },
-	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
-	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 0 },
+	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 'A' },
+	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 'D' },
+	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 'B' },
+	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 'C' },
 	{ KEY_LEFT, ACT_NAV_LEFT, ACT_USER_1, false, true, 0 },
 	{ KEY_RIGHT, ACT_NAV_RIGHT, ACT_USER_4, false, true, 0 },
 	{ KEY_STAR, ACT_QUICK, ACT_QUICK, false, false, '*' },

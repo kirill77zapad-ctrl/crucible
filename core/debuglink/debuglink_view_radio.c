@@ -10,8 +10,10 @@
 #include "air/air_softmodem.h"
 #endif
 #include "board.h"
+#include "crash/crash.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
+#include "radio/speaker_out.h"
 #include "radio/beep.h"
 #include "radio/spk_aux.h"
 #include "radio/vibe.h"
@@ -29,6 +31,7 @@
 #include "radio/digital_agc.h"
 #include "dmr/sfr.h"
 #include "input/input.h"
+#include "ui/ui.h"
 #if CONFIG_KEY_ASSIGN
 #include "input/keyassign.h"
 #include "codeplug/codeplug.h"
@@ -80,14 +83,25 @@ void debuglink_view_audio(dl_text_t *t)
 			dagc_rx((manual & SETTINGS_AGC_RX_MANUAL) != 0, stored, board.rx_agc_default_db));
 	}
 #endif
+#if CONFIG_P25_RX_SMOOTHING
+	dl_text(t, "voice.rx_smooth_p25=%u\n", (SETTINGS_FIELD(caller_flags) & SETTINGS_P25_RX_SMOOTHING) != 0);
+#endif
 #if CONFIG_P25 && CONFIG_IMBE
 	dl_text(t, "voice.tx_target_p25=%u\n", p25VoiceTxTarget());
 #endif
 #if CONFIG_BEEP
 	beep_stats_t b;
 	beep_get_stats(&b);
-	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.warm=%u\nbeep.warms=%u\nbeep.last=%u\n", (unsigned)b.shared,
-		(unsigned)b.leads, beep_warm_on(), (unsigned)b.warms, (unsigned)b.last);
+	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.tone=%u\nbeep.last=%u\n", (unsigned)b.shared, (unsigned)b.leads,
+		beep_tone_route(), (unsigned)b.last);
+	if (beep_tone_route()) {
+		dl_text(t, "beep.lead_ms=%u\n", (unsigned)beep_tone_lead_ms());
+	}
+	// 0: no amplifier hang, and no beep.warm (a speaker test then has no cold start to wait for)
+	dl_text(t, "beep.hang_s=%u\n", beep_has_hang() ? (unsigned)board.audio->speaker_hang_s : 0u);
+	if (beep_has_hang()) {
+		dl_text(t, "beep.warm=%u\nbeep.warms=%u\n", beep_warm_on(), (unsigned)b.warms);
+	}
 	radio_settings_t rs;	// the features section is full: the Sound tones' switches go here
 	radio_get_settings(&rs);
 	dl_text(t, "beep.tones_off=%u\n", rs.tones_off);
@@ -138,8 +152,8 @@ void debuglink_keyrun_service(void)
 		keyrun_restart = false;
 		keyrun_reattach = false;
 		hal_delay_ms(KEYRUN_RESTART_DELAY_MS);	// the reply on its way
-		if (board.system != NULL && board.system->reboot != NULL && radio_get_state() != RS_TX) {
-			(void)board.system->reboot(HAL_REBOOT_NORMAL);
+		if (radio_get_state() != RS_TX) {
+			(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_KEYRUN);
 		}
 	}
 	if (keyrun_reattach) {
@@ -247,6 +261,14 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	if (v->volume_src == RVOL_NONE && v->volume_knob >= 0) {
 		dl_text(t, "volume.knob=%d\n", v->volume_knob);
 	}
+#if CONFIG_SPEAKER_SELECT
+	// The speakers besides the body one (radio/speaker_out.h): what this radio has and which of them play. Sent only
+	// where it has any, so the reply keeps its room on every other radio
+	uint8_t spk_have = speaker_out_available();
+	if (spk_have != 0) {
+		dl_text(t, "speaker.have=%u\nspeaker.outputs=%u\n", spk_have, radio_speaker_out());
+	}
+#endif
 #if CONFIG_BEEP
 	beep_stats_t b;
 	beep_get_stats(&b);
@@ -275,8 +297,14 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 #if CONFIG_MDC1200
 	dl_text(t, "set.mdc_id=%u\nset.mdc_when=%u\nset.mdc_roger=%u\n", s.fm_mdc_id, s.fm_mdc_when, s.fm_mdc_roger);
 #endif
-	// The step in effect (the UI's setting or the SETTING op's) and whether the board's audio path takes it
-	dl_text(t, "set.mic_gain=%u\nset.mic_gain_board=%u\n", radio_mic_gain(), mic_gain_on_board());
+#if CONFIG_VOICE_PROMPTS
+	dl_text(t, "set.voice_level=%u\nset.voice_phonetic=%u\n", s.voice_level, s.voice_phonetic);
+#endif
+	// Report the effective step and the gain hook for the selected mode.
+	bool fm_gain = v->ch.mode == RADIO_MODE_FM;
+	dl_text(t, "set.mic_gain=%u\nset.mic_gain_board=%u\n",
+		fm_gain ? radio_fm_mic_gain() : radio_mic_gain(),
+		fm_gain ? fm_mic_gain_on_board() : mic_gain_on_board());
 	if (s.reply_s <= 30) {
 		dl_text(t, "set.reply_s=%u\n", s.reply_s);
 	} else {
@@ -339,6 +367,10 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case DL_SETTING_MDC_WHEN: if (v > SETTINGS_MDC_WHEN_MASK) return false; s->fm_mdc_when = (uint8_t)v; break;
 	case DL_SETTING_MDC_ROGER: if (v > 1) return false; s->fm_mdc_roger = v != 0; break;
 #endif
+#if CONFIG_VOICE_PROMPTS
+	case DL_SETTING_VOICE_LEVEL: if (v > SETTINGS_VOICE_LEVEL) return false; s->voice_level = (uint8_t)v; break;
+	case DL_SETTING_VOICE_PHONETIC: if (v > 1) return false; s->voice_phonetic = v != 0; break;
+#endif
 #if CONFIG_SQL_TONE_HOLD
 	case DL_SETTING_TONE_HOLD: if (v > RADIO_TSQ_MANUAL) return false; s->tone_hold = (uint8_t)v; break;
 	// The manual floors: dBm as two's complement, or 0 = not set
@@ -356,6 +388,7 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 // SCAN's own command after the radio_scan_cmd_t ones: dual watch selects A (0) or B (1), the pair kept. The UI follows
 // (view.dual_sel), and the channel, zone and VFO requests then act on that one
 #define DL_SCAN_DUAL_SELECT	7u
+#define DL_SCAN_DUAL_VFO	8u	// dual watch of VFO A and VFO B, A selected
 
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 {
@@ -371,6 +404,14 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 				return DL_ST_UNAVAILABLE;	// not built, or the watch is off
 			}
 			radio_req_dual(ref, a[1]);
+			return DL_ST_OK;
+		}
+		if (len >= 1 && a[0] == DL_SCAN_DUAL_VFO) {
+			if (!CONFIG_DUAL_WATCH) {
+				return DL_ST_UNAVAILABLE;
+			}
+			const radio_dual_ref_t vfos[2] = { { true, 0, 0 }, { true, 0, 1 } };
+			radio_req_dual(vfos, 0);
 			return DL_ST_OK;
 		}
 		if (len < 1 || a[0] > RSCAN_TOGGLE) {
@@ -449,6 +490,19 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 #else
 		return DL_ST_UNAVAILABLE;
 #endif
+	case DL_OP_VOICE_SAY:
+		// u8 radio_say_t (0 Say again, 1 Say status, 2 a key), then for 2 the key's hash, u32 little-endian: the
+		// radio task builds and plays it as from the key actions (radio_req_say; voice-prompts.md 10)
+		if (len < 1 || a[0] > RADIO_SAY_KEY || (a[0] == RADIO_SAY_KEY && len < 5)) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_VOICE_PROMPTS
+		radio_req_say(a[0], a[0] == RADIO_SAY_KEY ? (uint32_t)a[1] | (uint32_t)a[2] << 8 | (uint32_t)a[3] << 16 |
+							       (uint32_t)a[4] << 24 : 0u);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
 	case DL_OP_VOICE_CAPTURE:
 		// u8: capture the next n voice frames received (0 stops), the voice_cap view shows them
 		if (len < 1) {
@@ -508,7 +562,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		    p.tx_dst > (p.unit_call ? 0xFFFFFFu : 0xFFFFu)) {
 			return DL_ST_BAD_ARG;
 		}
-		radio_req_p25_settings(&p);
+		radio_req_p25_settings(&p, radio_p25_settings(NULL, false), 0);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -536,7 +590,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (n.unit_id > RADIO_NXDN_UNIT_MAX) {
 			return DL_ST_BAD_ARG;
 		}
-		radio_req_nxdn_settings(&n);
+		radio_req_nxdn_settings(&n, radio_nxdn_settings(NULL, false), 0);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -555,7 +609,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		}
 #if CONFIG_YSF
 		radio_ysf_settings_t y;
-		radio_ysf_settings(&y);
+		uint32_t target = radio_ysf_settings(&y, false);
 		y.tx_dgid = a[0];
 		y.rx_dgid = a[1];
 		y.temp_chan = 0;	// the DG-IDs given are in force at once: a quick DG-ID on a channel goes
@@ -570,7 +624,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (len >= 3)
 			air_softmodem_adapt_off = a[2];	// (without the options there is nothing to turn off)
 #endif
-		radio_req_ysf_settings(&y);
+		radio_req_ysf_settings(&y, target, 0);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -600,7 +654,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			}
 			m.dest[i - 2] = (char)a[i];
 		}
-		radio_req_m17_settings(&m);
+		radio_req_m17_settings(&m, radio_m17_settings(NULL, false), 0);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -625,6 +679,8 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		case VFO_COPY_OK:
 			return DL_ST_OK;
 		case VFO_COPY_NO_MODE:
+		case VFO_COPY_NO_RATE:
+		case VFO_COPY_CHANNEL_TYPE:
 		case VFO_COPY_OUT_OF_BAND:
 			return DL_ST_REFUSED;
 		default:
@@ -791,10 +847,26 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			if (v > MIC_GAIN_STEPS) {
 				return DL_ST_BAD_ARG;
 			}
-			if (!mic_gain_available()) {
-				return DL_ST_UNAVAILABLE;
+			channel_t ch;
+			radio_get_channel_profile(&ch);
+			if (ch.mode == RADIO_MODE_FM) {
+				if (!fm_mic_gain_on_board()) {
+					return DL_ST_UNAVAILABLE;
+				}
+				radio_set_fm_mic_gain((uint8_t)v);
+			} else {
+				if (!mic_gain_available()) {
+					return DL_ST_UNAVAILABLE;
+				}
+				radio_set_mic_gain((uint8_t)v);
 			}
-			radio_set_mic_gain((uint8_t)v);
+			return DL_ST_OK;
+		}
+		if (a[0] == DL_SETTING_BRIGHTNESS) {	// not stored: a test holds a level, the user's setting stays
+			if (v != 0 && (v < 10 || v > 100)) {
+				return DL_ST_BAD_ARG;
+			}
+			ui_brightness_override((uint8_t)v);
 			return DL_ST_OK;
 		}
 		// As the mic gain: the UI stores them, this sets them in RAM only
@@ -857,6 +929,20 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			radio_set_settings(&s);
 			return DL_ST_OK;
 		}
+#if CONFIG_SPEAKER_SELECT
+		if (a[0] == DL_SETTING_HANDSET_SPK) {
+			// RAM only, as the brightness override is: a test switches the speaker and the user's setting stays.
+			// radio_set_speaker_out masks the set, so a radio without the speaker answers unavailable instead
+			if (v > 1) {
+				return DL_ST_BAD_ARG;
+			}
+			if (speaker_out_available() == 0) {
+				return DL_ST_UNAVAILABLE;
+			}
+			radio_set_speaker_out(v != 0 ? SPK_OUT_HANDSET : 0u);
+			return DL_ST_OK;
+		}
+#endif
 		if (a[0] == DL_SETTING_GPS) {
 			// Stored and applied as the menu does (ui_svc_apply): the module's power and the position source
 			if (v > 1) {
@@ -897,6 +983,9 @@ void debuglink_view_scan(const radio_view_t *v, dl_text_t *t)
 {
 	static const char *const kinds[] = { "same", "change" };
 	dl_text(t, "scan.built=%u\n", CONFIG_SCAN);
+#if CONFIG_SCAN
+	dl_text(t, "scan.heard_number=%u\n", v->scan_heard.number);
+#endif
 	for (uint8_t k = 0; k < 2; k++) {
 		const radio_scan_time_t *st = &v->scan_t[k];
 		dl_text(t, "scan.t_%s=%u/%u/%u/%lu/%lu\n", kinds[k], st->n, st->stop_ms, st->stop_max_ms,

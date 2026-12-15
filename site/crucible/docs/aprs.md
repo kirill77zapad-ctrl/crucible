@@ -7,7 +7,7 @@ order: 10
 requires: APRS
 summary: Send and receive APRS positions and messages, and use the GPS.
 ---
-APRS sends your position and short messages. Push **OK**, **6** and **8** to open the APRS page. The callsign is the
+APRS sends your position and short messages. Push **OK**, **6** and **4** to open the APRS page. The callsign is the
 first word of the radio name.
 <!-- spec: docs/spec/aprs.md -->
 
@@ -41,6 +41,27 @@ The radio sends positions to a DMR gateway ID. The default gateway is 310999.
 
 The radio decodes APRS on the APRS frequency in FM. **Stations heard** shows the stations. A message to you shows
 for about 8 s, and the radio sends an acknowledgment.
+
+## Sent messages
+<!-- requires: APRS_SENT -->
+
+**Messages > APRS sent** shows the last four APRS messages that you sent. Push **OK** on a message to see all of its
+text. The radio removes the list when you turn it off.
+
+| Status | What it means |
+|---|---|
+| **Waiting to send** | The radio did not transmit the message yet. |
+| **Waiting for ACK** | The radio transmitted the message. It waits for an acknowledgment. |
+| **Acknowledged** | The other station received the message. |
+| **No ACK** | The radio transmitted the message, but it received no acknowledgment. |
+| **Rejected** | The other station did not accept the message. |
+| **Replaced** | You sent a new message before the acknowledgment. The radio stopped the transmissions of this one. |
+| **Sent** | The radio transmitted a message that does not request an acknowledgment. |
+| **Not sent** | The radio could not transmit the message. |
+
+Stay on the APRS frequency in FM after you send a message. On other channels, the radio cannot receive the
+acknowledgment. Then the status becomes **No ACK**, although the other station possibly has the message.
+<!-- spec: docs/spec/aprs.md#412-messages-sent-config_aprs_sent -->
 
 ## iGate
 <!-- requires: APRS_IGATE -->
@@ -78,8 +99,11 @@ warning: the radio does not transmit on it.
 **Settings > Location** has these rows:
 
 - **GPS**: on or off.
-- **Position source**: **Auto** uses the GPS, then the fixed position.
+- **Position source**: **Auto** uses fresh GPS coordinates, then fresh computer coordinates, then the fixed position.
 - **Fixed position**: a latitude and a longitude, or a grid square.
+- **Fix beep** is off by default. On a radio with GPS, set it to **On** before you turn the radio off.
+  When you turn the radio on again, it gives one beep at the first GPS fix. During a call, the beep waits
+  until the radio is idle. To change its volume, use **Settings > Sound > Tone volume**.
 
 Not all radios have a GPS module, and not all versions of one model have it. {{boards/dm32}} has a module. Some
 versions of {{boards/db25d}}, {{boards/md9600}} and {{boards/mduv380}} have a module. Other versions do not.

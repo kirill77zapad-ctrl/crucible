@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // NXDN conventional voice (docs/spec/nxdn.md): the frame and its channels, the framer's table for the mode, and a
 // voice call on top of them. Section numbers are NXDN TS 1-A's (Common Air Interface) unless another part is named.
 //
@@ -15,6 +16,7 @@
 #include <stdint.h>
 
 #include "../air/air_framer.h"
+#include "../config.h"
 #include "../fec/conv.h"
 
 // ── The frame (4.4) ──
@@ -238,7 +240,16 @@ typedef struct {
 	uint8_t sf[NXDN_SACCH_MSG_BYTES];
 	uint8_t sf_parts;		// bit k: part k is in
 	int8_t sf_next;			// the part expected next, -1 none
+	// A superframe's VCALL that differs from the call's, kept until a second one confirms it: the four SACCH parts carry
+	// only a 6-bit CRC each, so one in about 64 corrupted parts passes, where a FACCH1's 12-bit CRC replaces the VCALL
+	// at once
+	nxdn_vcall_t sf_vcall;
+	bool sf_vcall_seen;
+	uint8_t ran_next;		// a SACCH's RAN other than the call's, + 1, until the next SACCH confirms it (0: none)
 	uint16_t scramble_key;		// zero disables NXDN scramble decryption
+#if CONFIG_NXDN_SCRAMBLER
+	int8_t scramble_part;		// the last frame's CRC-checked superframe position on the call's RAN, -1 none
+#endif
 	nxdn_call_stats_t stats;
 } nxdn_call_rx_t;
 

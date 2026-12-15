@@ -12,11 +12,10 @@
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
 	.power_names = power_names,
-	.power_bands = power_bands,
-	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
-	.power_default = 1,	// 1 W
+	.power_default = 1,	// L
 	// Digital AGC defaults (radio/digital_agc.h; docs/crucible/adr/003-digital-agc.md)
 	.rx_agc_default_db = -30,
+	.p25_rx_smoothing_default = true,
 	.tx_level_default_db = -30,	// -26 before the AMBE path removed the mic's DC (ADR 003, revision 1)
 	.sql_tone_hold_default = true,	// Experimental squelch On: a repeater's tone holds through fades (u111, 2026-12-03)
 	.display = &dm32_display,
@@ -42,7 +41,7 @@
 	.vocoder = &hrc_vocoder,
 #if CONFIG_AIR
 	.air = &hrc_air,		// the physical layer and the receive copy (modem-hrc7000.md 10)
-	.baseband = &hrc_baseband,
+	.baseband = &dm32_copy,	// the receive copy with its measured inverse (radio_dm32.c)
 #endif
 #endif
 #if CONFIG_APRS_AFSK

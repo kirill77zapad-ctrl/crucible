@@ -26,18 +26,14 @@
 
 // The YSF settings (RAM only, reset at start-up): the VFO's, and the shape of what is in force
 typedef struct {
+	uint16_t temp_chan;	// stored channel whose DG-IDs both use temp_dgid for now (0: none)
+	uint16_t temp_voice_chan;	// stored channel whose voice mode uses temp_voice for now (0: none)
 	uint8_t tx_dgid;	// 0..99
 	uint8_t rx_dgid;	// 0..99; 0 hears every DG-ID
 	uint8_t voice;		// ysf_cp_voice_t: what PTT sends (VW kept here in a build without it, sent as DN)
 	bool narrow;		// half deviation (ADR 005 5)
-	// A stored channel's DG-ID for now (quick settings): both ways on channel temp_chan while it is in use; another
-	// channel taken drops it. 0: none
-	uint16_t temp_chan;
+	// Quick overrides end when the radio leaves the channel. Either can be set independently.
 	uint8_t temp_dgid;
-	// A stored channel's voice mode for now (quick settings box 6): on channel temp_voice_chan while it is in use, in
-	// place of its stored mode; another channel taken, or the stored mode chosen again, drops it. 0: none. Kept apart
-	// from the DG-ID's, so neither drops the other
-	uint16_t temp_voice_chan;
 	uint8_t temp_voice;	// ysf_cp_voice_t
 } radio_ysf_settings_t;
 
@@ -64,6 +60,14 @@ typedef struct {
 	uint16_t fit;		// what the board's provider gives YSF (AIR_FIT_*), 0: nothing
 	char src[RADIO_YSF_CALL_LEN + 1];	// the caller, "" not known yet
 	char src_rid[RADIO_YSF_RID_LEN + 1];	// the caller's radio ID, "" not known yet
+#if CONFIG_YSF_POSITION
+	// The caller's position (ysf.md 4.5): lat and lon in 1e-7 degree, and from ours, when we have one, how far and
+	// which way (degrees true)
+	bool pos, range;
+	uint16_t bearing;
+	int32_t lat, lon;
+	uint32_t dist_m;
+#endif
 } radio_ysf_view_t;
 
 // Counters for the debug link
@@ -111,8 +115,10 @@ uint32_t radio_ysf_fit(void);
 // A channel read from the codeplug, as the radio runs it: a live YSF channel (kind 0x67) becomes RADIO_MODE_YSF where
 // the board carries YSF and its frequency allows a digital mode. False: left as read (parked)
 bool radio_ysf_take(channel_t *ch);
-void radio_ysf_settings(radio_ysf_settings_t *out);		// any task
-void radio_ysf_set_settings(const radio_ysf_settings_t *s);	// radio task (RREQ_YSF_SET)
+uint32_t radio_ysf_settings(radio_ysf_settings_t *out, bool saved_vfo);		// copied VFO target, or 0 for defaults
+void radio_ysf_set_settings(const radio_ysf_settings_t *s, bool save_vfo);	// radio task (RREQ_YSF_SET)
+void radio_ysf_memory_settings(const channel_t *ch, uint16_t number, radio_ysf_settings_t *out);
+void radio_ysf_use_vfo_memory(radio_ysf_settings_t *memory, uint32_t target);
 // This radio's RID, a copy (any task; the radio task works it out at init). weak: it comes from the fallback (no
 // usable MCU unique ID); may be NULL
 void radio_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak);

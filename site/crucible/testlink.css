@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 David Behnke */
+/* A test link's page (tools/crucible_testlinks.py): the help page's plates and steps (help.css), one firm action.
+   The test release tag and the status notice come first, so nobody mistakes it for a full release. The Update
+   button is the page's one flame; on a browser that cannot update, it steps back behind the note. */
+.tl-head { padding-bottom: var(--space-3); }
+.tl-kicker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); }
+.tl-kicker .radio-flag { font-size: .8rem; }
+.tl-for { color: var(--muted); font-weight: 600; }
+.tl h1 { overflow-wrap: anywhere; }
+.tl .section { padding-top: var(--space-4); padding-bottom: var(--space-4); }
+.tl-status .notice { max-width: var(--measure); }
+.tl-facts .hx-facts { max-width: var(--measure); }
+.tl-facts code { font-size: .88rem; overflow-wrap: anywhere; }
+.tl-action { gap: var(--space-3) var(--space-4); }
+.tl-action .btn-primary { font-size: 1.1rem; padding: .8rem 1.4rem; }
+.tl-action.tl-elsewhere .btn-primary { background: var(--surface); color: var(--text); border-color: var(--border); }
+.tl-device { max-width: var(--measure); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tl-device[hidden] { display: none; }
+.tl-back h2 + p, .tl-back p + h2 { margin-top: var(--space-3); }
+.tl-back h2:not(:first-child) { margin-top: var(--space-5); }
+@media (max-width: 560px) {
+	.tl-action .btn-primary { width: 100%; justify-content: center; text-align: center; }
+}
+.tl h1 .tl-ver { text-transform: none; }

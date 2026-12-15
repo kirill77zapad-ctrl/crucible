@@ -25,6 +25,8 @@ class FakeLink {
 		this.calls = [];
 		this.bands = "136000000-174000000,400000000-480000000";
 		this.viewCalls = 0;
+		this.viewSections = [];
+		this.oldView = false;	// firmware before view 8: bands in the core section
 		this.recordBytes = new Uint8Array(0);
 		this.profiles = [];
 		this.reportedEpoch = 1794545852 - 8 * 86400;
@@ -35,8 +37,12 @@ class FakeLink {
 
 	async request(command, payload) {
 		if (command === 0x09) {
+			assert.ok(payload.length === 1 && (payload[0] === 28 || payload[0] === 0), `view section ${[...payload]}`);
 			this.viewCalls++;
-			const text = new TextEncoder().encode(`section=core\nbands=${this.bands}\n`);
+			this.viewSections.push(payload[0]);
+			const text = new TextEncoder().encode(payload[0] === 28
+				? `section=board\nboard.name=test\n${this.oldView ? "" : `board.bands=${this.bands}\n`}`
+				: `section=core\n${this.oldView ? `bands=${this.bands}\n` : ""}`);
 			const reply = new Uint8Array(5 + text.length);
 			reply[4] = 1;
 			reply.set(text, 5);
@@ -265,4 +271,14 @@ test("protocol v8 and older are not sent the clock", async () => {
 	const link = new FakeLink(8);
 	await pushSatelliteBundle(link, bundle);
 	assert.ok(!link.calls.some((call) => call[0] === 15));
+});
+
+test("reads the bands from the core section before view 8", async () => {
+	const link = new FakeLink();
+	link.bands = "400000000-480000000";
+	link.oldView = true;
+	await assert.rejects(() => pushSatelliteBundle(link, bundle), {
+		translationKey: "tools.satellite.status.single_band",
+	});
+	assert.deepEqual(link.viewSections, [28, 0]);
 });

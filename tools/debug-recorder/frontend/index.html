@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>Crucible Debug Recorder</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="band">
+	<div class="brand">
+		<img class="logo" src="shared/brand/mark.svg" alt="" width="21" height="24">
+		<h1>Crucible Debug Recorder</h1>
+		<p id="sim-note" class="sim" hidden>Simulated radio: no hardware is used.</p>
+	</div>
+	<p class="sub">Records your radio's diagnostics for a support report. It only reads from the radio, and the recording stays on this computer until you save it.</p>
+</header>
+
+<main>
+	<!-- The first view: the controls and the capture panel. The panel sticks within this row only, so the review and
+	     the live values below scroll into view clear of it -->
+	<div class="work">
+	<div class="controls">
+	<section class="card" id="conn-card" aria-labelledby="h-conn">
+		<h2 id="h-conn">1. Connect the radio</h2>
+		<div class="row" id="port-row">
+			<label for="port">Port</label>
+			<select id="port"></select>
+			<button id="refresh" type="button">Refresh</button>
+		</div>
+		<div class="status-line">
+			<span id="conn-dot" class="dot off" aria-hidden="true"></span>
+			<span class="conn-words"><span id="conn-text" role="status">Not connected.</span> <span id="radio-id" class="muted"></span></span>
+			<button id="connect" type="button" class="primary">Connect</button>
+		</div>
+	</section>
+
+	<section class="card" aria-labelledby="h-rec">
+		<h2 id="h-rec">2. Record</h2>
+		<div class="row">
+			<label for="interval">Sample every</label>
+			<select id="interval">
+				<option value="1000">1 second</option>
+				<option value="2000" selected>2 seconds</option>
+				<option value="5000">5 seconds</option>
+				<option value="10000">10 seconds</option>
+			</select>
+			<button id="start" type="button" class="primary" disabled>Start recording</button>
+			<button id="stop" type="button" class="primary stop" hidden disabled>Stop recording</button>
+		</div>
+		<div class="counters" aria-live="off">
+			<div><span class="big" id="elapsed">00:00:00</span><span class="label">Elapsed</span></div>
+			<div><span class="big" id="samples">0</span><span class="label">Samples</span></div>
+			<div><span class="big" id="markers">0</span><span class="label">Markers</span></div>
+			<div><span class="big" id="restarts">0</span><span class="label">Radio restarts</span></div>
+		</div>
+		<p id="rec-text" class="muted" role="status">Connect the radio, then select Start recording.</p>
+	</section>
+
+	<section class="card" aria-labelledby="h-mark">
+		<h2 id="h-mark">3. Mark what happens</h2>
+		<p class="muted hint" id="mark-hint">Select a marker the moment something happens on the radio.</p>
+				<div class="row wrap marks-row">
+			<button type="button" class="mark" data-label="Screen went blank" disabled>Screen went blank</button>
+			<button type="button" class="mark" data-label="Screen came back" disabled>Screen came back</button>
+			<button type="button" class="mark" data-label="Pressed a key" disabled>Pressed a key</button>
+			<button type="button" class="mark" data-label="Scan stopped" disabled>Scan stopped</button>
+		</div>
+		<form id="mark-form" class="row">
+			<label for="mark-text" class="visually-hidden">Your own marker</label>
+			<input id="mark-text" type="text" maxlength="120" placeholder="Your own marker, for example: pressed Enter" disabled>
+			<button id="mark-add" type="submit" disabled>Add marker</button>
+		</form>
+		<ol id="mark-list" class="marks" aria-label="Markers added"></ol>
+	</section>
+	</div>
+
+	<section class="card capture" aria-labelledby="h-log">
+		<h2 id="h-radio" class="visually-hidden">Radio status</h2>
+		<div class="radio-status" id="radio-status" data-state="unknown" aria-labelledby="h-radio">
+			<span class="rs-state" id="rs-state">No current status</span>
+			<span class="rs-detail" id="rs-mode"></span>
+			<span class="rs-detail" id="rs-freq"></span>
+			<span class="rs-detail" id="rs-caller"></span>
+			<span class="rs-detail" id="rs-signal"></span>
+			<span class="rs-why muted" id="rs-why">Connect the radio and start a recording to see what it does.</span>
+		</div>
+		<p id="rs-announce" class="visually-hidden" role="status" aria-live="polite"></p>
+		<div class="log-head">
+			<h2 id="h-log">Capture log</h2>
+			<button id="log-jump" type="button" disabled>Following the latest</button>
+		</div>
+		<p id="log-note" class="muted log-note" hidden></p>
+		<ol id="log" class="log" role="log" aria-live="off" aria-labelledby="h-log" tabindex="0"></ol>
+		<p id="log-empty" class="muted log-empty">Samples, markers and connection changes show here while recording.</p>
+	</section>
+	</div>
+
+	<section class="card" id="export-card" aria-labelledby="h-exp" hidden>
+		<h2 id="h-exp">4. Review and save</h2>
+		<p>The file holds what is shown below and nothing else. Save it, then attach it to your support report yourself. This app sends nothing anywhere.</p>
+		<pre id="summary" class="summary" tabindex="0"></pre>
+		<details>
+			<summary>Values the recording may hold</summary>
+			<div id="allowed" class="allowed"></div>
+		</details>
+		<div class="row">
+			<button id="save" type="button" class="primary">Save recording…</button>
+			<button id="discard" type="button">Discard recording</button>
+		</div>
+		<p id="save-text" class="muted" role="status"></p>
+	</section>
+	<section class="card live-card" aria-labelledby="h-live">
+		<h2 id="h-live">Live values</h2>
+		<table class="live">
+			<tbody id="live-body"></tbody>
+		</table>
+		<p id="live-errors" class="muted"></p>
+	</section>
+
+</main>
+</body>
+</html>

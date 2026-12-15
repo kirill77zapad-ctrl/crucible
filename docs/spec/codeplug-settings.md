@@ -104,6 +104,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x0007 | Start tone | record | The signaling tone of a transmission's start: outputs and chain (3.3) | `sig_dmr[0]`, `sig_fm[0]`, `sig_hz[0]`, `sig_ms[0]` | Signaling tones in the build (`CONFIG_SIG_TONES`) |
 | 0x0008 | End tone | record | The same for a transmission's end | `sig_dmr[1]`, `sig_fm[1]`, `sig_hz[1]`, `sig_ms[1]` | `CONFIG_SIG_TONES` |
 | 0x0009 | Idle tone | record | The same for a reception's end (no on-air output) | `sig_dmr[2]`, `sig_fm[2]`, `sig_hz[2]`, `sig_ms[2]` | `CONFIG_SIG_TONES` |
+| 0x000A | Number keys | record | What the number keys 1 to 9 do on Home (3.4) | none: each key's own function | Number keys in the build (`CONFIG_HOME_KEYS`) |
 | 0x0100 | Systems | record list | 0x0100-0x01FF: system n's record ([channel-modes.md](channel-modes.md) 7.1) | none (codeplug data) | the system's type built |
 | 0x0200 | System entries | record list | 0x0200-0x02FF: a system's sites, channels and plan rows ([channel-modes.md](channel-modes.md) 7.2) | none | the system's type built |
 | 0x0300 | System secrets | record list | 0x0300-0x03FF: system n's own secret ([channel-modes.md](channel-modes.md) 7.4) | none | the system's type built |
@@ -206,6 +207,15 @@ it had them, and the other five follow):
   or 4 until the record is changed.
 - A record whose key is present holds over the radio's own copy (5.2). The radio writes the whole record when one of
   its fields changes from the menu, and keeps the bytes after the 32nd (4).
+
+### 3.4 The number keys record
+
+18 bytes: one for each of the keys 1 to 9 pressed, in order, then one for each held: a `UI_HOME_FN_*` value
+([ui.md](ui.md) 3), append only. A byte that is missing (a shorter record: 9 bytes are a firmware's from before the
+holds) or past the list reads as the key's own function, the key n's being n pressed and Nothing held. A firmware from
+before the holds writes 9 bytes, so it drops them. Whether the keys
+run functions at all is the radio's own setting (`SETTINGS_HOME_KEYS`), not the codeplug's. The radio writes the
+whole record when the user changes one key.
 
 ## 4. Rules for readers and writers
 

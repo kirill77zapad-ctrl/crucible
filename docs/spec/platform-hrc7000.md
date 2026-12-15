@@ -22,6 +22,12 @@ their level through `hrc_audio_pcm_mic_level`. The first read enables the PCM in
 read, the meter releases the interrupt unless the audio stream still needs it. A board opts in by supplying the
 `hal_power_t.mic_level` hook. [PCM implementation](../../platform/hrc7000/audio_pcm.c)
 
+With `CONFIG_MIC_AUTO` the same meter also serves Mic input auto in FM transmit (`hrc_audio_pcm_fm_mic`, the
+`HRC_FM_MIC_LEVEL` hook for `hal_radio_t.fm_mic_level`; [radio-features.md](radio-features.md) 3.6). The interrupt sums
+each 10 ms half's speech power and keeps the largest raw sample; the radio task takes the sums every 20 ms. The codec ADC
+is the FM transmit input (`modem-hrc7000.md` 8.4), so the meter reads what goes on air, after `GCR_ADCL`. That the
+PCM interrupt keeps arriving in FM mode (WORK_MODE 0x80) is unchecked on the radio; `micauto.fm_reads` shows it.
+
 ## Data flash layout
 
 For a board using this 16 MiB SPI NOR layout, the driver refuses writes below the board’s write floor. The board
@@ -36,6 +42,7 @@ codeplug. [Flash driver](../../platform/hrc7000/flash_spi0.c)
 | Satellite element snapshots (3 sectors when enabled) | `0x71B000` |
 | Power tuning records (1 sector, on a board with power tuning) | `0x71F000` |
 | Open-firmware flash image | `0x720000` |
+| Voice prompt pack (1 MiB, `CONFIG_VOICE_PROMPTS`; [voice-prompts.md](voice-prompts.md) 7) | `0xE00000` |
 | Native codeplug (1 MiB) | `0xF00000` |
 
 ## Factory serial loader

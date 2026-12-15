@@ -341,8 +341,12 @@ mid voice superframe gets a silence voice burst at the next position (so the sup
 burst. The chip makes the FEC, slot type and EMB (with its color code from SET_CONFIG); the host's sync and EMB bits are
 not sent as given (the HR_C6000 / HR_C7000 build bursts from information bits: `modem-hrc6000.md` 6.1). So voice keeps
 its AMBE and position, headers / terminators / CSBK / data keep their 96 (or 144 / 196) information bits including the
-host's CRC (sent verbatim, CRC_MCU_Control), and the embedded LC of B-E is taken per slot from the host's own B-E
-fragments once they decode (talker alias and GPS pass through), else from the slot's voice header.
+host's CRC (sent verbatim, CRC_MCU_Control). Each slot updates its embedded LC only from in-order B-E with matching
+LCSS within one voice superframe (-1 7.1.3.0, 9.3.3). A, F, data, or an invalid fragment discards a partial LC.
+The B-E assembly must take less than 360 ms even when A and F are lost. Scheduled frames use their slot counter.
+Buffered MMDVM frames use arrival time because the host supplies no superframe counter. A batch that hides both the
+boundary and the time gap cannot be distinguished from an intact superframe. Burst A uses the last complete LC
+(including talker alias and GPS) or the slot's voice header if none has been assembled for that call.
 
 ### 5.2 The CACH (-1 6.3, 9.1.4, B.3.5, B.4.1)
 
@@ -573,8 +577,8 @@ from the MMDVM board's slot timing, which MMDVM doesn't expose. Not supported by
 host with the two radios on USB. It is a UDP modem (MMDVMHost `[Modem] Protocol=udp`), not a serial device:
 MMDVMHost always sets RTS on a UART modem, and a pty refuses that ioctl. It binds `127.0.0.1:3334` (`ModemPort`),
 sends to `127.0.0.1:3335` (`LocalPort`) and takes datagrams from there only; `--modem` and `--host` change them. An
-MMDVMHost built without the UDP modem (older than about 2020) can't use it; such a binary lacks the string
-`ModemAddress`.
+MMDVMHost from before its UDP modem (February 2021, g4klx/MMDVMHost 8ace65b8) can't use it; such a binary lacks the
+string `ModemAddress`.
 
 It answers nothing upstream until 8.1 is done, because MMDVMHost exits when its first open gets no answer; then it
 tells systemd READY=1. `tools/split-duplex/` has the unit (`Type=notify`, no start timeout, so MMDVMHost waits while a

@@ -41,7 +41,7 @@ static const uint8_t header[8] = { 0x00, 0x40, 0x00, 0x47, 0xFF, 0xFF, 0xFF, 0xF
 
 static uint8_t image[BF_CAL_LEN];
 static bool valid;
-static const uint8_t *own_rows[2];	// bf_cal_power_own: [BF_CAL_VHF], [BF_CAL_UHF]
+static const uint8_t *(*own_rows)(uint8_t band);
 static const char *source = "none";
 
 static uint32_t rd32(const uint8_t *p)
@@ -219,7 +219,8 @@ static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t st
 {
 	int32_t lo = (int32_t)t[idx] << 4;
 	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : hold ? lo : 2 * lo - ((int32_t)t[idx - 1] << 4);
-	int32_t v = lo + (hi - lo) * (int32_t)rem / (int32_t)step;
+	// A full-range UHF edit can exceed the 32-bit signed product.
+	int32_t v = lo + (int32_t)((hi - lo) * (int64_t)rem / step);
 	return (uint16_t)(v < 0 ? 0 : v > 4096 ? 4096 : v);
 }
 
@@ -240,11 +241,9 @@ bool bf_cal_power_factory(uint8_t band, uint8_t row, uint8_t point, uint8_t *v)
 	return true;
 }
 
-void bf_cal_power_own(uint8_t band, const uint8_t *rows)
+void bf_cal_power_own(const uint8_t *(*rows)(uint8_t band))
 {
-	if (band < 2u) {
-		own_rows[band] = rows;
-	}
+	own_rows = rows;
 }
 
 static bool power_points(uint32_t hz, bf_cal_power_points_t *p, bool hold)
@@ -257,7 +256,7 @@ static bool power_points(uint32_t hz, bf_cal_power_points_t *p, bool hold)
 	// The band's rows: the factory's, with a board's own bytes over them where it set one (bf_cal_power_own)
 	uint8_t t[BF_CAL_PA_ROWS * BF_CAL_PA_POINTS];
 	memcpy(t, image + (band == BF_CAL_UHF ? OFF_UHF_POWER : OFF_VHF_POWER), sizeof t);
-	const uint8_t *own = own_rows[band];	// once: the debug link swaps it while the radio receives
+	const uint8_t *own = own_rows != NULL ? own_rows(band) : NULL;
 	for (uint8_t i = 0; own != NULL && i < sizeof t; i++) {
 		t[i] = own[i] != 0u ? own[i] : t[i];
 	}

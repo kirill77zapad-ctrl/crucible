@@ -15,12 +15,14 @@ import {
 	LIST_SIZE, decodeList, encodeList, DTMF_CONTACTS, decodeDtmf, encodeDtmf, validDtmf, APRS_BASE, APRS_SIZE,
 	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
 } from "./records.js";
-import { parseTone, nameBytes } from "./fields.js";
+import { parseTone, nameBytes, listenBand, followListen } from "./fields.js";
 import { validateAprs } from "./aprs.js";
 import { readHeader } from "./iddb.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
 import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
 import { readZonePriority } from "./zones.js";
+
+export { AIR_HZ, BCAST_HZ, listenBand, followListen } from "./fields.js";
 
 const REFS = ["contact", "rxList", "aprs"];
 
@@ -290,29 +292,6 @@ export function remove(m, table, items) {
 	} else if (table === "aprs") {
 		for (const c of [...m.channels, ...m.vfo]) if (c && gone.has(c.aprs)) c.aprs = null;
 	}
-}
-
-// --- Receive-only bands ---
-
-// The bands an FM channel only listens on (docs/spec/airband-and-broadcast.md): the air band, received in AM, and
-// broadcast FM, played on the broadcast receiver. The frequency decides; the codeplug stores an FM channel. A radio
-// without the receiver for one hears nothing there, and none transmits there. "air", "bcast" or null
-export const AIR_HZ = [108000000, 137000000], BCAST_HZ = [65000000, 108000000];
-export function listenBand(hz) {
-	if (hz >= AIR_HZ[0] && hz < AIR_HZ[1]) return "air";
-	if (hz >= BCAST_HZ[0] && hz < BCAST_HZ[1]) return "bcast";
-	return null;
-}
-
-// A channel whose RX is in a listen band is RX only with TX on RX, as the radio's channel editor saves it: no stray TX
-// frequency from before (a channel read, imported or edited elsewhere) is shown, exported or written. A TX frequency
-// in a listen band makes the channel RX only too. Returns c
-export function followListen(c) {
-	if (listenBand(c.rxHz)) {
-		c.rxOnly = true;
-		c.txHz = c.rxHz;
-	} else if (listenBand(c.txHz)) c.rxOnly = true;	// no radio transmits there: the channel is RX only
-	return c;
 }
 
 // --- Validation ---

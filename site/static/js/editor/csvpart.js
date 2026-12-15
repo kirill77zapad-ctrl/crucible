@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // CSV in the Codeplug Editor: Save offers the open table as a CSV file and every table as a .zip of CSV files; Open
 // File takes either back. An import is one undoable change, and its problems are listed by row and column.
 
 import { register } from "./extensions.js";
-import { exportTable, exportAll, importTable, importAll, TABLES, CsvError } from "../codeplug/csv.js";
+import { exportTable, exportAll, importTable, importAll, TABLES, CsvError, encryptedP25 } from "../codeplug/csv.js";
 import { zip } from "../flasher/zip.js";
 import { datedName } from "./files.js";
 
@@ -43,10 +44,15 @@ const base = (api) => datedName(api.fileName);
 function saveTable(api, table) {
 	// a byte order mark, so spreadsheet programs read the names as UTF-8
 	api.download(`${base(api)}-${TABLES[table].file}`, new TextEncoder().encode("﻿" + exportTable(api.model, table)));
+	if (table === "channels" && api.model.channels.some(encryptedP25)) api.say(api.t("editor.csv.encrypted_p25_export"), "warn");
 }
 
 async function saveAll(api) {
-	api.download(`${base(api)}-csv.zip`, await zip(exportAll(api.model)));
+	const name = `${base(api)}-csv.zip`;
+	const entries = exportAll(api.model);
+	const encrypted = api.model.channels.some(encryptedP25);
+	api.download(name, await zip(entries));
+	if (encrypted) api.say(api.t("editor.csv.encrypted_p25_export"), "warn");
 }
 
 function run(api, name, fn) {
@@ -80,7 +86,9 @@ function run(api, name, fn) {
 				h("th", {}, t("editor.csv.column")), h("th", {}, t("editor.csv.problem")))),
 			h("tbody", {}, ...problems.slice(0, 200).map((p) => h("tr", {},
 				multi ? h("td", {}, p.file) : null, h("td", {}, p.row ? String(p.row) : ""), h("td", {}, p.column),
-				h("td", {}, t(`editor.csv.err.${p.code}`, p.params) + (p.skipped ? " " + t("editor.csv.row_skipped") : ""))))))));
+				h("td", {}, t(`editor.csv.err.${p.code}`, p.params) + (p.skipped ? " " + t("editor.csv.row_skipped") : "") +
+					(p.txRxOnly ? " " + t("editor.csv.err.tx_rx_only") : "") +
+					(p.txNacRxOnly ? " " + t("editor.csv.err.tx_nac_rx_only") : ""))))))));
 		if (problems.length > 200) body.push(h("p", { class: "small muted" }, t("editor.csv.more", { n: problems.length - 200 })));
 	}
 	if (unknown.length) body.push(h("p", { class: "small" }, t("editor.csv.unknown", { columns: unknown.join(", ") })));

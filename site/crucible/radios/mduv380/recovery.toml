@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The recovery words for this radio (tools/crucible_site.py help_page: the Recovery by radio part of help/index.html).
+# restore_state: "site" (the Crucible site has the steps), "maker" (the manufacturer's tool, steps in the docs) or
+# "unconfirmed" (no confirmed way: the page says so and sends the visitor to a person). Never copy another radio's
+# steps here: each line comes from this radio's own records, named in the comment above it.
+# app.js recovery (stock "file"): Troubleshooting > Restore Original Firmware writes the manufacturer's file in update
+# mode (seen on the built site, 2026-12-13); docs update.md "Return to the manufacturer's firmware" and "Windows: the
+# update mode driver"; crucible_site.py GO_BACK (the manufacturer's update tool)
+restore_state = "site"
+restore = "Put the radio in update mode. In the installer, click **Troubleshooting**, then **Restore Original Firmware**, and select the firmware file of the manufacturer. You can also write the file with the update tool of the manufacturer. On Windows, that tool uses a different driver: remove WinUSB first."
+# install.toml need: the installer gets the voice codec from the manufacturer's firmware file
+codec = "The installer gets the voice codec from the firmware file of the manufacturer. Without the codec, do the install again with the file."
+# update-mode.toml; install.toml problems and version_notice (5 W and 10 W images)
+limits = [
+	"In update mode, the screen stays dark. This is correct.",
+	"If the screen light or transmit does not operate correctly, examine the output wattage on the label. Install the image for that wattage.",
+]

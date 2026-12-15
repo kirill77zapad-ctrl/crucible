@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DMR repeater roaming engine (docs/spec/dmr-roaming.md): the sites, the current site's average, the triggers,
 // the search sequence, the beacon survey and the choice. No hardware and no codeplug here: the radio core
 // (radio_sm.c) builds the site list, tunes, applies the block list and tells the engine what it hears. CONFIG_DMR_ROAMING.
@@ -15,7 +16,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define ROAM_SITES_MAX		16
+#define ROAM_SITES_MAX		32	// one bit per site in the search and survey masks
 #define ROAM_SETTLE_MS		400	// after a retune: longer than the call stack's repeater hold (300 ms)
 #define ROAM_LISTEN_MS		1500	// listening per visited site
 #define ROAM_PROBE_MS		2500	// ... when a wake probe was sent (three 600 ms wake-ups and the measurement)
@@ -105,8 +106,8 @@ typedef struct {
 	uint32_t retry_ms;	// the next back-off
 	// Searching and survey visits
 	uint8_t visit;		// the site being visited
-	uint16_t todo;		// sites still to visit (bits)
-	uint16_t heard;		// sites heard during this search (bits)
+	uint32_t todo;		// sites still to visit (bits)
+	uint32_t heard;		// sites heard during this search (bits)
 	uint32_t tuned_ms;
 	bool probed;		// a wake probe was asked for on this visit
 	bool probe_sent;	// ... and it went out

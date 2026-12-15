@@ -6,7 +6,7 @@
 #include "m17_voice.h"
 #include "dsp/tx_level.h"
 #include "dsp/dc_block.h"
-#include "audio/tx_meter.h"
+#include "audio/mic_auto.h"
 #include "audio/rx_agc.h"
 
 const uint8_t m17_voice_silence[M17_VOICE_BYTES] = { 0x01, 0x00, 0x09, 0x43, 0x9C, 0xE4, 0x21, 0x08 };
@@ -295,13 +295,15 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		level_manual = (uint32_t)LOAD(tx_manual_q8) << 8;
 		tx_level_reset(&level, level_target != 0 ? TX_LEVEL_UNITY : level_manual);
 		dc_block_reset(&mic_dc);
+#if CONFIG_M17_TX_CAPTURE
 		stats.tx_mic_peak = 0;
+#endif
 		stats.tx_mic_muted = 0;
 		stats.tx_mic_blocks = 0;
 		stats.tx_mic_span_us = 0;
 		stats.tx_mic_gap_min_us = UINT32_MAX;
 		stats.tx_mic_gap_max_us = 0;
-		tx_meter_begin();
+		mic_auto_begin();
 #if CONFIG_M17_TX_CAPTURE
 		cap.magic = M17_CAPTURE_MAGIC;
 		STORE(cap.frames, 0u);
@@ -323,19 +325,23 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		stats.tx_mic_blocks++;
 	}
 	if (mic) {
+		mic_auto_block(mic, M17_VOICE_SAMPLES);
 		uint32_t was = level.limited_blocks;
+#if CONFIG_M17_TX_CAPTURE
 		// The clip and the peak are the mic's own, before the DC is taken out: a clip happened in the analog stage
 		tx_level_meter_t in = tx_level_measure(mic, M17_VOICE_SAMPLES, false);
+#endif
 		dc_block_process(&mic_dc, mic, pcm, M17_VOICE_SAMPLES);
 		tx_level_process(&level, pcm, pcm, M17_VOICE_SAMPLES, level_manual, level_target, NULL);
 		if (level.limited_blocks != was)
 			stats.tx_limited++;
+#if CONFIG_M17_TX_CAPTURE
 		if (in.peak >= M17_VOICE_CLIP)
 			stats.tx_clipped++;
 		if (in.peak > stats.tx_mic_peak)
 			stats.tx_mic_peak = in.peak;
+#endif
 		stats.tx_gain_q16 = level.gain_q16;
-		tx_meter_block(mic, pcm, M17_VOICE_SAMPLES);
 	} else {
 		stats.tx_mic_muted++;	// the mic gate (radio_m17_set_mic_gate): encoded as silence
 	}

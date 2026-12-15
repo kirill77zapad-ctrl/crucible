@@ -85,6 +85,5 @@ bool record_sector_save(const hal_flash_t *f, const record_sector_t *s, const ui
 	if (!f->write(s->addr + slot * n, r, n)) {
 		return false;
 	}
-	(void)record_sector_load(f, s, cur);
-	return memcmp(cur, payload, len) == 0;
+	return record_sector_load(f, s, cur) && memcmp(cur, payload, len) == 0;
 }

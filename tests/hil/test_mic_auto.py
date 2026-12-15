@@ -3,12 +3,13 @@
 """Mic input auto (docs/spec/radio-features.md 3.6, Mic input; CONFIG_MIC_AUTO). Nothing transmits; no setting is written.
 
 test_mic_auto_view: the micauto view keys are there and sane: the step in force inside HAL_MIC_INPUT_MIN..MAX, the
-counters numbers. On a board without a mic input step the loop is never in force (micauto.on=0).
+counters numbers. On a board without a mic input step the loop is never in force (micauto.on=0). micauto.fm says
+whether the board reads its FM mic; without it, micauto.fm_reads stays 0.
 
 test_mic_auto_reset_asks: My radio > Reset mic level opens screen=micreset on No; OK there leaves the step as it was.
 
-The loop itself (a clip steps down, quiet speech climbs to about -25 dBFS) needs a transmission: Dave's radio checks
-(features.toml manual)."""
+The loop itself (a clip steps down, quiet speech climbs to about -25 dBFS, FM readings arrive in FM transmit) needs a
+transmission: Dave's radio checks (features.toml manual)."""
 import pytest
 
 from rfoundry_hil import skip
@@ -41,6 +42,10 @@ def test_mic_auto_view(radio):
     assert STEP_MIN <= int(a["step"]) <= STEP_MAX, f"step out of range: {a}"
     assert -96 <= int(a["avg_db"]) <= 0, a
     assert int(a["clips"]) >= 0 and int(a["changes"]) >= 0, a
+    if "fm" in a:                       # firmware with the FM reading (hal_radio_t.fm_mic_level)
+        assert a["fm"] in ("0", "1") and int(a["fm_reads"]) >= 0, a
+        if a["fm"] == "0":
+            assert a["fm_reads"] == "0", f"FM readings without the board's hook: {a}"
 
 
 @pytest.mark.feature("mic_auto")
@@ -50,7 +55,7 @@ def test_mic_auto_reset_asks(radio):
     if radio.view(["link"]).get("ui.row") is None:
         skip("not_built", "firmware without the ui.row view key")
     before = _loop(radio)["step"]
-    for k in ("ok", "7", "0"):
+    for k in radio.menu_keys("my radio"):
         radio.press(k)
     for _ in range(40):
         if radio.view(["link"]).get("ui.row") == ROW:

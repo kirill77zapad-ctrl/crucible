@@ -34,17 +34,6 @@ static const pa_band_t pa_band[2] = {
 // The levels' places in md9600_cal_apc's table
 enum { LV_MIN, LV_L, LV_M, LV_H, LV_TOP };	// -L, L to H (rows 0-2), H+
 
-// The calibration points of a band: UHF 9 from 400 MHz in 10 MHz steps, VHF 5 from 136 MHz in 9.5 MHz steps
-static uint32_t point_hz(uint8_t band, uint8_t i)
-{
-	return band == MD9600_VHF ? 136000000u + i * 9500000u : 400000000u + i * 10000000u;
-}
-
-static uint8_t points(uint8_t band)
-{
-	return band == MD9600_VHF ? 5u : 9u;
-}
-
 // A PA row's byte at point i: a person's own value where own has one (power tuning, pa_tune_md9600.c; 0 = none),
 // else the factory's. own: MD9600_FACTORY_PA_ROWS x MD9600_PA_POINTS_MAX, or NULL for the factory rows alone. An own
 // value only stands in for a factory one: a radio without its factory rows transmits on none, own values or not
@@ -60,7 +49,7 @@ static bool pa_point(uint8_t band, const uint8_t *own, uint8_t row, uint8_t i, i
 
 static bool pa_ok(uint8_t band, const uint8_t *own)
 {
-	for (uint8_t i = 0; i < points(band); i++) {
+	for (uint8_t i = 0; i < md9600_cal_points(band); i++) {
 		int32_t prev = 0;
 		for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
 			int32_t v;
@@ -75,10 +64,10 @@ static bool pa_ok(uint8_t band, const uint8_t *own)
 
 static bool sql_ok(uint8_t band)
 {
-	for (uint8_t i = 0; i < points(band); i++) {
+	for (uint8_t i = 0; i < md9600_cal_points(band); i++) {
 		int32_t l1, l9;
-		if (!md9600_cal_row(MD9600_CAL_SQ1_OPEN, point_hz(band, i), &l1) ||
-		    !md9600_cal_row(MD9600_CAL_SQ9_OPEN, point_hz(band, i), &l9) || l1 == l9) {
+		if (!md9600_cal_row(MD9600_CAL_SQ1_OPEN, md9600_cal_point_hz(band, i), &l1) ||
+		    !md9600_cal_row(MD9600_CAL_SQ9_OPEN, md9600_cal_point_hz(band, i), &l9) || l1 == l9) {
 			return false;
 		}
 	}
@@ -89,7 +78,7 @@ uint8_t md9600_cal_rf_rows(uint8_t band)
 {
 	int32_t v;
 	uint8_t r = 0;
-	if (md9600_cal_row(MD9600_CAL_RX_TUNE, point_hz(band, 0), &v)) {
+	if (md9600_cal_row(MD9600_CAL_RX_TUNE, md9600_cal_point_hz(band, 0), &v)) {
 		r |= MD9600_CALOK_RX;
 	}
 	if (pa_ok(band, md9600_pa_tune_own(band))) {
@@ -202,7 +191,7 @@ bool md9600_cal_pa_check(uint8_t band, const uint8_t *own)
 	}
 	md9600_cal_pa_range(band, &min, &max);
 	for (uint8_t r = 0; r < MD9600_FACTORY_PA_ROWS; r++) {
-		for (uint8_t i = 0; i < points(band); i++) {
+		for (uint8_t i = 0; i < md9600_cal_points(band); i++) {
 			uint8_t v = own[r * MD9600_PA_POINTS_MAX + i];
 			if (v != 0u && (v < min || v > max)) {
 				return false;
@@ -210,10 +199,10 @@ bool md9600_cal_pa_check(uint8_t band, const uint8_t *own)
 		}
 	}
 	// Every level transmits at every point with these rows: the rows rise, and the levels they give rise too
-	for (uint8_t i = 0; i < points(band); i++) {
+	for (uint8_t i = 0; i < md9600_cal_points(band); i++) {
 		for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
 			uint16_t d;
-			if (!apc(point_hz(band, i), own, l, &d)) {
+			if (!apc(md9600_cal_point_hz(band, i), own, l, &d)) {
 				return false;
 			}
 		}
@@ -224,7 +213,8 @@ bool md9600_cal_pa_check(uint8_t band, const uint8_t *own)
 bool md9600_cal_pa_factory(uint8_t band, uint8_t row, uint8_t point, uint8_t *v)
 {
 	int32_t x;
-	if (band >= 2u || row >= MD9600_FACTORY_PA_ROWS || point >= points(band) || !pa_point(band, NULL, row, point, &x)) {
+	if (band >= 2u || row >= MD9600_FACTORY_PA_ROWS || point >= md9600_cal_points(band) ||
+	    !pa_point(band, NULL, row, point, &x)) {
 		return false;
 	}
 	*v = (uint8_t)x;
@@ -234,7 +224,7 @@ bool md9600_cal_pa_factory(uint8_t band, uint8_t row, uint8_t point, uint8_t *v)
 uint16_t md9600_cal_apc_level(uint8_t band, uint8_t point, uint8_t power)
 {
 	uint16_t d;
-	if (band >= 2u || point >= points(band) || !md9600_cal_apc(point_hz(band, point), power, &d)) {
+	if (band >= 2u || point >= md9600_cal_points(band) || !md9600_cal_apc(md9600_cal_point_hz(band, point), power, &d)) {
 		return 0xFFFFu;
 	}
 	return d;

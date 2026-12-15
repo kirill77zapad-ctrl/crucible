@@ -4,7 +4,7 @@
 
 # Crucible maintainer notes
 
-Crucible is a downstream build of [RadioFoundry](https://github.com/radiofoundry/radiofoundry) for six radios, two of them experimental.
+Crucible is a downstream build of [RadioFoundry](https://github.com/radiofoundry/radiofoundry) for seven radios, two of them experimental.
 [README.md](README.md) is the public face; this page is for whoever builds, releases and merges it, people and coding
 agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds what is different downstream.
 
@@ -20,12 +20,13 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    `CONFIG_*` switches, `RFOUNDRY_*` macros, the debug link and host link protocols, USB vendor and product ids), so
    upstream changes keep applying. Identity comes from [crucible.toml](crucible.toml) and a few build settings, not
    from edits scattered through shared code.
-4. **Six radios, two experimental.** `crucible.toml [radios]` lists the radios we ship. Releases, CI, the generated
+4. **Seven radios, two experimental.** `crucible.toml [radios]` lists the radios we ship. Releases, CI, the generated
    docs and the flasher read that list.
 
    | Radio | Board | Mark |
    |---|---|---|
-   | Radioddity DB25-D PRO | `db25d` | Experimental: FM receive volume is low; only the radio's own speaker works, not the hand microphone's |
+   | AnyTone AT-D578UV | `d578uv` (GD32), `d578uva` (AT32) | Experimental: one radio, two boards by MCU; the GD32 build is in testing, the AT32 build in early testing; no hotspot image yet (u198) |
+   | Radioddity DB25-D PRO | `db25d` | |
    | Baofeng DM-1701 | `dm1701` | |
    | Baofeng DM-32UV | `dm32` | |
    | Baofeng DM-36 | `dm36` | Experimental: still needs work in RadioFoundry; a noticeable hiss on the speaker |
@@ -94,10 +95,16 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 |---|---|
 | FM, DMR, P25, NXDN | On |
 | YSF | On: DN, VW and V/D mode 1. Still incomplete (no Group Monitor, no data), but from 0.3.0 releases are full releases, not pre-releases (KF8S, 2026-11-29) |
+| Voice prompts | On (`config/crucible.mk`) on each radio with a voice area, from 0.11.0 (u80, [voice-prompts.md](docs/spec/voice-prompts.md)). The radio speaks once a pack is loaded (the site's Voice prompts page). About 8.4 KB of flash |
+| D-STAR | Off. The owner deferred it on 2026-12-04 ([ADR 012](docs/crucible/adr/012-dstar.md)). |
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
+| DMR Emergency | Off in the release images and the maximal build (`config/crucible.mk`) |
 | Trunking (DMR Tier III, P25 trunked) | Off (`config/crucible.mk`), and out of the maximal build |
-| MMDVM hotspot with split duplex, single frequency repeater, zone sharing | Off (`config/crucible.mk`), and out of the maximal build: their flash goes to YSF VW and M17 |
+| MMDVM hotspot, split duplex, single frequency repeater | Per radio, where the flash allows (`config/crucible.mk`, u121, KF8S 2026-12-04): the DM-32UV and DM-36 have all three, the DB25-D the hotspot and the single frequency repeater (its board leaves split duplex off). The STM32F4 radios leave their flash to YSF VW and M17; the MD-9600 is to get a repeater image of its own. Set by platform in `config/crucible.mk` (the HR_C7000 radios), not by radio. The maximal build keeps each radio's choice and leaves out Chinese, the CJK glyphs and French on the HR_C7000 radios, so it still fits with D-STAR transmit to come; the STM32F4 radios' maximal builds still build French. No Crucible radio ships Chinese, so CI no longer builds it |
+| Zone sharing | Off (`config/crucible.mk`), and out of the maximal build: 18 KB of flash |
+| Web control page (`CONFIG_NET_WEBCTL`) and programs on `/ws` | On the MD-9600 only (`config/crucible.mk`). `CONFIG_NET_HTTP` stays on: the flasher uses its `/api/usb` to get a radio out of network mode |
 | Audio after an update | The first start after each firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On (`CONFIG_AUDIO_AGC_ON_UPDATE`, [ADR 003](docs/crucible/adr/003-digital-agc.md) revision 1). Users can turn them Off until the next release |
+| Languages | English only: Spanish is off on every radio (`config/crucible.mk`), for its flash. The catalogs and their checks stay, and the maximal builds that have room still build it. The fonts keep the accented letters for names (`CONFIG_FONT_LATIN1`), except on a radio whose `config.mk` leaves Spanish out |
 | Scan delay | 5 s by default (RadioFoundry's is 2 s): the value of `RADIO_SCAN_DELAY_MS` in `core/radio/radio.h`; keep 5000u on a merge conflict |
 | IP services, satellite tracking | On, best effort: upstream maintains them; their host tests run, but a failure alone doesn't block a release |
 
@@ -109,7 +116,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Part | What |
 |---|---|
 | Boards | Only crucible.toml `[radios]` (and `[[hidden]]`, none now): `tools/ci.sh` narrows any selection to them. A paused radio (`[[paused]]`) is not built |
-| Builds | Each board's default and maximal configuration, each of its crucible.toml `[[variants]]` (with the stack check), plus each switch in crucible.toml `[ci] matrix` built off |
+| Builds | Each board's default and maximal configuration, each of its crucible.toml `[[variants]]` (with the stack check and its board registry check), plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
 | Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
@@ -119,7 +126,10 @@ host as three runs side by side, each in its own build tree: the checks (every `
 uv, `build/ci`), the Arm boards' firmware (`build/ci-arm`) and the C-SKY boards' firmware in
 `tools/docker/csky-toolchain/run.sh` (`build/ci-csky`). It fails unless all pass and each board selected has an `ok`
 line (a bare ci.sh without `csky-elf-gcc` skips those boards and still prints "all checks passed"). Its options are
-ci.sh's (`--quick`, `--board a,b`, `--steps`); `--dry-run` prints the commands. Logs are in `build/crucible-ci/`. Listening tests on the radios go in the bring-up records
+ci.sh's (`--quick`, `--board a,b`, `--steps`); `--dry-run` prints the commands. Logs are in `build/crucible-ci/`.
+The runs share one tree, so no run writes a file another reads: `make registry` brings the board registry
+(`tools/rfoundry/rfoundry/registry.json`) up to date once before they start (it stops if that left it stale), and the check that a variant's make
+regenerates it unchanged writes its copy to the run's own build tree. Listening tests on the radios go in the bring-up records
 (`tools/bringup.py`); recordings are never committed.
 
 **When to run what.** CI runs once per release, and a fix is checked where it is made (Dave, 2026-12-04):
@@ -153,6 +163,9 @@ RadioFoundry's main and in the build. It builds each
 radio in crucible.toml `[radios]` (and `[[hidden]]`) with every band/power option (`--board` narrows that), then each
 `[[variants]]` image of that radio (`VARIANT=<id>`, `"variant"` in `build.json`, `rfoundry-<board>-<id>-<version>.bin`), runs each image's stack
 check, rejects build warnings, and packages codec-free images with flasher manifests and license notices.
+`--voice-pack <file.cvp>` (repeat it for more languages) adds a voice pack under `voice/` in the ZIP, in `SHA256SUMS`,
+in `build.json` `voice` and in the README. Each pack is checked as the radio checks it before anything is built; two
+packs with the same language and name are refused. A release with no pack is as before: the radio stays silent.
 
 Every image, manifest and ZIP in one batch is named by its version (see [Versions](#versions)), for example
 `v0.1.0`. The ZIP is `crucible-<version>.zip`; its README says the build
@@ -220,6 +233,22 @@ version, the switch changes since the release before, each radio's features), an
 **Releases and versions** page of the result before you copy it. A page the audit rejects stops the build: correct the
 page, not the audit.
 
+## Desktop tools
+
+A desktop tool (now the [Debug Recorder](tools/debug-recorder/README.md)) is released apart from the firmware: its own
+version, its own tag `<id>-v<version>` (`debug-recorder-v0.1.0`), never a `v<version>` firmware tag, and its own GitHub
+release made with `--latest=false`, so the newest firmware release stays the latest. Its asset names start with the
+tag, so the site's firmware reader (`crucible-*.zip` with a `.sha256` sidecar) never takes one for firmware, and
+`kf8s_build.py` and `crucible_release.py` ignore the tag (`crucible.parse_tag`). The tag goes on the commit the
+downloads were built from, which must be on `main`.
+
+1. Build and check the downloads ([packaging](tools/debug-recorder/packaging/README.md): `release.sh`, `verify.sh`).
+2. Pin each file's size and SHA-256 in `site/crucible/tools/tools.toml`, in a commit after the one the downloads
+   were built from (the downloads name their commit). Merge both to `main`.
+3. `gh -R wc8mi/crucible release create <tag> --target <built commit> --latest=false ...` with the five files.
+4. Rebuild and deploy the site: its build checks the release's assets against `tools.toml` before the Tools page
+   links them.
+
 ## Flasher page
 
 The [Crucible flasher](https://tinker.wc8mi.net/crucible/) is one static folder: RadioFoundry's flasher page with
@@ -256,17 +285,34 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   page HTTPS. The page
   allows requests to this site only. The satellite frequencies are the page's own table, not a download (it matches
   `core/satellite/frequency.c`; its listen-only and six-digit satellites need firmware with satellite protocol 8)
-- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites and Docs; the mark leads home
+- builds the shared Voice prompts page at `tools/voice/index.html` in the same shell. The front page links it. A
+  user picks a `.cvp` file, or a pack from the releases; the page checks it and loads it over USB (voice-prompts.md
+  7.1). The tool copies each release's `voice/*.cvp` (checked against `SHA256SUMS`, `build.json` and the pack's own
+  CRCs) to `releases/<tag>/voice/` and lists them in `releases/voice.json` (`voice-packs/1`): one entry per language
+  and pack name, the newest version, a full release's copy before a test release's. With no release pack, the
+  page's `data-packs` stays unset and it offers the file picker alone
+- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites, Voice, Tools, Try it and Docs; the mark leads home
+- builds the Tools page at `tools/index.html` (`site/crucible/tools/`): the browser tools, then each desktop tool of
+  `tools.toml` with its downloads ([Desktop tools](#desktop-tools)). The front page links it. The page shows a tool's
+  download links, release page and tag only when this build checked its release on GitHub against the files, sizes
+  and SHA-256 sums `tools.toml` pins (the API's asset digests; it never downloads a tool). A pin that differs fails
+  the build. With no release yet, or with `--no-github`, the page fails closed: no link to the release or its files
 - builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Codeplug. The front page links
   it. The editor's root carries three switches: `data-targets="all"` checks each channel on every Crucible radio
   (the editor's **Made for** picker, read from `radios.json` `codeplug.profiles`), and offers only the channel modes
   and systems a Crucible radio runs, so no trunking, even with no radio picked; `data-update="off"` drops the offer
   of RadioFoundry releases after a read; `data-rid="file"` builds the DMR ID database from a `user.csv` file only,
-  since the RadioID API needs a proxy the page's policy does not allow. CSV import and export work as upstream's
+  since the RadioID API needs a proxy the page's policy does not allow. A new channel from a CSV table needs a
+  usable explicit TX frequency to transmit. The import report identifies the rows imported as receive-only
 - adds the codeplug-only radios of crucible.toml `[[editor.radios]]` to the editor, as radios.json `editor`: radios
   the editor reads and writes, and offers in **Made for**, that Crucible builds no image for. Each one reuses the
   codeplug profile of a radio in `[radios]` (`like`), with its own debug link names, codeplug end and switches off.
   The flasher reads radios.json `radios` only, so it never offers one; no release, CI build or install card has one
+- builds the Try Crucible page at `try/index.html`: the emulator (`tools/crucible_emulator.py`), the radios' own menus as
+  WebAssembly, one module for each radio with a `site/crucible/radios/<id>/emulator.toml`. It needs Zig (on `PATH`, or
+  `--with ziglang`), so a full site build does. The page shows no terms first, works in every browser, and is the only
+  one whose policy lets WebAssembly run. Its photos are in `site/crucible/emulator/photos` (`tools/emulator_photo.py`
+  cuts them out; [CREDITS.md](CREDITS.md)); a radio without one is drawn
 - fails the build if a page links to a local file that is not there
 
 The look lives in `site/crucible/` (`crucible.css`, the self-hosted Barlow Condensed heading face, OFL-1.1). It loads
@@ -313,6 +359,58 @@ an older post loads it. `--self-test` checks the posts. Rebuild and deploy the s
 
 Documentation for testers: the [usage and testing guide](docs/kf8sfork/README.md) and the
 [changelog](docs/kf8sfork/CHANGELOG.md).
+
+## Test links
+
+A test link sends a tester to one exact image without **Show test releases**:
+`<flasher>test/<version>/<slug>/`, for example `https://tinker.wc8mi.net/crucible/test/v0.15.1/dm32/` for the
+DM-32UV's normal image of v0.15.1. The slug is the board, then the image when it is not the normal one, then each
+build option value (`dm32-hotspot`, `mduv380-10w`). The page says Test release, the version, radio, image, build and
+SHA-256, the steps to test, where to report, and how to return to the newest full release. Its Update button goes
+through the front page's browser gate and terms and keeps the link (`update.html?test=<version>/<slug>`).
+
+| Part | What |
+|---|---|
+| `site/crucible/test-links.toml` | The catalog, the trusted source: each `[[link]]` pins release, board, options, image (variant), commit and the SHA-256 of the image and its manifest. `[[release]] unlisted = true` makes a release link-only |
+| `tools/crucible_testlinks.py` | `add` (reads the package, checks its sidecar and SHA256SUMS, pins the one matching image), `list`, `url` (the link and a message to paste), `withdraw`, `--self-test` |
+| `tools/crucible_site.py` | Writes `test/<version>/<slug>/index.html` and `link.json`. Refuses a pinned image that changed, is ambiguous or is missing from a package it has. A package not in the build is no error: the page says STOP, the firmware is not here |
+| `site/static/js/flasher/testlink.js` | The update page with `?test=`: reads only this site's `test/<id>/link.json`, offers that one image, checks the radio read, its options and image against the link and the downloaded bytes against the pins. Any difference is a STOP with the way back; never another version, never a URL from the address, nothing stored |
+
+The normal steps stay: the backup offer, the older-version caution and its box, the image change warning and its
+box, and the write's own radio check.
+
+**Make and send a link.**
+
+```
+python3 tools/crucible_testlinks.py add --package ~/src/crucible-release-pkg/v0.15.1/crucible-v0.15.1.zip \
+    --board dm32 --title "DMR transmit audio level, revision 2" --test "Make DMR calls ..." [--test ...] \
+    [--variant hotspot] [--option POWER=10w] [--feedback <issue or PR URL>] [--unlisted]
+python3 tools/crucible_testlinks.py url v0.15.1/dm32        # the link and a message to paste
+```
+
+Commit the catalog through a pull request. Build the site with `--package` for every local ZIP a link names (the
+link's page otherwise says the firmware is not here), read the page, then deploy. A feedback link must go to this
+repository or the community; without one the page uses the issue chooser.
+
+**Who sees it.** A test link is not a secret and not access control. Anyone who has the link, or guesses it (the
+paths are plain), can open the page and install the image. The catalog is in this public repository, so anyone who
+reads the source can find every link, and a link-only release's files are on the public site at their link's path.
+What a link changes is discovery on the site: the site lists it nowhere (not the front page, the news, the feed, the
+docs or the compatibility page), and the build never serves the catalog itself (`crucible_site.py` leaves out every
+`*.toml` and backup file under `site/crucible/` and fails if one reaches the served folder). A listed release stays
+where it is (v0.15.1 is still a test release under **Show test releases**). A link-only release (`--unlisted`) is a
+local package only: it stays out of `releases/index.json`, the voice packs, the docs and the compatibility page, and
+its files sit beside its link. A GitHub release cannot be link-only (GitHub lists it); the build refuses that. Do not
+use a test link for anything that must stay private.
+
+`add` and `withdraw` write the catalog only after the whole new catalog reads back valid (a hidden file beside it,
+then one rename), so a refused command (a foreign `--feedback` link, an unknown option or image) leaves it byte for
+byte.
+
+**Retire a link.** `python3 tools/crucible_testlinks.py withdraw <version>/<slug> --note "<why>"`, commit, rebuild,
+deploy. The page and the update page then say STOP with the note and offer no image; a link-only release's files
+leave the site. Withdraw a link before you remove its package from the build. Never rebuild a version under a
+link: make a new version and a new link (`add` refuses a second link for the same folder).
 
 ## Documentation
 

@@ -52,9 +52,23 @@ The FD6818B provides the RF path for the HR_C7000 baseband. The rated bands are 
 
 The measured UHF receive setting on the owner's handset is FD6818 register 0x48 = 0xB2F8 in DMR mode. The board sets the PA drive once at key-up without an initial boost. Absolute output power at each setting requires a wattmeter. The earlier conducted measurements used a build with a software PA drive ceiling. A bench that relies on that ceiling requires the image that implements and reports it.
 
+Crucible uses -L, L, M, H, and H+ on both bands. L, M, and H use the factory Low, Mid, and High drives
+at the transmit frequency. -L follows L and H+ follows H until tuned. The Codeplug
+Editor can override all five levels and all three calibration rows on both bands. Measure output into a dummy load
+with a wattmeter before and after changing a value.
+
 ### 8.4 Airband entry
 
 On set-up B, airband entry writes bandwidth register 0x43 = 0x0048, then 0x47 = 0x6740, 0x4A = 0x5450 and 0x13 = 0x03FF. The sequence preserves volume register 0x48. In FM the gated AF word is 0x6042 when muted and 0x6142 when open.
+
+### 8.5 FM squelch
+
+The DM-36 sets `BOARD_FD6818_FM_SQL_RSSI` to 1 in `boards/dm36/pins.h`, so in FM its squelch value is
+`fd6818_fm_sql_noise`: the noise reading less the strength over a learned floor. It uses the same band offsets and
+floor rules as the DM-32UV, whose receiver and radio file it shares; they were measured on the DM-32UV, not on a
+DM-36. Not yet checked on a DM-36: its idle and carrier readings (`fd_noise_raw`, `fm_sql`, `fm_sql_floor_*`,
+`fm_sql_credit` among the debug link's board keys) still need a measurement.
+[FM squelch value](rf-fd6818.md#fm-squelch-value)
 
 ## 9. Audio and power
 
@@ -92,7 +106,13 @@ The factory calibration is in the page pool below 0xC9000. The owner's handset h
 
 ### 10.3 RadioFoundry storage
 
-The DM-36 uses the [16 MiB data flash layout](platform-hrc7000.md#data-flash-layout). Its open-firmware region ends at 0xE00000. The next MiB stays reserved before the native codeplug at 0xF00000.
+The DM-36 uses the [16 MiB data flash layout](platform-hrc7000.md#data-flash-layout). Its open-firmware region ends at 0xE00000. The next MiB stays reserved before the native codeplug at 0xF00000; with `CONFIG_VOICE_PROMPTS` it holds the voice prompt pack ([voice-prompts.md](voice-prompts.md) 7).
+
+The sector at `0x71F000` stores power tuning overrides. A backup restore preserves this sector. **Back to factory**
+clears the overrides and resumes using the factory calibration at its original location.
+Guided calibration uses one VHF profile and two independent UHF profiles. Each profile stores five drive steps
+at a frequency selected by the operator. The radio estimates drive on other channels in the same range from the
+local factory High drive. [Guided calibration in the Codeplug Editor](../../site/crucible/docs/channels.md#guided-calibration)
 
 ## 11. Bring-up checks
 

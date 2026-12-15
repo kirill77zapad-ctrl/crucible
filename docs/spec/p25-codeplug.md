@@ -105,6 +105,29 @@ encryption. A channel with octet 5 bit 0 set:
 The Codeplug Editor warns on such a channel and offers no way to set the bit. If a later RadioFoundry layout defines
 encryption fields at octet 5, this rule is reviewed on that merge.
 
+### 2.5 Channel CSV
+
+Both the channels table and the table ZIP carry **RX NAC** and **TX NAC** for known conventional P25 channels.
+Values are exported as three uppercase hexadecimal digits. Imports accept one to three hexadecimal digits with an
+optional `0x` prefix. `000` is a value, `F7E` is valid only for RX, and `F7F` is reserved. A supplied NAC on another
+kind, including a trunked channel, produces an import problem and leaves that kind's fields alone.
+
+An absent or blank RX NAC keeps the channel's RX NAC, which starts at `293` for a new conventional channel. An
+absent or blank TX NAC follows an edited RX NAC when the old TX NAC was the old default. A distinct TX NAC is
+kept. An explicit TX NAC wins regardless of column order. The default TX NAC for `F7E` RX is `293`. These rules
+also apply to receive-only channels.
+
+Blank or absent **RX Only** keeps the existing permission. A new channel, or a matched receive-only channel with
+conventional P25 as its old or new mode, needs a valid explicit TX frequency before CSV can enable TX. The same
+requirement applies when a later table in a ZIP matches a P25 channel converted to another mode. An invalid
+explicit TX NAC prevents new transmit permission. A later channel table in the same ZIP must supply a valid TX
+NAC to clear that rejection. A matched conventional channel already enabled for TX keeps its previous TX NAC when
+the supplied TX NAC is invalid.
+
+The editor exports encryption-required channels as **RX Only** and warns about the format limitation. CSV carries
+neither the encryption bit nor the other editor's key fields. When an import matches a native conventional P25
+channel, its encryption requirement and later parameter bytes are preserved on NAC edits.
+
 ## 3. Trunked system (type 3)
 
 Read by the trunking follower ([p25-trunking.md](p25-trunking.md) 6).
@@ -158,8 +181,6 @@ control channel. Body:
 | 12 | 4 | Bandwidth Hz |
 | 16 | 1 | Channel type: 0 FDMA, 1 TDMA |
 | 17 | 1 | TDMA: slots per carrier (0 = 2) |
-
-A grant on a TDMA identifier is recognized and reported; its voice is not decoded.
 
 ## 4. Trunked channel (kind 3)
 

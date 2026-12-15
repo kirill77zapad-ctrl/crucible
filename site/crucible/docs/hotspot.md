@@ -67,7 +67,7 @@ The radio gives its name to the computer as Crucible, the radio model and the fi
 
 The radio starts hotspot mode when the computer opens the port and sends its first request. The screen then shows the
 hotspot screen: the state, the last call and its age, the frequency, the color code and the power. Larger screens
-also show the calls before the last call, under **Earlier**. Push **OK**, **6** and **3**
+also show the calls before the last call, under **Earlier**. Push **OK**, **6**, **9** and **5**
 (**Tools > Hotspot**) to see how to start hotspot mode.
 
 In hotspot mode:
@@ -232,7 +232,8 @@ In MMDVM SFR (single frequency repeater) the hotspot repeats a call from timeslo
 frequency. It also sends the call to the network. Radios near the hotspot hear both.
 
 To start MMDVM SFR, set `Duplex=1` in MMDVMHost and set the receive and transmit frequencies equal. `Duplex=0` or two
-different frequencies stop it. An M17 mode that is on also stops it. An NXDN or YSF mode that is on does not stop it.
+different frequencies stop it. An M17 mode that is on also stops it. An NXDN or YSF mode that is on does not
+stop it.
 
 ## Standalone SFR
 <!-- requires: SFR -->

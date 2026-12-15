@@ -39,10 +39,15 @@ typedef enum {
 	SCR_REF_TRIM,			// the reference trim (Settings > Advanced > Freq trim)
 	SCR_GPS,			// Tools > Position's pages (CONFIG_GPS_SKY): status, sky, signal, grid
 	SCR_CONTACT_EDIT,		// the contact editor (CONFIG_CONTACT_EDIT): a new contact, from ui_target
+#if CONFIG_LANG_ANY
 	SCR_LANGUAGE,			// Settings > Display > Language: every language, those not built dimmed
+#endif
 	SCR_CP_FOREIGN,			// another firmware's codeplug: what the first edit does with it (ui_svc_codeplug_answer)
 	SCR_APRS_TO,			// destination callsign editor for APRS transmission
 	SCR_APRS_STATION,		// a heard station's actions
+#if CONFIG_APRS_SENT
+	SCR_APRS_SENT,			// Messages > APRS sent: the messages we sent over APRS
+#endif
 	SCR_MESSAGE_TEXT,		// message body editor
 	SCR_MESSAGE_READ,		// a message's whole text, scrolled (the message screen's Full message row)
 	SCR_DATA_SERVICES,		// Settings > Connections > Data services: ARS server, IP gateway (CONFIG_DMR_ARS / _IP_GATEWAY)
@@ -65,6 +70,9 @@ typedef enum {
 #if CONFIG_MIC_AUTO && CONFIG_UI_SETTINGS
 	SCR_MIC_RESET,			// Settings > My radio > Reset mic level: the confirmation (defaults to No)
 #endif
+#if CONFIG_DSTAR
+	SCR_DSTAR_HEARD,		// Tools > D-STAR heard: the last message and position heard
+#endif
 	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
@@ -81,8 +89,18 @@ typedef enum {
 #if CONFIG_TONE_SEARCH
 	SCR_TONE_SEARCH,		// Tools > Tone search (radio/tone_search.h)
 #endif
+#if CONFIG_MODE_SEARCH
+	SCR_MODE_SEARCH,		// Tools > Mode search (radio/mode_search.h)
+#endif
 #if CONFIG_RSSI_GRAPH
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
+#endif
+#if CONFIG_HOME_KEYS
+	SCR_HOME_KEYS,			// Home's 0: what its number keys do (arg 1: held)
+	SCR_HOME_DIAL,			// Home's #: dial or search, what # did, and a channel to go to
+#if CONFIG_CHANNEL_LIST
+	SCR_JUMP,			// ... the channels by number: OK goes there
+#endif
 #endif
 	SCR_COUNT
 } ui_scr_t;
@@ -94,6 +112,7 @@ typedef enum {
 #define SF_FIELD	0x08u	// "field use": at most 3 levels from Home (P4)
 #define SF_FIND		0x10u	// digits type the query (Find)
 #define SF_NO_STRIP	0x20u	// no status strip while the radio is idle (About: the owner's call); RX / TX bring it back
+#define SF_GRID		0x80u	// a menu: nine icons where the display has room (ui_grid.h)
 #define SF_HINT_FN	0x40u	// the hint is built when drawn (hint_fn), not a marked text (hint)
 
 typedef struct {
@@ -159,7 +178,7 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MIC_TEST
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MODE_SEARCH || CONFIG_MIC_TEST
 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
 #endif
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
@@ -173,8 +192,16 @@ void ui_rooms_open(void);
 // Text entry for another screen's field: target holds max characters; done runs once the text is kept
 void ui_menus_text(char *target, uint8_t max, void (*done)(void));
 #endif
+#if CONFIG_VOICE_PROMPTS
+// The text being typed when scr is the text editor, and the field's name in title; NULL on another screen
+const char *ui_menus_typed(uint8_t scr, const char **title);
+#endif
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
+#if CONFIG_HOME_KEYS
+void ui_home_fn(uint8_t key);	// what number key 0-9 runs on Home
+#endif
+
 extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
 
 const radio_view_t *ui_view(void);
@@ -208,6 +235,7 @@ bool ui_has_action(uint8_t action);
 // A setting the UI acts on itself changed (brightness, hints, large text, theme, lock, Home keys, ...)
 void ui_apply_setting(uint8_t id, int32_t v);
 bool ui_knob_key_set(void);	// a key is set to Selector toggle (Knob sticky's row)
+bool ui_key_sends(uint8_t action);	// a key sends action in the key map in use (Settings > Keys over the board's)
 bool ui_context_on_hold(void);	// a CONTEXT home key's hold opens the Context actions on Home (its press moved)
 // Settings navigation shared with Find and host UI flows.
 uint8_t ui_set_group_count(void);
@@ -219,6 +247,7 @@ void ui_scan_toggle(void);
 // True (and a toast says so) when the radio is in All channels, where no zone scan or dual watch starts
 bool ui_scan_refused(void);
 void ui_monitor_toggle(void);	// a side key set to Monitor toggle: what quick tile 5 does
+void ui_split_key(void);	// a side key set to Talkaround/Rev: repeat, talkaround, reverse in turn
 void ui_scan_skip(void);	// a side key set to Scan skip: skip the channel that stopped the scan
 // Actions for the last caller (CONTEXT on Home), or a toast when there is none
 void ui_open_caller_actions(void);

@@ -519,6 +519,7 @@ uint16_t codeplug_zone_count(void) { return 3; }
 static uint32_t fake_serial = 7;
 uint32_t codeplug_serial(void) { return fake_serial; }
 
+#if CONFIG_NET_WEBCTL
 // Channel number n as the view holds it: odd ones DMR
 static void fake_channel(uint16_t number, channel_t *out)
 {
@@ -530,6 +531,7 @@ static void fake_channel(uint16_t number, channel_t *out)
 	out->color_code = 1;
 	out->timeslot = 2;
 }
+#endif
 
 // One command line, the answer (waits for it)
 static const char *rig(peer_t *p, const char *line)
@@ -920,11 +922,12 @@ static void test_fuzz(void)
 	       got_frames - frames0, iters / 3, answered, iters);
 }
 
-#if CONFIG_NET_WEBCTL
-// ---- fake UI and input task (the web control's keys) ----
+// ---- fake UI (the status) and input task (the web control's keys) ----
 static uint32_t ui_draws;
 void ui_get_status(ui_app_status_t *s) { memset(s, 0, sizeof(*s)); s->draws = ui_draws; }
 uint8_t ui_backlight(void) { return 80; }
+
+#if CONFIG_NET_WEBCTL
 static uint32_t inj_mask, inj_hold, inj_released;
 static bool inj_ptt, inj_busy;
 static uint32_t inj_ptt_max, inj_ptt_downs;
@@ -1156,7 +1159,7 @@ static void test_webctl(void)
 		"\"screen\":[160,128,16,0,0,160,128]}") == 0);
 	run_for(300);
 	CHECK(ws_find(&a, &at, "\"rx_hz\":446006250", m, sizeof m));
-	CHECK(strstr(m, "\"led_green\":true,\"led_red\":false,\"backlight\":80,\"draws\":0"));
+	CHECK(strstr(m, "\"led_green\":true,\"led_red\":false,\"led_blue\":false,\"backlight\":80,\"draws\":0"));
 	// Unchanged: not sent again; a change goes out within one status period
 	run_for(600);
 	CHECK(!ws_find(&a, &at, "\"rx_hz\"", m, sizeof m) || strstr(m, "\"uptime_s\":11"));	// only the second ticking
@@ -1339,6 +1342,7 @@ static void test_webctl(void)
 }
 #endif
 
+#if CONFIG_NET_WEBCTL
 // ---- zone, channel and the board GPS over /ws (webctl.c, radio_ctl.c) ----
 static position_gps_t fake_gps;
 static bool fake_gps_heard;
@@ -1600,6 +1604,16 @@ static void test_webctl_ctl(void)
 	run_for(3000);
 	fake_gps_heard = false;
 }
+#else
+// Without web control there is no /ws; the status and the way out of network mode (test_http) are still served
+static void test_no_webctl(void)
+{
+	peer_t b;
+	CHECK(http_get(&b, 53200, "GET /ws HTTP/1.1\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n") > 0 &&
+	      strstr((char *)b.rx, " 404 "));
+	CHECK(http_get(&b, 53201, "GET /status HTTP/1.0\r\n\r\n") > 0 && strstr((char *)b.rx, " 200 "));
+}
+#endif
 
 void tests_run(void)
 {
@@ -1607,6 +1621,8 @@ void tests_run(void)
 	test_http();
 #if CONFIG_NET_WEBCTL
 	test_webctl();
+#else
+	test_no_webctl();
 #endif
 	test_rigctl();
 	test_aprsis();

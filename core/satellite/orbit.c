@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Integer fixed-point Kepler propagation from TLE mean elements and topocentric observation.
 #include <limits.h>
 #include <string.h>
@@ -714,10 +715,11 @@ bool satellite_orbit_observe(satellite_orbit_t *orbit, int64_t utc_s, int32_t la
 	int32_t satellite_y_m = -value_mul_q30(state.position_m[0], sine_theta) +
 		value_mul_q30(state.position_m[1], cosine_theta);
 	int32_t satellite_z_m = state.position_m[2];
+	// Earth rotation times position gives m/s. Convert that term to cm/s for the velocity sum.
 	int32_t inertial_vx_cm_s = state.velocity_cm_s[0] +
-		value_mul_q30(value_mul_q30(state.position_m[1], SAT_EARTH_RATE_RAD_S_Q30), 100);
+		value_mul_q30(state.position_m[1], SAT_EARTH_RATE_RAD_S_Q30) * 100;
 	int32_t inertial_vy_cm_s = state.velocity_cm_s[1] -
-		value_mul_q30(value_mul_q30(state.position_m[0], SAT_EARTH_RATE_RAD_S_Q30), 100);
+		value_mul_q30(state.position_m[0], SAT_EARTH_RATE_RAD_S_Q30) * 100;
 	int32_t satellite_vx_cm_s = value_mul_q30(inertial_vx_cm_s, cosine_theta) +
 		value_mul_q30(inertial_vy_cm_s, sine_theta);
 	int32_t satellite_vy_cm_s = -value_mul_q30(inertial_vx_cm_s, sine_theta) +

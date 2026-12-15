@@ -94,6 +94,10 @@ typedef struct {
 	uint8_t speakers;
 	uint8_t speaker_default;
 	void (*speaker_route)(uint8_t set);
+	// The stream's first block comes tens of milliseconds after start (a modem chip set up over its host link): a voice
+	// path that starts it only for a call keeps it running for the whole session instead, so a transmission's first
+	// frames are encoded in time
+	bool slow_start;
 } hal_audio_t;
 
 // hal_audio_t.speakers bits

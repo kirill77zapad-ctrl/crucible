@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # 从原厂 DM-32UV 固件迁移
 
@@ -60,7 +61,9 @@ python3 dm32_migrate.py restore --workdir ~/RadioFoundry-DM32-migration/20261011
 
 `--from` 接受用 qdmr 从原厂电台保存的电台频率，可以是 `.dfu`（`dmrconf read --radio dm32uv`）或 `.yaml`。`dm32_migrate.py import --from FILE` 只转换并检查，无需电台。此处不支持宝锋自带 CPS 的文件。请用 qdmr 读取电台并从那里保存电台频率。
 
-网页安装器在从原厂固件安装结束时自行迁移这些内容。没有 qdmr 时，[电台频率编辑器](04-programming.md#the-codeplug-editor)和工具页可直接从数据闪存读取来转换原厂电台频率：原厂固件上由网页安装器取得的备份 `.zip`，或其中的 `data-memory.bin` 或 `original-channels.bin`。它们会迁移带发射联系人的信道、联系人、接收组列表、区域、你的 DMR ID 和启动文字。功率、带宽、亚音、时隙和色码随每个信道迁移。静噪、发射超时和扫描列表保持 RadioFoundry 的默认值，且前 84 个之后的信道尚未读取（[格式](../spec/dm32-stock-codeplug.md)）。qdmr 0.15 不读取原厂发射联系人，因此这是保留它们的方式。
+从原厂固件安装时，网页安装器会在最后自动转换前 84 个原厂信道槽位。如果电台频率使用了后续槽位，请在[电台频率编辑器](04-programming.md#the-codeplug-editor)或工具页打开安装器在原厂固件上创建的备份 `.zip`、`data-memory.bin` 或 `original-channels.bin`。这些文件转换会读取后续槽位，并报告无法读取的槽位、无法解析的引用以及目标电台频率的 1,024 信道上限。写入电台前，请将转换结果与原厂电台频率核对。
+
+转换会保留信道的功率、带宽、亚音、时隙、色码及仅接收设置。转换器按原厂联系人的槽位查找发射联系人。发射联系人无法解析、使用原厂加密或发射设置无法使用的信道会以仅接收方式导入。第 170 个槽位之后的联系人和第 28 个槽位之后的区域仍需单独转换。静噪、发射超时和扫描列表使用 RadioFoundry 的默认值。[原厂电台频率格式](../spec/dm32-stock-codeplug.md)
 
 ## 容量
 

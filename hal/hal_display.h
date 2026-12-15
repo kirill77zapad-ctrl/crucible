@@ -48,6 +48,8 @@ typedef struct {
 	// set_backlight's
 	uint16_t backlight_ramp_ms;
 	void (*set_backlight_step)(uint8_t percent);
+	// Optional: the keypad's backlight, switched with the display's (on only while it is at the set brightness)
+	void (*set_key_light)(bool on);
 	// Optional, for the backlight tests (Settings > Advanced > Backlight tests, CONFIG_BACKLIGHT_TEST): the board's
 	// raw duty setting straight (a timer's compare value, a PWM chip's register), 0 (off) .. backlight_raw_max (on
 	// through the whole period), and the one in force. A board without them has the brightness page alone

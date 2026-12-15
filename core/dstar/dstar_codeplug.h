@@ -22,6 +22,8 @@ enum { DSTAR_UR, DSTAR_RPT1, DSTAR_RPT2, DSTAR_ROUTE_FIELDS };
 #define DSTAR_REC_FLAGS		(DSTAR_REC_MSG + DSTAR_MSG_CHARS)
 #define DSTAR_REC_BYTES		(DSTAR_REC_FLAGS + 1u)
 #define DSTAR_REC_DPRS		0x01u	// flags: show a caller's D-PRS position
+#define DSTAR_REC_DPRS_TX	0x02u	// ... send our position as D-PRS with each transmission
+#define DSTAR_REC_OURS		(DSTAR_REC_DPRS | DSTAR_REC_DPRS_TX)	// the flags this firmware writes
 
 // A channel's route, each field as typed: no padding, "" where blank
 typedef struct {
@@ -33,6 +35,7 @@ typedef struct {
 	char suffix[DSTAR_SUFFIX_CHARS + 1];
 	char msg[DSTAR_MSG_CHARS + 1];
 	bool dprs;		// show a caller's position (off by default)
+	bool dprs_tx;		// send our position as D-PRS with each transmission (off by default)
 } dstar_radio_t;
 
 // len bytes of a block to its route (a short block, or none, is the simplex form: all blank)

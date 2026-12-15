@@ -57,7 +57,8 @@ SPEC = re.compile(r'<!--\s*spec:\s*(\S+?)(?:#(\S+))?\s*-->')
 INLINE = re.compile(r'\{\{(boards/[a-z0-9_]+|radios|latest|project\.[a-z_]+)\}\}')
 BLOCKS = ('features', 'radio-table', 'switch-changes', 'contents')
 # the Crucible site's own pages a docs page may link to (../<page>); local_links checks they exist in a full build
-SITE_PAGES = ('index.html', 'update.html', 'channels/index.html', 'tools/satellite/index.html', 'news.xml')
+SITE_PAGES = ('index.html', 'update.html', 'channels/index.html', 'tools/satellite/index.html', 'tools/voice/index.html',
+              'try/index.html', 'tools/index.html', 'help/index.html', 'compatibility/index.html', 'news.xml')
 
 
 class DocsError(Exception):
@@ -185,6 +186,20 @@ def only_note(ctx, switches):
             + html.escape(names_list(ctx['names'][b] for b in have)) + '.</p>\n')
 
 
+def radio_id(ctx, b):
+    """The radio a board builds for: its own id, or the radio whose variant it runs (radios.json variants)."""
+    return ctx['radios'].get(b, {}).get('id', b) if b in ctx.get('builds', {}) else b
+
+
+def radio_list(ctx):
+    """Each Crucible radio's name once, in crucible.toml order: a radio with a build for each of its MCUs is one
+    radio here, and {{boards/<its id>}} names it too; its builds keep their own names in the tables."""
+    seen = {}
+    for b in ctx['boards']:
+        seen.setdefault(radio_id(ctx, b), ctx.get('radio_names', {}).get(b) or ctx['names'][b])
+    return list(seen.values())
+
+
 def fill_inline(text, ctx, where):
     def one(m):
         key = m.group(1)
@@ -192,9 +207,11 @@ def fill_inline(text, ctx, where):
             bid = key[len('boards/'):]
             if bid not in ctx['names']:
                 raise DocsError(f'{where}: {m.group(0)} is not a Crucible radio')
+            if radio_id(ctx, bid) == bid:		# a radio's own id names the radio, without its build's chip
+                return ctx.get('radio_names', {}).get(bid) or ctx['names'][bid]
             return ctx['names'][bid]
         if key == 'radios':
-            return names_list(ctx['names'][b] for b in ctx['boards'])
+            return names_list(radio_list(ctx))
         if key == 'latest':
             return ctx.get('latest') or 'the newest release on the releases page'
         value = ctx['project'].get(key[len('project.'):])
@@ -247,6 +264,13 @@ def radio_table_html(ctx, covered):
         out.append(f'<h2 id="{b}">{html.escape(ctx["names"][b])}</h2>\n')
         if b in ctx.get('images', {}):
             out.append(f'<p>{html.escape(ctx["images"][b])}</p>\n')
+        v = ctx.get('builds', {}).get(b)
+        if v:		# one build of a radio with two MCUs: which radios it is for, and how to tell them apart
+            m = re.fullmatch(r'(\S+) \((.+)\)', v.get('name', ''))		# "GD32F303 (built until mid-2022)"
+            what = (f'the {m.group(1)} chip, {m.group(2)}' if m and not v.get('identify')
+                    else f'the {m.group(1) if m else v.get("name") or v["chip"]} chip')
+            out.append(f'<p>This build is for radios with {html.escape(what)}.'
+                       + (f' {html.escape(v["identify"])}' if v.get('identify') else '') + '</p>\n')
         also = r.get('also') or []
         if also:
             out.append(f'<p>Also sold as {html.escape(names_list(also))}.</p>\n')
@@ -623,15 +647,26 @@ def context(project, boards, radios, assets='', latest=None, index=None, switche
     """What build() needs: radios are the boards' registry entries (tools/boards.py json --for site, or the site's
     radios.json); index is the release index (releases/index.json) or None; variants crucible.toml [[variants]]."""
     from check_generic import patterns, registry_radios		# the names check_generic knows each board by
-    by_id = {}
+    by_id, builds = {}, {}
     for r in radios:
         by_id.setdefault(r.get('flash', {}).get('board') or r['id'], r)
-    names = {}
+    for r in radios:
+        # one radio built for more than one board (radios.json variants[].runs.board, as a radio made with two MCUs):
+        # each board is that radio's build for one variant, named by its chip
+        runs = {v.get('runs', {}).get('board') for v in r.get('variants', [])} - {None}
+        if len(runs) > 1:
+            for v in r['variants']:
+                b = v['runs']['board']
+                by_id.setdefault(b, r)
+                chip = re.match(r'[A-Z]+\d+', v.get('name', ''))
+                builds[b] = dict(v, chip=chip.group(0) if chip else v['code'])
+    names, radio_names = {}, {}
     for b in boards:
         r = by_id.get(b, {})
         maker = r.get('maker', '')
         model = r.get('model') or r.get('name', b).removeprefix(maker + ' ')
-        names[b] = f'{maker} {model}'.strip()
+        radio_names[b] = f'{maker} {model}'.strip()
+        names[b] = radio_names[b] + (f' ({builds[b]["chip"]})' if b in builds else '')
     variants = [v for v in variants if v['board'] in boards]
     images = {}		# image_key: its note, under its heading on the Radios page
     for v in variants:
@@ -640,7 +675,7 @@ def context(project, boards, radios, assets='', latest=None, index=None, switche
     switches = switches or effective_switches(boards, variants=variants)
     config = load_config()
     return {'project': project, 'boards': list(boards), 'names': names, 'radios': by_id, 'switches': switches,
-            'images': images,
+            'images': images, 'builds': builds, 'radio_names': radio_names,
             'features': feature_info(), 'config': config, 'internal': config.get('internal', {}),
             'ste': ste_lint.load_rules(), 'assets': assets, 'latest': latest, 'update_mode': update_mode or {},
             'releases': release_switches(index or {}, set(boards)),
@@ -736,6 +771,22 @@ def self_test():
     assert 'id="ra-rep"' in radio_table_html(vctx, {}) and 'For a repeater.' in radio_table_html(vctx, {})
     assert fill_inline('{{radios}}', vctx, 't') == 'Maker A1 and Maker B2'
     assert image_key({'board': 'ra', 'id': 'rep'}) == 'ra-rep'
+    # One radio built for two MCUs (radios.json variants[].runs.board): each board keeps its id and anchor, its own
+    # name with the chip, and which radios it is for; {{radios}} and {{boards/<radio id>}} name the radio once
+    two = {'id': 'ra', 'maker': 'Maker', 'model': 'A1', 'flash': {'board': 'ra'},
+           'variants': [{'code': 'G', 'name': 'GD32F303 (built until 2022)', 'identify': 'It shows G.', 'runs': {'board': 'ra'}},
+                        {'code': 'A', 'name': 'AT32F43x (built from 2022)', 'runs': {'board': 'ra2'}}]}
+    by = {'ra': two, 'ra2': two}
+    bctx = dict(ctx, boards=['ra', 'ra2', 'rb'], radios=by, builds={'ra': dict(two['variants'][0], chip='GD32'),
+                'ra2': dict(two['variants'][1], chip='AT32')},
+                names={'ra': 'Maker A1 (GD32)', 'ra2': 'Maker A1 (AT32)', 'rb': 'Maker B2'},
+                radio_names={'ra': 'Maker A1', 'ra2': 'Maker A1', 'rb': 'Maker B2'},
+                switches=dict(ctx['switches'], ra2={'VOICE'}))
+    assert fill_inline('{{radios}}', bctx, 't') == 'Maker A1 and Maker B2'
+    assert fill_inline('{{boards/ra}} / {{boards/ra2}}', bctx, 't') == 'Maker A1 / Maker A1 (AT32)'
+    table = radio_table_html(bctx, {})
+    assert '<h2 id="ra2">Maker A1 (AT32)</h2>' in table and '<h2 id="ra">Maker A1 (GD32)</h2>' in table, table
+    assert 'radios with the GD32F303 chip. It shows G.' in table and 'AT32F43x chip, built from 2022.' in table, table
     print('crucible docs: self-test passed')
 
 

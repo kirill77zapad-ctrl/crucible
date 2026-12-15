@@ -81,7 +81,7 @@ Some settings are "not kept" by design today: see the Status column in [Settings
 
 ## Diagnostics
 
-**OK**, **6**, **7** (Tools > Diagnostics) shows raw readings for bench checks: keys, receiver levels, the DMR
+**OK**, **6**, **9**, **4** (Tools > Diagnostics) shows raw readings for bench checks: keys, receiver levels, the DMR
 modem's state and counters, the battery voltage to a tenth of a volt with its percentage (`batt 7.6 V 84%`; on a
 radio powered by a DC supply that it measures, `supply 13.8 V`), the board's own lines. **\*** pages through them. **Back** leaves.
 

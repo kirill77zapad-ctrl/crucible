@@ -39,6 +39,7 @@ static void boot(void)
 	settings_init();
 }
 
+#if CONFIG_AUDIO_AGC_ON_UPDATE
 // The user turns all three Off and the record is saved
 static void user_turns_off(void)
 {
@@ -49,9 +50,70 @@ static void user_turns_off(void)
 	settings_end(1);
 	CHECK(settings_flush());
 }
+#endif
+
+// What the record holds in ysf_vfo, stored as it is and started on
+static bool ysf_pos_at_start(uint8_t ysf_vfo, uint8_t fw0)
+{
+	settings_t s, *w = settings_begin();
+	w->ysf_vfo = ysf_vfo;
+	w->fw_build[0] = fw0;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK((s.ysf_vfo & 7u) == (ysf_vfo & 7u) && BUILT(s));
+	CHECK(settings_ysf_position(&s) || (s.ysf_vfo & SETTINGS_YSF_POSITION) == 0);
+	return settings_ysf_position(&s);
+}
+
+// Our position in YSF calls (ysf.md 4.5): Off in new settings, kept by the same build, Off after any other, and no
+// value of its byte but its own turns it on, nor the APRS mute next to the DMR switch
+static void test_ysf_position(void)
+{
+	settings_t s, *w;
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_read(&s);
+	CHECK(!settings_ysf_position(&s));
+	settings_defaults(&s);
+	CHECK(!settings_ysf_position(&s));	// what a factory reset stores
+	settings_ysf_position_set(&s, true);
+	s.ysf_vfo |= 6u;
+	CHECK(settings_ysf_position(&s) && s.ysf_vfo == (SETTINGS_YSF_POSITION_ON | 6u));
+	CHECK(ysf_pos_at_start(s.ysf_vfo, 0xef));
+	CHECK(ysf_pos_at_start(s.ysf_vfo, 0xef));
+	w = settings_begin();
+	w->aprs_flags2 = 0xFF;
+	settings_end(1);
+	CHECK(!ysf_pos_at_start(s.ysf_vfo, 0x01));	// another build was the last to start
+	settings_stats_t st;
+	settings_get_stats(&st);
+	CHECK(st.dirty);			// and it is saved so
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(!settings_ysf_position(&s) && s.aprs_flags2 == 0xFF);
+	w = settings_begin();
+	settings_ysf_position_set(w, true);
+	w->nxdn_marker = 0;			// another firmware's record
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(!settings_ysf_position(&s));
+	for (unsigned b = 0; b < 32; b++)
+		CHECK(ysf_pos_at_start((uint8_t)(b << 3 | 5u), 0xef) == (b << 3 == SETTINGS_YSF_POSITION_ON));
+	// A build without a commit can't tell an update: Off
+	settings_defaults(&s);
+	settings_ysf_position_set(&s, true);
+	CHECK(!settings_fw_build_check(&s, 0) && !settings_ysf_position(&s));
+}
 
 int main(void)
 {
+#if CONFIG_AUDIO_AGC_ON_UPDATE
 	settings_t s;
 	settings_stats_t st;
 
@@ -108,6 +170,8 @@ int main(void)
 	settings_read(&s);
 	CHECK(s.privacy_active == 0 && BUILT(s));
 
+#endif
+	test_ysf_position();
 	CHECK(sim_flash_violations() == 0);
 	sim_flash_free();
 	printf("# %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);

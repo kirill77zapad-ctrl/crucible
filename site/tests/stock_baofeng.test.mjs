@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The stock DM-32UV codeplug (docs/spec/dm32-stock-codeplug.md): the page map, the records, detection, the conversion
 // into the editing model, and the editor's and the Tools page's handling of such files. Every fixture is built here
 // from the spec; no radio's data.
@@ -16,7 +17,8 @@ import { makeBundle } from "../static/js/flasher/backup.js";
 import { detect, convertersFor } from "../static/js/flasher/codeplug.js";
 import { convertPagedStock, writeConverted } from "../static/js/flasher/migrate.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
-import { CpsSerial } from "../static/js/codeplug/transport.js";
+import { CpsSerial, VFOS } from "../static/js/codeplug/transport.js";
+import { importQdmr } from "../static/js/codeplug/qdmr.js";
 
 const AREA = 0xC9000;
 const put16 = (b, o, v) => {
@@ -43,21 +45,27 @@ class Dm32 {
 	blk(id) {
 		return this.blocks.get(id);
 	}
-	channel(n, { name, rx, tx = rx, dmr = false, power = 2, wide = false, scan = 0, ts = 1, cc = 1, list = 0, contact = 0, rxTone = 0xFFFF, txTone = 0xFFFF }) {
-		const b = this.blk(0x12), r = 0x10 + 0x30 * (n - 1);
-		put16(b, 0, Math.max(b[0] | (b[1] << 8), n));
+	channel(n, { name, rx, tx = rx, dmr = false, rxOnly = false, power = 2, wide = false, scan = 0, ts = 1, cc = 1, list = 0, contact = 0, rxTone = 0xFFFF, txTone = 0xFFFF }) {
+		const first = this.blk(0x12);
+		put16(first, 0, Math.max(first[0] | (first[1] << 8), n));
+		const tag = n <= 84 ? 0x12 : 0x13 + Math.floor((n - 85) / 85);
+		if (!this.blocks.has(tag)) this.blocks.set(tag, new Uint8Array(0x1000).fill(0xFF));
+		const b = this.blk(tag), r = n <= 84 ? 0x10 + 0x30 * (n - 1) : 0x30 * ((n - 85) % 85);
 		ascii(b, r, 16, name);
 		putFreq(b, r + 0x10, rx);
-		putFreq(b, r + 0x14, tx);
-		b[r + 0x18] = (dmr ? 0x10 : 0) | (power << 1);
+		if (tx === null) b.fill(0xFF, r + 0x14, r + 0x18);
+		else putFreq(b, r + 0x14, tx);
+		b[r + 0x18] = (dmr ? 0x10 : 0) | (rxOnly ? 8 : 0) | (power << 1);
 		b[r + 0x19] = (wide ? 0x80 : 0) | (scan << 2);
 		b[r + 0x1D] = (ts === 2 ? 0x10 : 0) | cc;
 		b[r + 0x1F] = list;
 		put16(b, r + 0x21, rxTone);
 		put16(b, r + 0x23, txTone);
 		const t = this.blk(0x42);
-		t[2 * (n - 1)] = dmr ? 1 : 0;
-		t[2 * (n - 1) + 1] = contact;
+		if (n <= 2047) {
+			t[2 * (n - 1)] = (contact >> 8) << 4 | (dmr ? 1 : 0);
+			t[2 * (n - 1) + 1] = contact & 0xFF;
+		}
 	}
 	contact(n, { name, id, group = true }) {
 		const b = this.blk(0x44), r = 0x18 * (n - 1);
@@ -167,14 +175,17 @@ test("readStock: channels, TX contacts, contacts, lists, zones, radio ID and boo
 	assert.deepEqual(s.zones.map((z) => [z.name, z.a]), [["Main", [1, 2, 3]], ["Analog", [4, 1]]]);
 });
 
-test("readStock: text after a name's end is ignored, an unprintable name drops the record", () => {
+test("text after a name's end is ignored, an unprintable name drops the channel at import", () => {
 	const f = sample();
 	const b = f.blk(0x44);
 	b.set([0x00, 0x73, 0x20, 0x31], 2 + "Local".length);	// old text after the end
 	f.blk(0x12)[0x10 + 0x30 * 3] = 0x07;
 	const s = readStock(f.read());
 	assert.equal(s.contacts[0].name, "Local");
-	assert.deepEqual(s.channels.map((c) => c.name), ["Repeater", "DMR TS2", "DMR TS1"]);
+	const m = empty();
+	const { notes } = importStock(m, f.read());
+	assert.deepEqual(m.channels.map((c) => c.name), ["Repeater", "DMR TS2", "DMR TS1"]);
+	assert.deepEqual(notes.find((n) => n.code === "stock_bad_channel"), { code: "stock_bad_channel", n: 1 });
 });
 
 // --- Detection ---
@@ -202,14 +213,14 @@ test("importStock: the editing model with references kept; list members by ID; D
 	const { counts, notes } = importStock(m, sample().read());
 	// lists: FAV has members, Empty has none and no channel uses it. TG 4000 has no contact: one is made
 	assert.deepEqual(counts, { channels: 4, contacts: 4, rxLists: 1, zones: 2 });
-	assert.deepEqual(notes, [{ code: "scan_lists", n: 1 }, { code: "dcs_polarity", n: 1 }, { code: "bad_tone", n: 1 }]);
+	assert.deepEqual(notes, [{ code: "scan_lists", n: 1 }, { code: "stock_tx_setup", n: 1 }, { code: "dcs_polarity", n: 1 }, { code: "bad_tone", n: 1 }]);
 	assert.deepEqual(m.contacts.map((c) => [c.name, c.id, c.type]), [["Local", 2, "group"], ["TAC 311", 311, "group"], ["Friend", 3100999, "private"], ["4000", 4000, "group"]]);
 	assert.deepEqual(m.rxLists[0].contacts.map((c) => c.name), ["Local", "TAC 311", "4000"]);
 	const [rep, ts2, ts1, gmrs] = m.channels;
 	assert.deepEqual([rep.rxTone, rep.bw, rep.contact, rep.power], ["103.5", 25, null, 9]);
 	assert.deepEqual([ts2.timeslot, ts2.colorCode, ts2.contact.name, ts2.rxList.name, ts2.power], [2, 3, "TAC 311", "FAV", 6]);
 	assert.deepEqual([ts1.contact.name, ts1.rxList, ts1.power], ["Friend", null, 3]);
-	assert.deepEqual([gmrs.rxTone, gmrs.txTone], ["D114N", ""]);
+	assert.deepEqual([gmrs.rxTone, gmrs.txTone, gmrs.rxOnly], ["D114N", "", true]);
 	assert.deepEqual(m.zones.map((z) => [z.name, z.channels.map((c) => c.name)]), [["Main", ["Repeater", "DMR TS2", "DMR TS1"]], ["Analog", ["GMRS", "Repeater"]]]);
 	assert.deepEqual([m.general.dmrId, m.general.radioName, m.general.bootLine1, m.general.bootLine2], [3100123, "N0CALL-7", "CALL", "Name"]);
 });
@@ -222,7 +233,152 @@ test("importStock: a channel count past the first block is reported, the first b
 	const m = empty();
 	const { counts, notes } = importStock(m, f.read());
 	assert.equal(counts.channels, 84);
-	assert.deepEqual(notes.find((x) => x.code === "too_many_channels"), { code: "too_many_channels", n: 16 });
+	assert.deepEqual(notes.find((x) => x.code === "stock_unread_slots"), { code: "stock_unread_slots", n: 16 });
+});
+
+test("receive-only and missing destinations stay protected in native and YAML conversions", async () => {
+	const f = sample();
+	const rx = 146940000, tx = 146340000;
+	f.channel(5, { name: "Split RX", rx, tx, rxOnly: true });
+	f.channel(6, { name: "Erased TX", rx, tx: null, rxOnly: true });
+	f.channel(7, { name: "Aircraft", rx: 118000000, tx: null, rxOnly: true });
+	f.channel(8, { name: "Wide contact ID", rx, dmr: true, contact: 258 });
+	f.channel(9, { name: "Synthetic alias", rx, dmr: true, contact: 5 });
+	f.channel(10, { name: "No contact", rx, dmr: true });
+	f.channel(11, { name: "Unused TX word", rx, dmr: true });
+	f.blk(0x42).fill(0xFF, 20, 22);
+	f.channel(12, { name: "Missing TX", rx, tx: null });
+	f.channel(13, { name: "Corrupt TX", rx, tx, rxOnly: true });
+	f.blk(0x12)[0x10 + 0x30 * 12 + 0x14] = 0xFA;
+	const raw = f.read();
+	const m = empty();
+	const { counts, notes } = importStock(m, raw);
+	assert.equal(counts.channels, 11);
+	assert.deepEqual(notes.find((n) => n.code === "bad_frequency"), { code: "bad_frequency", n: 2 });
+	assert.deepEqual(notes.find((n) => n.code === "stock_tx_contact"), { code: "stock_tx_contact", n: 3 });
+	const [, yaml] = convertersFor("dm32-stock");
+	const parsed = empty();
+	importQdmr(parsed, new TextDecoder().decode((await yaml.convert(raw, "stock.bin")).data));
+	const expected = [
+		["Split RX", rx, tx, true, null],
+		["Erased TX", rx, rx, true, null],
+		["Aircraft", 118000000, 118000000, true, null],
+		["Wide contact ID", rx, rx, true, null],
+		["Synthetic alias", rx, rx, true, null],
+		["No contact", rx, rx, false, null],
+		["Unused TX word", rx, rx, true, null],
+	];
+	for (const result of [decode(encode(m)), parsed]) {
+		assert.deepEqual(result.channels.slice(4).map((c) => [c.name, c.rxHz, c.txHz, c.rxOnly, c.contact]), expected);
+	}
+	const noMap = sample();
+	noMap.blocks.delete(0x42);
+	const digital = decode(convertPagedStock(noMap.read()).image).channels.filter((c) => c.mode === "dmr");
+	assert.deepEqual(digital.map((c) => [c.name, c.rxOnly, c.contact]), [["DMR TS2", true, null], ["DMR TS1", true, null]]);
+});
+
+test("a named stock contact with the All Call ID survives first-bank migration", () => {
+	const f = sample();
+	f.contact(170, { name: "All Call", id: 0xFFFFFF });
+	f.channel(5, { name: "All Call chan", rx: 445000000, dmr: true, contact: 170 });
+	const c = decode(convertPagedStock(f.read()).image).channels.at(-1);
+	assert.deepEqual([c.name, c.rxOnly, c.contact.name, c.contact.id], ["All Call chan", false, "All Call", 0xFFFFFF]);
+});
+
+test("unusable RF or privacy settings cannot enable transmit from either channel bank", async () => {
+	const f = sample();
+	for (const n of [5, 85]) {
+		f.channel(n, { name: `Bad RX ${n}`, rx: 999990000, tx: 146520000 });
+		f.channel(n + 1, { name: `Privacy ${n}`, rx: 445000000, dmr: true, contact: 2, list: 0x41 });
+		f.channel(n + 2, { name: `Bad tone ${n}`, rx: 146520000, txTone: 0x8058 });
+		f.channel(n + 3, { name: `Wide TX ${n}`, rx: 146520000, tx: 222000000 });
+		f.channel(n + 4, { name: `No tone ${n}`, rx: 146520000, txTone: 0 });
+		f.channel(n + 5, { name: `Plain DMR ${n}`, rx: 445000000, dmr: true, contact: 2, list: 1 });
+		f.channel(n + 6, { name: `Airband TX ${n}`, rx: 146520000, tx: 118000000 });
+	}
+	const { image, notes } = await openFile("original-channels.bin", f.read());
+	const reread = decode(image);
+	assert.deepEqual(reread.channels.slice(4).map((c) => [c.name, c.rxOnly, c.contact?.id, c.rxList?.name]), [5, 85].flatMap((n) => [
+		[`Privacy ${n}`, true, 311, "FAV"],
+		[`Bad tone ${n}`, true, undefined, undefined],
+		[`Wide TX ${n}`, true, undefined, undefined],
+		[`No tone ${n}`, false, undefined, undefined],
+		[`Plain DMR ${n}`, false, 311, "FAV"],
+		[`Airband TX ${n}`, true, undefined, undefined],
+	]));
+	assert.deepEqual(notes.filter((n) => ["bad_frequency", "stock_tx_setup", "stock_tx_encryption"].includes(n.code)),
+		[{ code: "bad_frequency", n: 2 }, { code: "stock_tx_setup", n: 7 }, { code: "stock_tx_encryption", n: 2 }]);
+});
+
+test("a populated continuation corroborates a sparse first bank with a damaged record in file conversion", async () => {
+	const f = new Dm32();
+	f.channel(1, { name: "First", rx: 146520000 });
+	f.channel(5, { name: "Bad RX", rx: 999990000, tx: 146520000 });
+	for (let n = 85; n <= 169; n++) f.channel(n, { name: `Ch ${n}`, rx: 146520000 });
+	const bytes = f.read();
+	assert.equal(convertPagedStock(bytes), null);
+	const opened = await openFile("original-channels.bin", bytes);
+	assert.equal(opened.counts.channels, 86);
+	assert.equal(decode(opened.image).channels.at(-1).name, "Ch 169");
+	assert.deepEqual(opened.notes, [{ code: "bad_frequency", n: 1 }]);
+	f.blk(0x12).fill(0xFF, 0x10, 0x40);
+	assert.equal(detectStock(f.read(), { continuation: true }), null);
+});
+
+test("file conversion keeps sparse stock IDs across both boundaries and an absent or empty bank", async () => {
+	const f = sample();
+	const slots = [84, 85, 169, 170, 425, 510];
+	for (const n of slots) f.channel(n, { name: `Ch ${n}`, rx: 445000000 + n * 1000 });
+	f.channel(170, { name: "Ch 170", rx: 445170000, tx: 450170000, dmr: true, contact: 2, ts: 2 });
+	f.blocks.set(0x16, new Uint8Array(0x1000).fill(0xFF));
+	f.zone(3, "Across banks", [84, 85, 86, 169, 170, 255, 341, 425, 510]);
+	const raw = f.read();
+	assert.equal(detectStock(raw), null);
+	assert.equal(detectStock(raw, { continuation: true }), DM32_STOCK);
+	assert.equal(convertPagedStock(raw), null);
+	const editor = await openFile("original-channels.bin", raw);
+	const bundle = await makeBundle({ radio: { board: "dm32", name: "Baofeng DM-32UV" }, firmware_now: { kind: "stock" } },
+		[{ file: "original-channels.bin", what: "c7000-data-start", addr: 0, data: raw, complete: true }]);
+	const [toImage] = convertersFor("dm32-stock");
+	const fromRaw = await toImage.convert(raw, "original-channels.bin");
+	const fromBackup = await convertersFor("rfoundry-backup")[0].convert(bundle);
+	assert.deepEqual(fromBackup.data, fromRaw.data);
+	assert.deepEqual(fromBackup.notes, editor.notes);
+	assert.deepEqual(fromRaw.notes, editor.notes);
+	assert.deepEqual((await openFile("backup.zip", bundle)).notes, editor.notes);
+	const model = decode(CodeplugImage.from(fromRaw.data));
+	assert.deepEqual(model.channels.slice(4).map((c) => c.name), slots.map((n) => `Ch ${n}`));
+	assert.deepEqual(model.zones[2].channels.map((c) => c.name), slots.map((n) => `Ch ${n}`));
+	const split = model.channels.find((c) => c.name === "Ch 170");
+	assert.deepEqual([split.rxHz, split.txHz, split.mode, split.timeslot, split.contact.id], [445170000, 450170000, "dmr", 2, 311]);
+	assert.deepEqual(readStock(raw, { continuation: true }).channels.slice(4).map((c) => c.index), slots);
+	assert.deepEqual(editor.notes.find((n) => n.code === "stock_unread_slots"), { code: "stock_unread_slots", n: 170 });
+	assert.deepEqual(editor.notes.find((n) => n.code === "stock_zone_members"), { code: "stock_zone_members", n: 3 });
+});
+
+test("stock count, malformed data and TX-contact crossover stay bounded independently of native capacity", () => {
+	const f = sample();
+	for (let n = 5; n <= 1030; n++) f.channel(n, { name: `Ch ${n}`, rx: 146520000 });
+	f.channel(2047, { name: "Last TX low", rx: 146520000, dmr: true, contact: 2 });
+	f.channel(2048, { name: "Unknown TX", rx: 146520000, dmr: true });
+	f.channel(4000, { name: "Last normal", rx: 146520000 });
+	f.channel(4001, { name: "VFO", rx: 146520000 });
+	put16(f.blk(0x12), 0, 0xFFFF);
+	const raw = f.read();
+	const s = readStock(raw, { continuation: true });
+	assert.deepEqual(s.channels.slice(-3).map((c) => [c.index, c.name, c.contact]),
+		[[2047, "Last TX low", 2], [2048, "Unknown TX", null], [4000, "Last normal", 0]]);
+	const m = empty();
+	const { counts, notes } = importStock(m, raw, { continuation: true });
+	assert.equal(counts.channels, 1024);
+	assert.deepEqual(notes.find((n) => n.code === "too_many_channels"), { code: "too_many_channels", n: 9 });
+	assert.ok(notes.find((n) => n.code === "stock_unread_slots").n >= 0xFFFF - 4000);
+	const partial = raw.subarray(0, 0x3000 + 0xFFF);
+	assert.equal(detectStock(partial, { continuation: true }), null);
+	put16(f.blk(0x12), 0, 0);
+	const zero = f.read();
+	assert.equal(detectStock(zero, { continuation: true }), null);
+	assert.equal(readStock(zero, { continuation: true }).channels.length, 0);
 });
 
 // --- Editor and Tools page ---
@@ -241,6 +397,17 @@ test("openFile: a data flash read and a stock backup convert; a backup taken on 
 	}
 	const rf = await makeBundle(meta("rfoundry"), [{ file: "data-memory.bin", what: "c7000-data", addr: 0, data: b, complete: true }]);
 	await assert.rejects(openFile("backup.zip", rf), (e) => e.code === "backup_no_codeplug");
+});
+
+test("a DM-36 backup containing a tagged calibration page does not match the DM-32UV channel layout", async () => {
+	const raw = new Uint8Array(AREA).fill(0xFF);
+	raw.fill(0x5A, 0x78000, 0x79000);
+	raw[0x78FFF] = 2;
+	assert.notEqual(detect(raw, "original-channels.bin")?.id, "dm32-stock");
+	assert.equal(convertPagedStock(raw), null);
+	const backup = await makeBundle({ radio: { board: "dm36", name: "Baofeng DM-36" }, firmware_now: { kind: "stock" } },
+		[{ file: "original-channels.bin", what: "c7000-data-start", addr: 0, data: raw, complete: true }]);
+	await assert.rejects(openFile("backup.zip", backup), (e) => e.code === "backup_no_codeplug");
 });
 
 test("Tools page: a data flash read converts to a RadioFoundry codeplug image and to qdmr YAML; so does a stock backup", async () => {
@@ -277,10 +444,18 @@ test("convertPagedStock: the converted codeplug and its counts; null for a read 
 });
 
 test("writeConverted: a blank radio gets the channels at its base; the stock area stays as it was", async () => {
-	const stock = sample().read();
+	const f = sample();
+	for (let n = 5; n <= 86; n++) f.channel(n, { name: `Ch ${n}`, rx: 146520000 });
+	const stock = f.read();
+	const before = empty();
+	before.vfo = [newChannel({ name: "VFO A", rxHz: 145500000, txHz: 145500000 })];
+	const initial = encode(before).bytes;
 	const radio = new FakeCpsRadio({ board: "DM-32UV", base: 0x700000, end: 0xF00000, cable: true });
 	radio.spi.set(stock, 0);
+	radio.spi.set(initial.subarray(...VFOS), 0x700000 + VFOS[0]);
 	const conv = convertPagedStock(stock);
+	assert.equal(conv.counts.channels, 84);
+	assert.deepEqual(conv.notes.find((n) => n.code === "stock_unread_slots"), { code: "stock_unread_slots", n: 2 });
 	const steps = new Set();
 	let asked = 0;
 	const r = await writeConverted(new CpsSerial(radio.stream(), { cable: true }), RADIOS, conv,
@@ -290,6 +465,9 @@ test("writeConverted: a blank radio gets the channels at its base; the stock are
 	assert.deepEqual([...steps].sort(), ["checking", "reading", "writing"]);
 	assert.ok(radio.writes.every(([a]) => a >= 0x700000), "every write at the base");
 	assert.deepEqual(radio.spi.subarray(0, AREA), stock, "stock area untouched");
+	assert.deepEqual(radio.spi.subarray(0x700000 + VFOS[0], 0x700000 + VFOS[1]), initial.subarray(...VFOS));
+	const installed = decode(CodeplugImage.from(radio.spi.subarray(0x700000, 0x700000 + 0x120000)));
+	assert.equal(installed.channels.at(-1).name, "Ch 84");
 	assert.equal(radio.reloads, 1);
 });
 

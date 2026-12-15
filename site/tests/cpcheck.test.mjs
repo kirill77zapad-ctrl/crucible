@@ -155,8 +155,11 @@ const shipped = (() => {
 })();
 const ours = sims.filter((x) => !shipped || shipped.includes(x.radio));
 
+// A board that only runs as a variant of another radio (radios.json variants[].runs.board) is covered by that radio
+const variantBoards = new Set(radios.flatMap((r) => (r.variants || []).map((v) => v.runs?.board).filter((b) => b && b !== r.id)));
+
 test("every radio Crucible ships has a simulated image and a Made For target", () => {
-	for (const id of shipped ?? []) {
+	for (const id of (shipped ?? []).filter((b) => !variantBoards.has(b))) {
 		assert.ok(sims.some((x) => x.radio === id), `${id}: no simulated image (radios.json codeplug.profiles)`);
 		assert.ok(targets.some((x) => x.radio === id), `${id}: no Made For target`);
 	}

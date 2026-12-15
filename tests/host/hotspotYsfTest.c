@@ -322,6 +322,7 @@ PROVIDER(1)
 static struct {
 	ysf_engine_t e;
 	unsigned starts, ends, nvoice;
+	unsigned vbad;		// voice frames heard that are not the next one sent (1, 2, ... in each call)
 	ysf_call_t call;
 	unsigned made, taken;	// voice frames the far radio's encoder has ready, and those it took
 } far;
@@ -341,7 +342,14 @@ static void voice_frame(unsigned n, uint8_t v[YSF_VOICE_BYTES])
 
 static void h_start(const ysf_call_t *c, void *ctx) { far.starts++; far.call = *c; }
 static void h_update(const ysf_call_t *c, void *ctx) { far.call = *c; }
-static void h_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx) { far.nvoice++; }
+static void h_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx)
+{
+	uint8_t want[YSF_VOICE_BYTES];
+
+	voice_frame(far.nvoice + 1, want);
+	far.vbad += memcmp(v, want, YSF_VOICE_BYTES) != 0;
+	far.nvoice++;
+}
 static void h_end(void *ctx) { far.ends++; }
 static bool h_tx(uint8_t *v, void *ctx)
 {
@@ -487,8 +495,11 @@ static unsigned make_call(const char *callsign, const char *id, uint8_t dgid, un
 		if (r > 0) {
 			const uint8_t *f = ysf_call_tx_syms(&t);
 
-			if (t.nsyms == YSF_FRAME_SYMS && first == 0 && ysf_sync_errs(f) == 0 && n < MAX_FRAMES) {
-				memcpy(frames[n++], f, YSF_FRAME_BYTES);	// a frame, not the preamble
+			// A frame, not the preamble, once its last piece is ready: the call layer fills a frame as its voice
+			// channels arrive, so at its first piece the buffer still holds the frame before's
+			if (t.nsyms == YSF_FRAME_SYMS && first + r == YSF_FRAME_SYMS && ysf_sync_errs(f) == 0 &&
+			    n < MAX_FRAMES) {
+				memcpy(frames[n++], f, YSF_FRAME_BYTES);
 			}
 			ysf_call_tx_sent(&t, r);
 		} else if (ysf_call_tx_wants_voice(&t) && vch < YSF_VCH_PER_FRAME * ncomms) {
@@ -668,7 +679,7 @@ static void test_net_call(void)
 
 	CHECK(far.starts == 1 && far.ends == 1 && !far.call.late && far.call.dgid == 7);
 	CHECK(strcmp(far.call.src, "N0CALL") == 0 && strcmp(far.call.src_id, "K7Q2Z") == 0);
-	CHECK(far.nvoice == YSF_VCH_PER_FRAME * 6);
+	CHECK(far.nvoice == YSF_VCH_PER_FRAME * 6 && far.vbad == 0);
 	hotspot_air_stats_t st;
 
 	hotspot_air_get_stats(&st);
@@ -842,7 +853,7 @@ static void test_host_pacing(void)
 	       (unsigned)prov[0].keyups, (unsigned)st.tx_fill);
 	CHECK(sent == nf && order && prov[0].keyups == 1 && prov[0].underruns == 0);
 	CHECK(st.tx_fill == 0);		// no gap, and no hang after the terminator
-	CHECK(far.starts == 1 && far.ends == 1 && far.nvoice == YSF_VCH_PER_FRAME * 30);
+	CHECK(far.starts == 1 && far.ends == 1 && far.nvoice == YSF_VCH_PER_FRAME * 30 && far.vbad == 0);
 }
 
 // The receiver on an idle channel: two minutes of uniform noise and a minute of outer-only noise send nothing up (the

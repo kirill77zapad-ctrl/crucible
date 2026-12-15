@@ -4,8 +4,10 @@
 // Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The radio view as key=value text for GET_VIEW (docs/spec/debuglink.md 3.7). One key per line; keys are stable
 // (DL_VIEW_VERSION is bumped when one changes meaning or goes away); new keys may appear anywhere in a section.
+#include <string.h>
 #include "config.h"
 #include "board.h"
+#include "app/temp.h"
 #include "hal_time.h"
 #include "debuglink/debuglink.h"
 #include "hostlink/hostlink.h"
@@ -21,6 +23,9 @@
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
 #include "storage/storage.h"
+#if CONFIG_DMR
+#include "codeplug/dmr_iddb.h"
+#endif
 #if CONFIG_CLOCK
 #include "clock/clock.h"
 #endif
@@ -71,6 +76,9 @@
 #if CONFIG_HOTSPOT_YSF
 #include "hotspot/hotspotYsf.h"
 #endif
+#if CONFIG_HOTSPOT_DSTAR
+#include "hotspot/hotspotDstar.h"
+#endif
 
 static const char *state_key(uint8_t s)
 {
@@ -91,7 +99,7 @@ static const char *deny_key(uint8_t d)
 					     "no_dmr", "busy", "no_repeater", "rejected", "hotspot", "no_id", "inhibit",
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
-					     "data_encrypted", "aes_migration" };
+					     "data_encrypted", "aes_migration", "encrypted", "modem_fault", "modem_version" };
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 
@@ -118,7 +126,8 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 			l.block ? "block" : l.n != 0 ? "list" : "off", l.n, (unsigned)l.refused, (unsigned)l.last_hz);
 	}
 	dl_text(t, "mode=%s\n", mode_key(v->ch.mode));
-	dl_text(t, "am=%u\nbcast=%u\nbcast_fault=%u\nbcast_khz=%u\n", v->am, v->bcast, v->bcast_fault, (unsigned)v->bcast_khz);
+	dl_text(t, "am=%u\nam_fault=%u\nbcast=%u\nbcast_fault=%u\nbcast_khz=%u\n", v->am, v->am_fault, v->bcast, v->bcast_fault,
+		(unsigned)v->bcast_khz);
 	dl_text(t, "vfo=%u\nvfo_index=%u\n", v->vfo, v->vfo_index);
 #if CONFIG_SATELLITE_TLE
 	radio_satellite_view_t satellite;
@@ -162,19 +171,24 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 		dl_text(t, l ? "/%s" : "%s", board_power_name(l, v->ch.tx_hz));
 	}
 	dl_text(t, "\n");
-	// The board's bands in Hz, so a HIL test skips a frequency the radio can't tune instead of failing on it
-	dl_text(t, "bands=");
-	for (uint8_t i = 0; i < board_band_count(); i++) {
-		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
-	}
-	dl_text(t, "\n");
 	dl_text(t, "temporary=%u\ntemp=0x%02x\n", v->temporary, v->temp);
+	dl_text(t, "split=%u\nsplit_ok=%u\n", v->split, v->split_ok);	// radio-features.md 6.3
 	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
 #if CONFIG_TONE_SEARCH
 	// Tools > Tone search (radio/tone_search.h): what it does now, and the tone it found
 	static const char *const tsearch[] = { "idle", "wait", "check", "found", "none" };
 	dl_text(t, "tsearch=%s\n", v->tone_search < 5 ? tsearch[v->tone_search] : "?");
 	tone(t, "tsearch.found", &v->tone_search_found);
+#endif
+#if CONFIG_MODE_SEARCH
+	// Tools > Mode search (radio/mode_search.h): what it does now, the mode it tries or found, and what it heard
+	static const char *const msearch[] = { "idle", "run", "found", "none" };
+	static const char *const ms_mode[] = { "dmr", "ysf", "nxdn", "p25", "m17", "nxdn9600", "dstar" };
+	dl_text(t, "msearch=%s\n", v->mode_search < 4 ? msearch[v->mode_search] : "?");
+	dl_text(t, "msearch.mode=%s\n", v->mode_search == 0 || v->mode_search == 3 ? "" :
+		v->mode_search_mode < 7 ? ms_mode[v->mode_search_mode] : "?");
+	dl_text(t, "msearch.id=%u\nmsearch.ts=%u\n", v->mode_search == 2 ? v->mode_search_id : 0,
+		v->mode_search == 2 ? v->mode_search_ts : 0);
 #endif
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
 #if CONFIG_SQL_TONE_HOLD
@@ -204,10 +218,18 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	}
 	dl_text(t, "floor.band=%s\nfloor.src=%s\n", band[q->floor_band & 1u], q->floor_set ? "set" : "learned");
 #endif
+	// The second receiver's last status (hal_rx2.h): all 0 on a radio with one receiver
+	rx2_status_t r2 = { 0 };
+	if (board.rx2 != NULL) {
+		board.rx2->status(&r2);
+	}
+	dl_text(t, "rx2.up=%u\nrx2.tuned=%u\nrx2.active=%u\nrx2.heard=%u\nrx2.dmr=%u\nrx2.sense=%u\nrx2.rssi_dbm=%d\n", r2.up,
+		r2.tuned, r2.active, r2.heard, r2.dmr, r2.sense, r2.rssi_dbm);
 	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
 	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,
 		(unsigned)v->last_tx_ms, v->tx_auto, radio_view_wakes(v));
-	dl_text(t, "vfo_step_hz=%u\nvfo_drop=%u\nsafe_start=%u\n", (unsigned)v->vfo_step_hz, v->vfo_drop, v->safe_start);
+	dl_text(t, "vfo_step_hz=%u\nvfo_drop=%u\nvfo_profile=%u\nsafe_start=%u\n", (unsigned)v->vfo_step_hz, v->vfo_drop,
+		v->vfo_profile, v->safe_start);
 	dl_text(t, "codeplug=%s\n", v->source < 3 ? sources[v->source] : "?");
 	dl_text(t, "hotspot=%u\n", v->hotspot);
 	if (v->hotspot) {
@@ -256,6 +278,10 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 
 	dl_text_kv_str(t, "ch.name", c->name);
 	dl_text(t, "ch.rx_hz=%u\nch.tx_hz=%u\n", (unsigned)c->rx_hz, (unsigned)c->tx_hz);
+#if CONFIG_REPEATER_OPERATION
+	dl_text(t, "ch.repeater_operation=%u\nch.repeater_reply=%u\nch.repeater_reply_seq=%u\n",
+		(unsigned)v->repeater_operation, (unsigned)v->repeater_reply, (unsigned)v->repeater_reply_seq);
+#endif
 	dl_text(t, "ch.mode=%s\n", mode_key(c->mode));
 	dl_text(t, "ch.kind=%u\n", c->kind);	// channel-modes.md 4: 0 a plain channel
 	dl_text(t, "ch.bw=%s\n", c->bw == RADIO_BW_25K ? "25k" : "12k5");
@@ -273,6 +299,14 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "ch.tone_burst=%u\n", c->tone_burst);
 	// The SFR bytes A and B as stored (sfr.h; 0,0 = none); dmr.sfr_role is the role in force
 	dl_text(t, "ch.sfr=%u,%u\n", c->sfr_flag1 ? c->sfr_a : 0u, c->sfr_flag1 ? c->sfr_b : 0u);
+	// The second receiver while it has dual watch's other channel (v->rx2): a signal or a call for us there, and the
+	// DMR call's source. A HIL test sees a call on that channel here: the main receiver never goes there
+	rx2_status_t r2;
+	memset(&r2, 0, sizeof(r2));
+	if (v->rx2 && board.rx2 != NULL) {
+		board.rx2->status(&r2);
+	}
+	dl_text(t, "rx2.active=%u\nrx2.src=%u\n", r2.tuned && r2.active, (unsigned)r2.src);
 }
 
 // mtu_lines and ppp_lines are not inlined: net_link_section is, into debuglink_view_section, which is on the host
@@ -330,6 +364,7 @@ static void hotspot_section(dl_text_t *t)
 	dl_text(t, "hostlink=%s\n", (unsigned)m < 4 ? modes[m] : "?");
 	dl_text(t, "hostlink.left=%s\n", (unsigned)l < 5 ? leaves[l] : "?");
 	dl_text(t, "hostlink.noise=%lu\n", (unsigned long)hostlink_hotspot_noise());
+	dl_text(t, "hostlink.noise_bytes=%u\n", (unsigned)hostlink_noise_bytes());
 	dl_text(t, "usb.network=%u\nusb.net_up=%u\n", hostlink_network_mode(),
 		(board.netif != NULL) && board.netif->up());
 #if CONFIG_DMR_IP_GATEWAY
@@ -429,8 +464,18 @@ static void sfr_section(dl_text_t *t)
 	dl_text(t, "sfr.tx_bursts=%u\nsfr.tx_idle=%u\nsfr.tx_starts=%u\nsfr.up=%u\nsfr.up_lost=%u\n",
 		(unsigned)st->tx_bursts, (unsigned)st->tx_idle, (unsigned)st->tx_starts,
 		(unsigned)st->up_bursts, (unsigned)st->up_lost);
-	dl_text(t, "sfr.tx_beacons=%u\nsfr.tx_gaps=%u\nsfr.evq_drops=%u\n", (unsigned)st->tx_beacons,
-		(unsigned)st->tx_gaps, (unsigned)c.evq_drops);
+	dl_text(t, "sfr.tx_beacons=%u\nsfr.tx_gaps=%u\nsfr.evq_drops=%u\nsfr.split=%u\n", (unsigned)st->tx_beacons,
+		(unsigned)st->tx_gaps, (unsigned)c.evq_drops, st->tx_split);
+	// The second transmitter (hal_dmr_modem_t.tx_split_stats): ready, the last transmission's place, its counts
+	dmr_split_stats_t sp;
+	memset(&sp, 0, sizeof(sp));
+	if (board.dmr != NULL && board.dmr->tx_split_stats != NULL) {
+		board.dmr->tx_split_stats(&sp);
+	}
+	dl_text(t, "sfr.split_ready=%u\nsfr.split_remote=%u\nsfr.split_events=%u\nsfr.split_bursts=%u\n", sp.ready,
+		sp.remote, (unsigned)sp.events, (unsigned)sp.bursts);
+	dl_text(t, "sfr.split_ends_forced=%u\nsfr.split_fallbacks=%u\n", (unsigned)sp.ends_forced,
+		(unsigned)sp.fallbacks);
 	// Why bursts were ignored: on the outbound slot, another color code; the last one's CC and type (sfrRunner.h)
 	dl_text(t, "sfr.ignored_slot=%u\nsfr.ignored_cc=%u\nsfr.last_ignored=%02x\n", (unsigned)st->rx_ignored_slot,
 		(unsigned)st->rx_ignored_cc, st->last_ignored);
@@ -502,6 +547,19 @@ static void link_section(dl_text_t *t)
 		}
 	}
 	dl_text(t, "input.enc_deferred=%u\n", (unsigned)deferred);
+	hal_hand_mic_stats_t hm;
+	if (input_hand_mic_stats(&hm)) {
+		dl_text(t, "input.hmic_present=%u\ninput.hmic_ptt=%u\ninput.hmic_key=%u\n", (unsigned)hm.present,
+			(unsigned)hm.ptt, (unsigned)hm.key);
+		dl_text(t, "input.hmic_frames=%u\ninput.hmic_errors=%u\n", (unsigned)hm.frames, (unsigned)hm.errors);
+	}
+	hal_bt_stats_t bt;
+	if (CONFIG_BT_PTT && input_bt_stats(&bt)) {	// the test first: a build without the lines, LTO or not
+		dl_text(t, "input.bt_present=%u\ninput.bt_ptt=%u\ninput.bt_key=%u\ninput.bt_keys=%u\n", (unsigned)bt.present,
+			(unsigned)bt.ptt, (unsigned)bt.key, (unsigned)bt.keys);
+		dl_text(t, "input.bt_lines=%u\ninput.bt_errors=%u\ninput.bt_links=%u\n", (unsigned)bt.lines,
+			(unsigned)bt.errors, (unsigned)bt.links);
+	}
 	dl_text(t, "input.long_ms=%u\ninput.ptt_downs=%u\n", (unsigned)input_long_ms(), (unsigned)input_ptt_downs());
 	if (board.system != NULL && board.system->irq_unhandled != NULL) {
 		// Interrupts with no handler, each masked for good by the platform's fallback: any count here is a bug
@@ -540,6 +598,15 @@ static void __attribute__((noinline)) cpkv_section(dl_text_t *t)
 }
 #endif
 
+#if CONFIG_DMR
+// 1: a DMR ID database is stored but runs past its room, so none is used: load it again, smaller (voice-prompts.md 7).
+// noinline: its header read stays off storage_section's frame
+static void __attribute__((noinline)) iddb_section(dl_text_t *t)
+{
+	dl_text(t, "iddb.too_big=%u\n", (unsigned)dmr_iddb_too_big());
+}
+#endif
+
 static void storage_section(dl_text_t *t)
 {
 	static const char *const loads[] = { "ram", "defaults", "loaded", "upgraded", "foreign" };
@@ -551,6 +618,9 @@ static void storage_section(dl_text_t *t)
 
 	settings_get_stats(&ss);
 	storage_get_stats(&st);
+#if CONFIG_DMR
+	iddb_section(t);
+#endif
 	dl_text(t, "settings.load=%s\nsettings.dirty=%u\nsettings.seq=%u\n", ss.load < 5 ? loads[ss.load] : "?", ss.dirty,
 		(unsigned)ss.seq);
 	dl_text(t, "settings.saves=%u\nsettings.erases=%u\nsettings.failures=%u\n", (unsigned)ss.saves,
@@ -566,8 +636,9 @@ static void storage_section(dl_text_t *t)
 	unsigned privacy_type = sv->privacy_type[0], privacy_active = sv->privacy_active;
 	// bit 0 noise reduction off, bit 1 AGC on (settings_t.accent bits 6-7)
 	unsigned audio_flags = (unsigned)((sv->accent & SETTINGS_AUDIO_MASK) >> SETTINGS_AUDIO_SHIFT);
-	// The UI's language: its two code letters, "en" when none is stored (HIL tests read English text)
-	char lang[3] = { sv->lang[0], sv->lang[1], 0 };
+	// The UI's language, as the UI takes the stored one (UI_SET_LANGUAGE in ui_app.c): none stored is the build's
+	// default, one this image lacks is English (HIL tests read English text)
+	uint8_t lang = lang_find((int32_t)((uint8_t)sv->lang[0] << 8 | (uint8_t)sv->lang[1]));
 
 	settings_end(hal_millis());	// nothing changed: nothing to save
 	dl_text(t, "settings.auto_lock_s=%u\nsettings.long_press_ms=%u\nsettings.repeat_ms=%u\nsettings.mic_gain=%u\n",
@@ -576,9 +647,8 @@ static void storage_section(dl_text_t *t)
 		theme, ui_flags, updown_home, low_batt_pct);
 	dl_text(t, "settings.auto_off_min=%u\nsettings.privacy_type=%u\nsettings.privacy_active=%u\n", auto_off_min,
 		privacy_type, privacy_active);
-	// the stored language, or for an empty one (never picked) the build's default
 	dl_text(t, "settings.audio_flags=%u\nsettings.lang=%s\n", audio_flags,
-		lang[0] ? lang : lang_code(lang_find(0)));
+		lang_code(lang_built(lang) ? lang : LANG_ENGLISH));
 	// The reference trims (UHF, VHF): stored, and in effect (the SETTING op's, or - on a radio without one), and the
 	// one the board has now (the band tuned last)
 	dl_text(t, "settings.ref_trim=%d\nsettings.ref_trim_vhf=%d\n", ref_trim, ref_trim_vhf);
@@ -702,8 +772,51 @@ static void view_hotspot_air(dl_text_t *t)
 	dl_text(t, "hsysf.head_ok=%u\nhsysf.head_bad=%u\nhsysf.lodev=%u\n", (unsigned)y.head_ok, (unsigned)y.head_bad,
 		(unsigned)y.lodev);
 #endif
+#if CONFIG_HOTSPOT_DSTAR
+	hotspot_dstar_stats_t d;
+
+	hotspot_dstar_get_stats(&d);
+	// Headers heard (decoded, FCS failed, bits corrected), headers coded for the air, end patterns, late entries,
+	// silence frames in a gap and host frames whose data sync was moved to the count
+	dl_text(t, "hsdstar.hdr_ok=%u\nhsdstar.hdr_bad=%u\nhsdstar.hdr_fixed=%u\nhsdstar.hdr_tx=%u\nhsdstar.eot_rx=%u\n"
+		"hsdstar.late=%u\nhsdstar.tx_silence=%u\nhsdstar.tx_resync=%u\n", (unsigned)d.hdr_ok, (unsigned)d.hdr_bad,
+		(unsigned)d.hdr_fixed, (unsigned)d.hdr_tx, (unsigned)d.eot_rx, (unsigned)d.late, (unsigned)d.tx_silence,
+		(unsigned)d.tx_resync);
+#endif
 #else
 	dl_text(t, "hsair.built=0\n");
+#endif
+}
+
+// The temperature sensors and the fan (docs/spec/temperature.md): each sensor's kind, output in mV and temperature in
+// 0.1 degree C, "-" where the board has none
+static void sensors_section(dl_text_t *t)
+{
+#if !RFOUNDRY_TEMP
+	dl_text(t, "sensor.count=0\nfan.on=-\n");	// not read in this build
+#else
+	static const char *const kinds[] = { "?", "pa", "board", "mcu", "battery" };
+	const hal_temp_t *h = board.temp;
+	dl_text(t, "sensor.count=%u\n", h != NULL ? h->count : 0u);
+	temp_reading_t r;
+	for (uint8_t i = 0; temp_read(h, i, &r); i++) {
+		dl_text(t, "sensor.%u.kind=%s\n", i, r.kind < 5 ? kinds[r.kind] : "?");
+		if (r.has_mv) {
+			dl_text(t, "sensor.%u.mv=%u\n", i, r.mv);
+		} else {
+			dl_text(t, "sensor.%u.mv=-\n", i);
+		}
+		if (r.has_dc) {
+			dl_text(t, "sensor.%u.dc=%d\n", i, r.dc);
+		} else {
+			dl_text(t, "sensor.%u.dc=-\n", i);
+		}
+	}
+	if (h != NULL && h->fan_on != NULL) {
+		dl_text(t, "fan.on=%u\n", h->fan_on() ? 1u : 0u);
+	} else {
+		dl_text(t, "fan.on=-\n");
+	}
 #endif
 }
 
@@ -715,6 +828,13 @@ static void board_section(dl_text_t *t)
 
 	dl_text_kv_str(t, "board.name", board.name);
 	dl_text(t, "board.variant_mismatch=%u\n", board_variant_mismatch() ? 1u : 0u);
+	// The bands in Hz, so a HIL test skips a frequency the radio can't tune. In the core section until view version
+	// 7, where a radio with many bands made it outgrow a reply (truncated=1 before hs_power)
+	dl_text(t, "board.bands=");
+	for (uint8_t i = 0; i < board_band_count(); i++) {
+		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
+	}
+	dl_text(t, "\n");
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {
 		if (!board.view_line(i, line, sizeof(line))) {
 			break;
@@ -749,17 +869,10 @@ static void voice_cap_section(dl_text_t *t)
 #endif
 }
 
-static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot",
-						  "link", "features", "dmr_data", "storage", "dmr_ext",
-						  "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
-						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
-						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
-						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf", "m17", "txmic", "scan",
-						  "dstar", "vprompt", "hotspot_air",
-#if CONFIG_DEBUGLINK_DMRIP
-						  "dmrip",
-#endif
-};
+// Indexed by number (DL_VIEW_TABLE)
+#define DL_VIEW_NAME(id, n, name)	[n] = name,
+static const char *const section_names[DL_VIEW_COUNT] = { DL_VIEW_TABLE(DL_VIEW_NAME) };
+#undef DL_VIEW_NAME
 
 const char *debuglink_view_name(uint8_t section)
 {
@@ -772,7 +885,8 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		return;
 	}
 	dl_text(t, "section=%s\n", section_names[section]);
-	switch (section) {
+	// No default: a section without its case is a -Wswitch warning in the build that leaves it out
+	switch ((dl_view_t)section) {
 	case DL_VIEW_CORE:
 		core_section(v, t);
 		break;
@@ -879,6 +993,15 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_AUDIO:
 		debuglink_view_audio(t);
 		break;
+	case DL_VIEW_SENSORS:
+		sensors_section(t);
+		break;
+	case DL_VIEW_P25_PARROT:
+		debuglink_view_p25_parrot(t);
+		break;
+	case DL_VIEW_P25_VOICE:
+		debuglink_view_p25_voice(t);
+		break;
 	case DL_VIEW_T3:
 		debuglink_view_t3(v, t);
 		break;
@@ -929,24 +1052,27 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		debuglink_view_dstar(v, t);
 		break;
 	case DL_VIEW_VPROMPT:
-		dl_text(t, "vprompt.built=0\n");	// no voice prompts in this release (debuglink.h)
+		debuglink_view_vprompt(t);
 		break;
 	case DL_VIEW_HOTSPOT_AIR:
 		view_hotspot_air(t);
 		break;
-#if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:
+#if CONFIG_DEBUGLINK_DMRIP
 		debuglink_view_dmrip(t);
-		break;
+#else
+		dl_text(t, "dmrip.built=0\n");
 #endif
+		break;
+	case DL_VIEW_ROAM_EXTRA:
+		debuglink_view_roam_extra(v, t);
+		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP
 		usrp_net_view(t);
 #else
 		dl_text(t, "usrp.built=0\n");
 #endif
-		break;
-	default:
 		break;
 	}
 }

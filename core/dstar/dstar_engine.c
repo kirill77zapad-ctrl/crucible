@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// D-STAR DV receive on a channel (dstar_engine.h), on the shared voice engine (air_voice.h). The shape is
-// m17_engine.c's; the framer's hooks are here, since the stream (dstar_stream.c) takes whole frames.
+// D-STAR DV on a channel (dstar_engine.h), on the shared voice engine (air_voice.h). The shape is m17_engine.c's;
+// the framer's hooks are here, since the stream (dstar_stream.c) takes whole frames; the transmit call layer is
+// dstar_tx.c.
+#include "config.h"
 #include "dstar_engine.h"
 
 #include <stddef.h>
@@ -207,7 +209,31 @@ const air_mode_t dstar_air_mode = {
 	.rx_lost = rx_lost,
 };
 
-// ── Transmit: none. The session's transmit side refuses every step ──
+#if CONFIG_DSTAR_TX
+// ── Transmit: the call layer behind air_voice's tx_fill ──
+static uint16_t t_ready(void *t, uint16_t *first) { return dstar_tx_ready(t, first); }
+static const uint8_t *t_syms(void *t) { return dstar_tx_syms(t); }
+static void t_sent(void *t, uint16_t n) { dstar_tx_sent(t, n); }
+static bool t_done(void *t) { return dstar_tx_done(t); }
+static bool t_voice(void *t, const uint8_t *v) { return dstar_tx_voice(t, v); }
+static void t_end(void *t, const uint8_t *silence) { (void)silence; dstar_tx_end(t); }
+
+static int8_t t_next(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX])
+{
+	dstar_engine_t *e = eng;
+
+	if (!e->hooks.tx_voice)
+		return -1;
+	return e->hooks.tx_voice(v, e->ctx) ? 1 : 0;
+}
+
+static const uint8_t *t_silence(void *eng)
+{
+	(void)eng;
+	return dstar_silence;
+}
+#else
+// ── Transmit: none (CONFIG_DSTAR_TX off). The session's transmit side refuses every step ──
 static uint16_t t_ready(void *t, uint16_t *first) { (void)t; *first = 0; return 0; }
 static const uint8_t *t_syms(void *t) { (void)t; return NULL; }
 static void t_sent(void *t, uint16_t n) { (void)t; (void)n; }
@@ -216,12 +242,18 @@ static bool t_voice(void *t, const uint8_t *v) { (void)t; (void)v; return false;
 static void t_end(void *t, const uint8_t *silence) { (void)t; (void)silence; }
 static int8_t t_next(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX]) { (void)eng; (void)v; return -1; }
 static const uint8_t *t_silence(void *eng) { (void)eng; return NULL; }
+#endif
 
 _Static_assert(DSTAR_VOICE_BYTES <= AIR_VOICE_FRAME_MAX, "a D-STAR voice field fits air_voice's frame");
 _Static_assert(offsetof(dstar_engine_t, av) == 0, "air_voice_t first: tx_fill reaches the engine from it");
 _Static_assert(DSTAR_SF_UNIT_SYMS % DSTAR_FRAME_BITS == 0, "a superframe is whole frames: each piece one");
+#if CONFIG_DSTAR_TX
+#define TX_AT	offsetof(dstar_engine_t, tx)
+#else
+#define TX_AT	0
+#endif
 static const air_voice_tx_ops_t tx_ops = {
-	0, t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence,
+	TX_AT, t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence,
 };
 
 bool dstar_engine_begin(dstar_engine_t *e, const hal_air_t *air, const dstar_engine_hooks_t *hooks, void *ctx)
@@ -253,6 +285,56 @@ void dstar_engine_view(const dstar_engine_t *e, dstar_engine_view_t *out)
 	air_voice_view(&e->av, &v, &e->heard, &out->rx, sizeof out->rx);
 	out->rx_active = v.rx_active;
 	out->rx_played = v.rx_played;
+	out->tx = v.tx;
 	out->rx_calls = v.rx_calls;
+	out->tx_calls = v.tx_calls;
+	out->tx_filler = v.tx_filler;
+#if CONFIG_DSTAR_TX
+	out->tx_frames = e->tx.frames;
+	out->tx_slow_hdr = e->tx.slow_hdr;
+	out->tx_slow_msg = e->tx.slow_msg;
+	out->tx_slow_dprs = e->tx.slow_dprs;
+#else
+	out->tx_frames = 0;
+	out->tx_slow_hdr = out->tx_slow_msg = out->tx_slow_dprs = 0;
+#endif
 	out->stats = e->stats;
 }
+
+#if CONFIG_DSTAR_TX
+bool dstar_engine_tx_prepare(dstar_engine_t *e, const dstar_header_t *h, const dstar_tx_data_t *d)
+{
+	if (!air_voice_tx_can(&e->av, true))
+		return false;
+	if (air_voice_tx_begin(&e->av)) {
+		dstar_tx_begin(&e->tx, h, d);
+		air_session_tx_lead_in(&e->av.session, DSTAR_TX_LEAD_BYTE, DSTAR_TX_LEAD_MS);
+	}
+	return air_voice_tx_prime(&e->av);
+}
+
+bool dstar_engine_tx_go(dstar_engine_t *e)
+{
+	return air_voice_tx_go(&e->av);
+}
+
+void dstar_engine_tx_stop(dstar_engine_t *e)
+{
+	air_voice_tx_stop(&e->av);
+}
+
+void dstar_engine_tx_abort(dstar_engine_t *e)
+{
+	air_voice_tx_abort(&e->av);
+}
+
+air_tx_state_t dstar_engine_tx_state(const dstar_engine_t *e)
+{
+	return air_voice_tx_state(&e->av);
+}
+
+void dstar_engine_tx_clear(dstar_engine_t *e)
+{
+	air_voice_tx_clear(&e->av);
+}
+#endif	// CONFIG_DSTAR_TX

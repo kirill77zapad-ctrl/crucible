@@ -3,7 +3,7 @@
 // Rooms (docs/spec/ysf.md 9): the node this YSF channel hears, the room it is in, connect and disconnect,
 // the room list a page at a time, a search. Every command is a short transmission the radio core keys (refused as
 // PTT would be); the node's reply comes in its own time, so the screens show what was asked until it answers.
-// The first row is the DG-ID, both ways (as quick settings tile 8). Opened from Tools > Rooms (key 0), # on Home or
+// The first row is the DG-ID, both ways (as quick settings tile 8). Opened from Tools > Rooms, # on Home or
 // quick settings tile 3 on a YSF channel, or a key set to Rooms
 #include "config.h"
 #if CONFIG_YSF	// the whole file

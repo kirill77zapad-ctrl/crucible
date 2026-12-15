@@ -32,6 +32,9 @@ static uint8_t row_new[(GFX_MAX_ROWS + 7u) / 8u];	// bit y: row y changed since 
 static color_t pal[16], pal_sent[16];	// pal_sent: as the display last got it
 static uint8_t pal_n, pal_n_sent;	// entries set
 static uint16_t pal_used;		// bit n: entry n drawn since the last gfx_clear
+static uint16_t pal_edge;		// bit n: entry n stands only for letters' edges, never for a color drawn as such
+static color_t pal_keep[GFX_KEEP_MAX];	// the colors that take another's entry in a full palette (gfx_palette_keep)
+static uint8_t pal_keep_n;
 static color_t last_color;		// the last lookup, for runs of one color (text is drawn pixel by pixel)
 static uint8_t last_index = 0xFFu;	// 0xFF: none
 
@@ -46,6 +49,7 @@ static void pal_reset(color_t c)
 	pal[0] = c;
 	pal_n = 1;
 	pal_used = 1;
+	pal_edge = 0;
 	last_index = 0xFFu;
 }
 
@@ -60,6 +64,66 @@ static uint32_t color_dist(color_t a, color_t b)
 // Entries a blend may not take: anti-aliased edges must not use up the slots solid colors need. Past this, an edge
 // gets the nearest color already there (on a dark theme the grays, which suit it)
 #define PAL_SOLID_RESERVE	4
+
+static bool pal_kept(color_t c)
+{
+	for (uint8_t k = 0; k < pal_keep_n; k++)
+		if (pal_keep[k] == c)
+			return true;
+	return false;
+}
+
+// The entry nearest to a color, but for entry `skip` (16: none)
+static uint8_t pal_nearest(color_t c, uint8_t skip, uint32_t *dist)
+{
+	uint8_t i = 0;
+	*dist = UINT32_MAX;
+	for (uint8_t k = 0; k < 16; k++) {
+		uint32_t d = color_dist(c, pal[k]);
+		if (k != skip && d < *dist) {
+			*dist = d;
+			i = k;
+		}
+	}
+	return i;
+}
+
+// All 16 entries are in use and c, a color drawn as such, has none. A letter's edge gives its entry up for it, and for
+// one of the kept colors any other color that is not kept: the entry nearest to another, whose pixels become that one.
+// Else the nearest to c
+static uint8_t pal_take(color_t c)
+{
+	bool keep = pal_kept(c);
+	uint8_t from = 16, to = 0, i;
+	uint32_t best = UINT32_MAX, d;
+
+	for (int edges = 1; edges >= 0 && from == 16; edges--)
+		for (uint8_t k = 1; k < 16; k++) {
+			if (edges ? !((pal_edge >> k) & 1u) : !keep || pal_kept(pal[k]))
+				continue;
+			i = pal_nearest(pal[k], k, &d);
+			if (d < best) {
+				best = d;
+				from = k;
+				to = i;
+			}
+		}
+	if (from == 16) {
+#ifdef GFX_FIT_TRACE
+		gfx_miss_trace(c);
+#endif
+		return pal_nearest(c, 16, &d);
+	}
+	uint8_t *p = (uint8_t *)fb_words;
+	for (size_t n = (size_t)stride * (size_t)height; n > 0; n--, p++) {
+		if ((*p & 0x0Fu) == from)
+			*p = (uint8_t)((*p & 0xF0u) | to);
+		if (*p >> 4 == from)
+			*p = (uint8_t)((*p & 0x0Fu) | (to << 4));
+	}
+	pal[from] = c;
+	return from;
+}
 
 static uint8_t pal_index(color_t c)
 {
@@ -76,19 +140,13 @@ static uint8_t pal_index(color_t c)
 			}
 			if (i < 16) {
 				pal[i] = c;	// an entry no pixel uses any more
-			} else {	// 16 colors on the screen: the nearest
-				uint32_t best = UINT32_MAX;
-				for (uint8_t k = 0; k < 16; k++) {
-					uint32_t d = color_dist(c, pal[k]);
-					if (d < best) {
-						best = d;
-						i = k;
-					}
-				}
+			} else {	// 16 colors on the screen
+				i = pal_take(c);
 			}
 		}
 	}
 	pal_used |= (uint16_t)(1u << i);
+	pal_edge &= (uint16_t)~(1u << i);
 	last_color = c;
 	last_index = i;
 	return i;
@@ -106,8 +164,12 @@ static uint8_t pal_index_blend(color_t c)
 		if ((pal_used >> i) & 1u)
 			free_n--;
 	}
-	if (free_n > PAL_SOLID_RESERVE)
-		return pal_index(c);
+	if (free_n > PAL_SOLID_RESERVE) {
+		uint8_t i = pal_index(c);	// a free one: not there yet
+		pal_edge |= (uint16_t)(1u << i);
+		last_index = 0xFFu;	// the same color drawn as such is looked up, and is an edge no more
+		return i;
+	}
 	uint8_t best_i = 0;
 	uint32_t best = UINT32_MAX;
 	for (uint8_t k = 0; k < pal_n; k++) {
@@ -267,6 +329,11 @@ static void trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const char 
 	const int clip[4] = { clip_x0 - ox, clip_y0 - oy, clip_x1 - ox, clip_y1 - oy };
 	gfx_draw_trace(kind, x, y, w, h, clip, s);
 }
+
+void gfx_trace_text(int x, int y, int w, int h, const char *s)
+{
+	trace(GFX_TRACE_TEXT, x, y, w, h, s);
+}
 #endif
 
 void gfx_fill(int x, int y, int w, int h, color_t c)
@@ -370,6 +437,18 @@ void gfx_fb_rect(gfx_fb_rect_t *r)
 	r->h = (uint16_t)height;
 	r->stride = (uint32_t)stride;
 	r->safe_area = fb_safe;
+}
+
+void gfx_palette_keep(const color_t *c, uint8_t n)
+{
+#if GFX_INDEXED
+	pal_keep_n = n < GFX_KEEP_MAX ? n : GFX_KEEP_MAX;
+	for (uint8_t k = 0; k < pal_keep_n; k++)
+		pal_keep[k] = c[k];
+#else
+	(void)c;
+	(void)n;
+#endif
 }
 
 color_t gfx_palette(uint8_t i)
@@ -976,7 +1055,14 @@ static uint32_t hash_row(int y)
 	return h;
 }
 
-static void send(int y0, int y1)
+static void (*rest_hook)(void);
+
+void gfx_set_rest(void (*rest)(void))
+{
+	rest_hook = rest;
+}
+
+static void send_rows(int y0, int y1)
 {
 #if GFX_INDEXED
 	if (bpp == 4) {
@@ -985,6 +1071,21 @@ static void send(int y0, int y1)
 	}
 #endif
 	display->flush(fb_words, (uint16_t)y0, (uint16_t)y1);
+}
+
+// In bands that end on a multiple of GFX_SEND_ROWS, so a panel written in 8-row pages never gets a page twice
+static void send(int y0, int y1)
+{
+	while (y0 < y1) {
+		int y = (y0 / GFX_SEND_ROWS + 1) * GFX_SEND_ROWS;
+
+		if (y > y1)
+			y = y1;
+		send_rows(y0, y);
+		y0 = y;
+		if (rest_hook != NULL)
+			rest_hook();
+	}
 }
 
 void gfx_flush(void)

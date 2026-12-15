@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The mic gain setting (core/radio/mic_gain.c, docs/spec/radio-features.md 3.6): a step 0..10 goes to the board's
 // hal_radio_t.mic_gain as a dB offset, or, without the hook, to the PCM gain. A board's hal_radio_t.mic_pcm_db adds
 // to the AMBE PCM gain at every step.
@@ -13,10 +14,14 @@ static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
 static hal_radio_t radio;
-const board_t board = { .radio = &radio };
+static hal_vocoder_t vocoder;
+const board_t board = { .radio = &radio, .vocoder = &vocoder };
 
 static int hook_calls;
-static int8_t hook_db;
+static int8_t hook_db, fm_db;
+
+static uint32_t agc_options(void) { return VOCODER_OPT_AGC; }
+static void fm_hook(int8_t db) { fm_db = db; }
 static int8_t pcm_hook_db;
 static uint16_t ambe_q8;
 static uint8_t p25_step;
@@ -104,6 +109,28 @@ int main(void)
 	radio_p25_mic_gain_apply();
 	CHECK(pcm_hook_db == (CONFIG_P25_TX_AGC ? 0 : -4));
 	p25VoiceSetTxTarget(0);
+
+	// The codec can switch DMR to its baseline without replacing the FM manual step.
+	radio.mic_gain = hook;
+	radio.fm_mic_gain = fm_hook;
+	vocoder.options = agc_options;
+	radio_set_mic_gain_with_agc(0, true);
+	CHECK(hook_db == 0 && radio_mic_gain() == 5 && fm_db == -10 && radio_fm_mic_gain() == 0);
+	hook_calls = 0;
+	radio_set_fm_mic_gain(8);
+	CHECK(fm_db == 6 && radio_fm_mic_gain() == 8 && hook_calls == 0 && ambe_q8 == 256);
+	radio_set_fm_mic_gain(0);
+	CHECK(fm_db == -10 && radio_fm_mic_gain() == 0 && hook_calls == 0 && radio_mic_gain() == 5);
+	radio_p25_mic_gain_apply();
+	CHECK(pcm_hook_db == -10);
+	radio_set_mic_gain_with_agc(0, false);
+	CHECK(hook_db == -10 && fm_db == -10 && radio_fm_mic_gain() == 0);
+	radio_set_mic_gain_with_agc(10, true);
+	CHECK(hook_db == 0 && fm_db == 10 && radio_fm_mic_gain() == 10);
+	// FM-only hardware gain leaves the DMR software gain in force.
+	radio.mic_gain = NULL;
+	radio_set_mic_gain_with_agc(0, false);
+	CHECK(ambe_q8 == 81 && fm_db == -10);
 
 	if (failures) {
 		printf("micGainTest: %d failures\n", failures);

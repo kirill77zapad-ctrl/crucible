@@ -91,6 +91,18 @@ def parse_label(label):
     return name, file, line, frame, qual
 
 
+def stale_ci(path):
+    """A .ci beside an LTO IR object is left over from a build without LTO: compiled with -flto, the object holds only
+    the IR, and its call graph comes from the link's partitions (the .ltrans*.ci). Merged, it would mix two builds'
+    graphs in one check. (No build here uses -ffat-lto-objects, whose objects would carry both.)"""
+    obj = path[:-len(".ci")] + ".o"
+    try:
+        with open(obj, "rb") as fh:
+            return b".gnu.lto_" in fh.read()
+    except OSError:
+        return False
+
+
 def parse_ci(text, funcs, edges):
     """Add one .ci (VCG) file's nodes and edges. funcs: title -> Func, edges: title -> [(target title, call site)]"""
     # gcc names a source by the path it was given, the shared copy's for one read from RFOUNDRY_THIRD_PARTY: back to
@@ -126,12 +138,16 @@ class Graph:
 
     def load_dir(self, build):
         n = 0
+        self.stale = 0
         # In name order, directories too: the first definition of a title wins and the edge order sets where a cycle is
         # cut, so a file system's own order (APFS and ext4 differ) would change the figures
         for root, dirs, files in os.walk(build):
             dirs.sort()
             for fn in sorted(files):
                 if fn.endswith(".ci"):
+                    if stale_ci(os.path.join(root, fn)):
+                        self.stale += 1
+                        continue
                     with open(os.path.join(root, fn), encoding="utf-8", errors="replace") as fh:
                         parse_ci(fh.read(), self.funcs, self.edges)
                     n += 1
@@ -1367,6 +1383,8 @@ def run(args):
     if graph.load_dir(args.build) == 0:
         print("stack_check: no .ci files in %s (the build needs -fcallgraph-info=su)" % args.build, file=sys.stderr)
         return 2
+    if graph.stale:
+        print("stack_check: %d .ci file(s) beside LTO objects skipped: left over from a build without LTO" % graph.stale)
     table = Table()
     if args.edges and os.path.exists(args.edges):
         table.load(args.edges)
@@ -1631,6 +1649,16 @@ def self_test():
         check(not g.defined("xTaskCreate"), "a declaration has no frame")
         check(g.funcs["start"].qual == "dynamic,bounded", "a bounded dynamic frame")
         check(base_name("find_name.constprop.0") == "find_name", "clone suffixes dropped")
+        # A .ci beside an LTO IR object is a leftover of a build without LTO: skipped, so two builds don't mix
+        with open(os.path.join(d, "build", "old.ci"), "w") as fh:
+            fh.write(SELF_CI.replace("t.c:", "old.c:"))
+        with open(os.path.join(d, "build", "old.o"), "wb") as fh:
+            fh.write(b"\x7fELF....\0.gnu.lto_.inline.0\0.gnu.lto_.decls\0")
+        g2 = Graph()
+        check(g2.load_dir(os.path.join(d, "build")) == 1 and g2.stale == 1 and "old.c:deep" not in g2.funcs,
+              "a .ci beside an LTO IR object skipped")
+        os.remove(os.path.join(d, "build", "old.ci"))
+        os.remove(os.path.join(d, "build", "old.o"))
         files, headers = compiled_sources(os.path.join(d, "build"), d)
         check(files == ["t.c"] and headers == ["t.h"], "sources and headers from the dependency file")
         model = CModel(g, d, files, headers)

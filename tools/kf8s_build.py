@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / 'tools' / 'rfoundry'))
 from rfoundry import boards, manifest as release_manifest  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools'))
 import crucible  # noqa: E402
+import voice_pack  # noqa: E402
 
 # These notices match the project's pinned toolchains. Keep the notice pins in sync when changing toolchains.
 # ARM 13.3.Rel1 pins Newlib/Nano to this commit. The C-SKY toolchain pins the 4.5.0.20241231 tarball.
@@ -237,18 +238,58 @@ def apply_build_info(manifest, stamp):
     manifest.update(variant=preset, off=disabled)
 
 
-def write_release_sums(package, images):
+def write_release_sums(package, images, voice=()):
     with (package / 'SHA256SUMS').open('w', encoding='ascii') as sums:
         for entry in images:
             for key in ('image', 'manifest'):
                 name = entry[key]
                 sums.write(release_manifest.sha256sums_line(name, (package / name).read_bytes()))
+        for pack in voice:
+            sums.write(release_manifest.sha256sums_line(pack['file'], (package / pack['file']).read_bytes()))
 
 
-def check_archive_images(archive, images):
-    missing = {entry[key] for entry in images for key in ('image', 'manifest')} - set(archive.namelist())
+def check_archive_images(archive, images, voice=()):
+    missing = ({entry[key] for entry in images for key in ('image', 'manifest')} | {p['file'] for p in voice}) \
+        - set(archive.namelist())
     if missing:
-        raise ValueError(f'archive is missing image or manifest files: {sorted(missing)}')
+        raise ValueError(f'archive is missing image, manifest or voice pack files: {sorted(missing)}')
+
+
+# Voice packs a release carries (--voice-pack, docs/spec/voice-prompts.md 7.1): voice/<name>.cvp in the ZIP and in
+# SHA256SUMS, and listed in build.json for the flasher site's pack list. Each is checked as the firmware does
+VOICE_DIR = 'voice'
+VOICE_NAME = re.compile(r'^[A-Za-z0-9._-]+\.cvp$')
+
+
+def read_voice_packs(paths):
+    """[(file name, bytes, build.json entry)] for --voice-pack, or ValueError before anything is built."""
+    packs, names, langs = [], set(), set()
+    for path in map(Path, paths):
+        if not VOICE_NAME.match(path.name):
+            raise ValueError(f'{path.name}: a voice pack is named <letters, digits, ._->.cvp')
+        if path.name in names:
+            raise ValueError(f'{path.name}: given twice')
+        data = path.read_bytes()
+        try:
+            info, _ = voice_pack.parse(data)
+        except voice_pack.PackError as error:
+            raise ValueError(f'{path.name}: {error}') from None
+        if (info['lang'], info['name']) in langs:
+            raise ValueError(f'{path.name}: a second {info["lang"]} pack named {info["name"]!r}')
+        names.add(path.name)
+        langs.add((info['lang'], info['name']))
+        packs.append((path.name, data, {'file': f'{VOICE_DIR}/{path.name}', 'lang': info['lang'], 'name': info['name'],
+                                        'version': info['version'], 'clips': info['clips'], 'size': len(data),
+                                        'sha256': hashlib.sha256(data).hexdigest()}))
+    return packs
+
+
+def write_voice_packs(package, packs):
+    if packs:
+        (package / VOICE_DIR).mkdir()
+    for name, data, _ in packs:
+        (package / VOICE_DIR / name).write_bytes(data)
+    return [entry for _, _, entry in packs]
 
 
 def copy_component_notices(source, destination):
@@ -338,7 +379,7 @@ def copy_firmware_notices(package, images, env):
         shutil.copy2(ROOT / 'LICENSES' / 'ISC.txt', destination / 'ISC.txt')
 
 
-def write_archive(package, archive, images):
+def write_archive(package, archive, images, voice=()):
     sidecar = archive.with_suffix('.zip.sha256')
     with tempfile.TemporaryDirectory(prefix=f'.{archive.stem}-', dir=archive.parent) as directory:
         temporary = Path(directory) / archive.name
@@ -346,7 +387,7 @@ def write_archive(package, archive, images):
             for path in sorted(package.rglob('*')):
                 if path.is_file():
                     zipped.write(path, path.relative_to(package))
-            check_archive_images(zipped, images)
+            check_archive_images(zipped, images, voice)
         digest = hashlib.sha256(temporary.read_bytes()).hexdigest()
         checksum = Path(directory) / sidecar.name
         checksum.write_text(f'{digest}  {archive.name}\n', encoding='ascii')
@@ -355,7 +396,7 @@ def write_archive(package, archive, images):
     return digest
 
 
-def package_readme(version, parrot, without_aes, ysf=False, product=None, prerelease=True):
+def package_readme(version, parrot, without_aes, ysf=False, product=None, prerelease=True, voice=()):
     aes = ('DMR AES is disabled in this package. AES channels are unavailable and PTT is rejected.\n'
            if without_aes else "DMR AES follows each board's default. See the image manifest.\n")
     diagnostic = ('P25 calibration diagnostic enabled wherever P25 is built. See build.json for overrides.\n'
@@ -389,11 +430,66 @@ def package_readme(version, parrot, without_aes, ysf=False, product=None, prerel
         'Never restore older settings backups after AES use or downgrade to firmware that lacks this migration.\n'
         'Enable P25 contact lookup under Settings > Talk & listen (default Off).\n'
         'Match the image and its band/power option to your hardware. See the board reference.\n'
+        + (('Voice packs: ' + ', '.join(f'{p["file"]} ({p["lang"]}, {p["name"] or "no name"}, version {p["version"]})'
+                                       for p in voice) +
+            '.\nLoad one with the Voice prompts page' + (f' of the {product["name"]} flasher' if product else '') +
+            ' or tools/cps_fast.py voice. A radio without a pack stays silent.\n') if voice else '')
         + (f'Flash with the {product["name"]} flasher, {product["flasher"]}, or use each image with its JSON manifest.\n'
            if product else 'Use each image with its JSON manifest in the RadioFoundry web flasher.\n') +
         'Images contain no AMBE codec. Follow the flasher instructions to preserve or supply your codec.\n'
         'P25 remains unavailable where upstream has not implemented it. See the feature matrix.\n'
         'Keep LICENSE, LICENSE-MIT, CREDITS.md, AUTHORS, CONTRIBUTORS, LICENSES/ and notices/ with redistributed downloads.\n')
+
+
+def test_voice_packs():
+    """--voice-pack: packs checked before a build, written under voice/, in SHA256SUMS, build.json and the README."""
+    clips = voice_pack.say_fixture_clips()
+    en, es = voice_pack.pack_bytes(clips, 'en', 'Crucible', 202612031), voice_pack.pack_bytes(clips, 'es', 'Crucible', 1)
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        for name, data in (('en.cvp', en), ('es.cvp', es), ('bad.cvp', en[:-1]), ('en.wav', en), ('en-again.cvp', en)):
+            (folder / name).write_bytes(data)
+        for names, error in ((['bad.cvp'], 'the file has'), (['en.wav'], 'named'), (['en.cvp', 'en.cvp'], 'twice'),
+                             (['en.cvp', 'en-again.cvp'], 'a second en pack')):
+            try:
+                read_voice_packs([folder / n for n in names])
+            except ValueError as e:
+                assert error in str(e), (names, e)
+            else:
+                raise AssertionError(f'{names} accepted')
+        packs = read_voice_packs([folder / 'en.cvp', folder / 'es.cvp'])
+        package = folder / 'package'
+        package.mkdir()
+        entry = {'image': 'i.bin', 'manifest': 'i.json'}
+        for name in entry.values():
+            (package / name).write_bytes(b'fixture')
+        voice = write_voice_packs(package, packs)
+        assert [v['file'] for v in voice] == ['voice/en.cvp', 'voice/es.cvp']
+        assert voice[0] == {'file': 'voice/en.cvp', 'lang': 'en', 'name': 'Crucible', 'version': 202612031,
+                            'clips': voice_pack.parse(en)[0]['clips'], 'size': len(en),
+                            'sha256': hashlib.sha256(en).hexdigest()}
+        assert (package / 'voice' / 'es.cvp').read_bytes() == es
+        write_release_sums(package, [entry], voice)
+        sums = (package / 'SHA256SUMS').read_text()
+        assert f'{hashlib.sha256(es).hexdigest()}  voice/es.cvp\n' in sums and sums.count('\n') == 4
+        archive = folder / 'crucible-v0.0.1.zip'
+        write_archive(package, archive, [entry], voice)
+        with zipfile.ZipFile(archive) as z:
+            assert z.read('voice/en.cvp') == en
+        with tempfile.TemporaryFile() as stream, zipfile.ZipFile(stream, 'w') as z:
+            for name in entry.values():
+                z.writestr(name, '')
+            try:
+                check_archive_images(z, [entry], voice)
+            except ValueError as e:
+                assert 'voice/en.cvp' in str(e)
+            else:
+                raise AssertionError('ZIP without its voice packs accepted')
+        assert write_voice_packs(folder / 'none', []) == [] and not (folder / 'none').exists()
+    product = {'name': 'Crucible', 'issues': 'https://example.invalid/issues', 'flasher': 'https://example.invalid/f/'}
+    readme = package_readme('v0.0.1', False, False, product=product, voice=voice)
+    assert 'voice/en.cvp (en, Crucible, version 202612031)' in readme and 'Voice prompts page of the Crucible flasher' in readme
+    assert 'Voice packs' not in package_readme('v0.0.1', False, False, product=product)
 
 
 def test_release_notices():
@@ -601,8 +697,9 @@ def self_test():
     assert 'Private KF8S' not in crucible_readme and 'Private KF8S' in default_readme
     assert 'Settings > Advanced > P25 calibration' in diagnostic_readme and 'Limited blocks' in diagnostic_readme
     test_release_notices()
+    test_voice_packs()
     test_upstream_drift()
-    print('kf8s build: branch guards, upstream drift, daily sequence, release labels, provenance, archive, notice and README checks passed')
+    print('kf8s build: branch guards, upstream drift, daily sequence, release labels, provenance, archive, notice, voice pack and README checks passed')
 
 
 def main():
@@ -615,6 +712,8 @@ def main():
                         help='build the temporary P25 calibration profile with RAM-heavy optional services disabled')
     parser.add_argument('--board', action='append', choices=sorted(boards.BOARDS),
                         help='build only this registry board (repeat for multiple boards)')
+    parser.add_argument('--voice-pack', action='append', default=[], metavar='CVP',
+                        help='put this voice pack in the package under voice/ (repeat for more languages)')
     parser.add_argument('--upstream', metavar='COMMIT',
                         help="record this RadioFoundry commit as the build's upstream (optional; by default the newest "
                              "RadioFoundry commit the build contains): it must be on RadioFoundry's main and in HEAD")
@@ -626,6 +725,7 @@ def main():
     prefix = require_branch(branch)
     if git('status', '--porcelain', '--untracked-files=normal'):
         raise ValueError('commit or preserve pending changes before building')
+    packs = read_voice_packs(args.voice_pack)		# a bad pack fails here, not after an hour of builds
     # Start from board defaults. Docker receives explicit make arguments and release.py needs the same overrides.
     build_env = {key: value for key, value in os.environ.items()
                  if not key.startswith('CONFIG_') and key not in ('VARIANT', 'MAKEFLAGS', 'MFLAGS', 'GNUMAKEFLAGS')}
@@ -725,7 +825,8 @@ def main():
     if (git('branch', '--show-current') != branch or git('rev-parse', 'HEAD') != commit_full or git('status', '--porcelain') or
             git_in(ROOT, 'rev-parse', '--verify', '--quiet', f'{remote}/main', check=False) != main_full):
         raise ValueError('source changed during the build; refusing to package')
-    write_release_sums(package, images)
+    voice = write_voice_packs(package, packs)
+    write_release_sums(package, images, voice)
     profile = 'p25-calibration' if args.parrot else 'agc'
     if args.without_aes:
         profile += '-test-no-aes'
@@ -734,18 +835,18 @@ def main():
                 'upstream_fetched': fetched,
                 'commit': commit_full, 'profile': profile,
                 **({'prerelease': prerelease} if product else {}),
-                'build_overrides': profile_flags, 'images': images}
+                'build_overrides': profile_flags, 'images': images, **({'voice': voice} if voice else {})}
     (package / 'build.json').write_text(json.dumps(metadata, indent=2) + '\n')
     (package / 'README.txt').write_text(package_readme(version, args.parrot, args.without_aes,
                                                        ysf=prefix in ('kf8sysf', 'crucible'), product=product,
-                                                       prerelease=not product or prerelease))
+                                                       prerelease=not product or prerelease, voice=voice))
     for name in ('LICENSE', 'LICENSE-MIT', 'CREDITS.md', 'AUTHORS', 'CONTRIBUTORS'):
         shutil.copy2(ROOT / name, package / name)
     shutil.copytree(ROOT / 'LICENSES', package / 'LICENSES')
     copy_firmware_notices(package, images, build_env)
     # crucible-v0.1.0.zip (the flasher site takes crucible-*.zip); the older labels get radiofoundry- in front
     archive = out / (f'crucible-{version}.zip' if product else f'radiofoundry-{version}.zip')
-    digest = write_archive(package, archive, images)
+    digest = write_archive(package, archive, images, voice)
     print(f'ZIP: {archive}\nSHA256: {digest}')
 
 

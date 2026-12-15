@@ -21,15 +21,22 @@
 // The NXDN settings (RAM, seeded at start-up from the stored radio default; nxdn.md 6.2): the VFO's, and the shape of
 // what is in force
 typedef struct {
+	uint16_t rx_gid;	// 0: every call of the RAN (the RAN squelch); else group calls to it, to all and to us
+	uint16_t unit_id;	// ours, the source of what we send: 1 to 65519, 0 the radio's (nxdn_radio_unit_id)
+	uint16_t tx_dst;
 	bool rate9600;		// 9600 bit/s (4800 symbols/s), else 4800 bit/s (2400 symbols/s)
 	uint8_t rx_ran;		// 0 (every RAN) to 63
 	uint8_t tx_ran;		// 1 to 63 (0 sends RAN 0)
-	uint16_t rx_gid;	// 0: every call of the RAN (the RAN squelch); else group calls to it, to all and to us
-	uint16_t unit_id;	// ours, the source of what we send: 1 to 65519, 0 the radio's (nxdn_radio_unit_id)
 	bool unit_call;		// PTT calls the unit tx_dst (individual), else the group tx_dst
-	uint16_t tx_dst;
 	bool emergency;		// what we send has the emergency bit
+	uint8_t reserved;
 } radio_nxdn_settings_t;
+
+typedef struct {
+	radio_nxdn_settings_t settings;
+	uint8_t system, cipher, key_id;
+	uint8_t tx_inhibit;
+} radio_nxdn_memory_t;
 
 #define RADIO_NXDN_RAN_MAX	63
 #define RADIO_NXDN_UNIT_MAX	65519u	// the IDs above are special (TS 1-B)
@@ -52,18 +59,25 @@ typedef struct {
 	uint8_t rx_ran;		// the settings' (0: any)
 	uint8_t tx_ran;
 	bool emergency;		// the call heard has the emergency bit
+	bool copied;		// the VFO has a copied memory profile
+	bool saved_unit;	// the copied VFO's saved destination calls a unit
 	uint16_t fit;		// what the board's provider gives this rate (AIR_FIT_*), 0: nothing
 	uint16_t src;		// the caller's unit ID, 0 not known yet
 	uint16_t dst;		// the group or unit called
 	uint16_t talk;		// what PTT calls (the settings' tx_dst): a group, or a unit with RADIO_NXDN_TALK_UNIT; 0 a
 				// RAN-only call (the Null Group ID: a stored channel with no contact)
+	uint16_t saved_talk;	// the copied VFO's saved destination
 } radio_nxdn_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while NXDN runs)
 typedef struct {
 	radio_air_counts_t air;		// rx_calls, tx_calls, tx_filler; the session's rx_chunks, tx_underruns, tx_syms
 	uint32_t frames, lich_fail, sacch_fail, facch_fail, voice, voice_held, fec_bits, ran_rejects;	// the call layer's
+	uint32_t tx_failed;		// the session's transmissions the provider's path ended early
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit, no memory)
+	// A modem that plays the voice itself (radio_nxdn_modem_voice): frames handed to it, calls it wouldn't play.
+	// Written by the provider's task
+	uint32_t modem_frames, modem_refused, modem_tx_frames;
 } radio_nxdn_stats_t;
 
 #if CONFIG_NXDN
@@ -85,8 +99,11 @@ bool radio_nxdn_take(channel_t *ch);
 // The board's provider receives channel ch at number (0: the VFO) at its rate (a stored channel's own, else the
 // settings'): what scan and dual watch visit
 bool radio_nxdn_receives(const channel_t *ch, uint16_t number);
-void radio_nxdn_settings(radio_nxdn_settings_t *out);		// any task
-void radio_nxdn_set_settings(const radio_nxdn_settings_t *s);	// radio task (RREQ_NXDN_SET)
+uint32_t radio_nxdn_settings(radio_nxdn_settings_t *out, bool saved_vfo);		// copied VFO target, or 0 for defaults
+void radio_nxdn_default_settings(radio_nxdn_settings_t *out);
+void radio_nxdn_set_settings(const radio_nxdn_settings_t *s, bool save_vfo);	// radio task (RREQ_NXDN_SET)
+void radio_nxdn_memory_settings(const channel_t *ch, uint16_t number, radio_nxdn_memory_t *out);
+void radio_nxdn_use_vfo_memory(radio_nxdn_memory_t *memory, uint32_t target);
 
 // The parameters in force, as settings: false when the engine isn't running. Any task: a read that crosses a change
 // of channel may mix the two (diagnostics only)
@@ -104,11 +121,18 @@ void radio_nxdn_apply(const channel_t *ch, uint16_t number);
 // Digital monitor (the radio core's hear all latch): every RAN and every group, all and unit call play; what PTT
 // sends stays the channel's. Taken at the next begin or apply (nxdn.md 6.5)
 void radio_nxdn_monitor(bool on);
+#if CONFIG_MODE_SEARCH
+// A mode search (radio/mode_search.h) tries one rate: 0 4800 bit/s, 1 9600, from the next radio_nxdn_begin; -1 the
+// settings' again
+void radio_nxdn_force_rate(int rate);
+#endif
 // Every tick: the view and the counters. True when the view changed
 bool radio_nxdn_poll(radio_nxdn_view_t *v);
 
 void radio_nxdn_stats(radio_nxdn_stats_t *out);
 void radio_nxdn_reset_stats(void);
+// The modem plays NXDN voice itself (CAP_MODEM_VOICE with play hooks): the core opens the speaker path for a call
+bool radio_nxdn_modem_voice(void);
 #endif
 
 #endif

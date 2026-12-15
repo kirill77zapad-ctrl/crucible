@@ -130,9 +130,15 @@ static void test_values(void)
 
 // A board's own PA row bytes over the factory rows (bf_cal_power_own, power tuning): 0 keeps the factory byte, the
 // other band and bf_cal_tx_byte stay factory, NULL is back to factory; the rows' points and factory bytes
+static uint8_t own_rows[2][BF_CAL_PA_ROWS * BF_CAL_PA_POINTS];
+
+static const uint8_t *test_own_rows(uint8_t band)
+{
+	return own_rows[band];
+}
+
 static void test_own(void)
 {
-	static uint8_t uhf[BF_CAL_PA_ROWS * BF_CAL_PA_POINTS], vhf[BF_CAL_PA_ROWS * BF_CAL_PA_POINTS];
 	bf_cal_power_points_t p;
 	uint8_t v = 0;
 	CHECK(bf_cal_power_point_hz(BF_CAL_VHF, 1) == 145500000u && bf_cal_power_point_hz(BF_CAL_UHF, 4) == 470000000u);
@@ -141,19 +147,20 @@ static void test_own(void)
 	CHECK(bf_cal_power_factory(BF_CAL_VHF, 0, 0, &v) && v == 20);
 	CHECK(!bf_cal_power_factory(BF_CAL_VHF, 3, 0, &v) && !bf_cal_power_factory(BF_CAL_VHF, 0, 5, &v));
 	uint8_t tx_high = bf_cal_tx_byte(435000000u, BF_ROW_PA_HIGH);
-	uhf[2 * 5 + 2] = 110;	// UHF high at 435 MHz
-	vhf[0] = 30;		// VHF low at 136 MHz
-	bf_cal_power_own(BF_CAL_UHF, uhf);
-	bf_cal_power_own(BF_CAL_VHF, vhf);
+	own_rows[BF_CAL_UHF][2 * 5 + 2] = 110;	// UHF high at 435 MHz
+	own_rows[BF_CAL_VHF][0] = 30;		// VHF low at 136 MHz
+	bf_cal_power_own(test_own_rows);
 	CHECK(bf_cal_power(435000000u, &p) && p.low == 192 && p.mid == 832 && p.high == 1760);
 	CHECK(bf_cal_power(426250000u, &p) && p.high == (1616 + 1760) / 2);	// interpolated to the own point
 	CHECK(bf_cal_power(130000000u, &p) && p.low == 480 && p.mid == 960);
 	CHECK(bf_cal_power(145500000u, &p) && p.low == 336);			// a factory point of the band
 	CHECK(bf_cal_power_factory(BF_CAL_UHF, 2, 2, &v) && v == 102);	// the factory byte still reads
 	CHECK(bf_cal_tx_byte(435000000u, BF_ROW_PA_HIGH) == tx_high);
-	bf_cal_power_own(BF_CAL_UHF, NULL);
-	bf_cal_power_own(BF_CAL_VHF, NULL);
-	bf_cal_power_own(2, uhf);	// an unknown band: ignored
+	// Steep adjacent UHF edits need a signed product wider than 32 bits.
+	own_rows[BF_CAL_UHF][0] = 254;
+	own_rows[BF_CAL_UHF][1] = 2;
+	CHECK(bf_cal_power_held(408750000u, &p) && p.low == 128u * 16u);
+	bf_cal_power_own(NULL);
 	CHECK(bf_cal_power(435000000u, &p) && p.high == 1632);
 	CHECK(bf_cal_power(130000000u, &p) && p.low == 320);
 }

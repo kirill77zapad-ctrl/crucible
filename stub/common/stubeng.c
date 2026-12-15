@@ -362,6 +362,12 @@ static void op_read(stubeng_t *s, const uint8_t *p, uint16_t len)
 
 static void op_xerase(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
+#if !STUBENG_COMPACT
+	if (s->port->xerase == NULL) {
+		status(s, STUB_ST_BADOP);	// an external memory the stub only reads (an SPI NAND)
+		return;
+	}
+#endif
 	if (len != 8) {
 		status(s, STUB_ST_BADARG);
 		return;
@@ -382,6 +388,12 @@ static void op_xerase(stubeng_t *s, const uint8_t *p, uint16_t len)
 // Bytes inside one 4 KB sector, all reading erased first, read back after
 static void op_xprogram(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
+#if !STUBENG_COMPACT
+	if (s->port->xprogram == NULL) {
+		status(s, STUB_ST_BADOP);
+		return;
+	}
+#endif
 	if (len < 5 || len - 4u > STUBENG_BLOCK) {
 		status(s, STUB_ST_BADARG);
 		return;
@@ -449,14 +461,25 @@ static uint8_t op_sreg(stubeng_t *s, bool write, const uint8_t *p, uint16_t len)
 	return 0;
 }
 
+// The sector as one byte (5-byte request) or, for a map past 256 sectors, two (big endian, 6 bytes); the magic follows
 static void op_erase(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
+#if STUBENG_COMPACT
 	if (len != 5) {
 		status(s, STUB_ST_BADARG);
 		return;
 	}
 	unsigned sector = p[0];
-	if (get32(p + 1) != s->port->magic) {
+	p += 1;
+#else
+	if (len != 5 && len != 6) {
+		status(s, STUB_ST_BADARG);
+		return;
+	}
+	unsigned sector = len == 5 ? p[0] : ((unsigned)p[0] << 8 | p[1]);
+	p += len - 4u;
+#endif
+	if (get32(p) != s->port->magic) {
 		status(s, STUB_ST_REFUSED);
 		return;
 	}
@@ -532,13 +555,17 @@ static void dispatch(stubeng_t *s, uint8_t op, const uint8_t *p, uint16_t len)
 	}
 	switch (op) {
 	case STUB_OP_HELLO:
+#if STUBENG_ESCAPE
 		s->escape = false;	// a host starting over reads HELLO plain
+#endif
 		op_hello(s);
 		break;
+#if STUBENG_ESCAPE
 	case STUB_OP_ESCAPE:
 		status(s, STUB_ST_OK);	// plain: the host turns its decoding on after this reply
 		s->escape = len == 1 && p[0] == 1u;	// anything else: off
 		break;
+#endif
 	case STUB_OP_CONFIG:
 		op_config(s, p, len);
 		break;

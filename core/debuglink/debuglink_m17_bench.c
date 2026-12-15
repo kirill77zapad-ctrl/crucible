@@ -21,7 +21,9 @@
 #include "radio/radio_m17.h"
 
 // make stack-check: 1,460 B deep on Cortex-M4 (the decoder), with room for the port and the margin
+#ifndef M17_BENCH_STACK		// a platform may set its own (platform.mk)
 #define M17_BENCH_STACK		512u	// words
+#endif
 // Above the UI, input and host link tasks, so their work doesn't count in a frame's time; the radio task and the
 // audio task still run at their own priority, and everything runs in the pause between frames
 #define M17_BENCH_PRIORITY	(tskIDLE_PRIORITY + 4)

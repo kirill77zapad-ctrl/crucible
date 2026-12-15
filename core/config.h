@@ -13,6 +13,9 @@
 #ifndef CONFIG_SUBTONE
 #define CONFIG_SUBTONE			1
 #endif
+#ifndef CONFIG_REPEATER_OPERATION
+#define CONFIG_REPEATER_OPERATION	1
+#endif
 #ifndef CONFIG_TONE_SEARCH
 #define CONFIG_TONE_SEARCH		CONFIG_SUBTONE
 #endif
@@ -156,6 +159,20 @@
 #ifndef CONFIG_TASK_STACKS
 #define CONFIG_TASK_STACKS		CONFIG_DEBUGLINK
 #endif
+// A second SoC's own debug link server, answering through the main SoC (core/rx2/rx2_dl.c, rx2-link.md 2.3). Only a
+// second SoC's board.mk turns it on; it has no host port, so it is that SoC's debug link
+#ifndef CONFIG_RX2_DL_SERVER
+#define CONFIG_RX2_DL_SERVER		0
+#endif
+// Peek and poke on the debug link (core/debuglink/dl_mem.c, debuglink.md 3.24): the debug link's, or a second SoC's
+// server's
+#ifndef CONFIG_DEBUG_MEM
+#define CONFIG_DEBUG_MEM		(CONFIG_DEBUGLINK || CONFIG_RX2_DL_SERVER)
+#endif
+// The log ring (core/debuglink/dlog.c): with the debug link or the server above. Not a feature switch: it follows those
+#ifndef CONFIG_DLOG
+#define CONFIG_DLOG			(CONFIG_DEBUGLINK || CONFIG_RX2_DL_SERVER)
+#endif
 // The debug link over the air (docs/spec/debuglink.md 7): a bench diagnostic, off by default. RADIO_DETOUR, derived
 // from it, is the radio core's and the settings store's part (temporary settings a deadline reverts), which host tests
 // build on its own
@@ -179,6 +196,9 @@
 #endif
 #ifndef CONFIG_VFO_DMR
 #define CONFIG_VFO_DMR			(CONFIG_VFO && CONFIG_DMR)
+#endif
+#ifndef CONFIG_MODE_SEARCH
+#define CONFIG_MODE_SEARCH		CONFIG_VFO_DMR
 #endif
 #ifndef CONFIG_DIAG
 #define CONFIG_DIAG			1
@@ -216,6 +236,10 @@
 #define CONFIG_CJK_GLYPHS		CONFIG_LANG_ZH
 #endif
 #define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_ZH)
+// The fonts' Latin-1 letters without a language (with one they are always there)
+#ifndef CONFIG_FONT_LATIN1
+#define CONFIG_FONT_LATIN1		CONFIG_LANG_ANY
+#endif
 // The language the radio starts in until the user picks one (CONFIG_LANG_DEFAULT_<CODE>, needs its CONFIG_LANG_<CODE>):
 // all 0 = English
 #ifndef CONFIG_LANG_DEFAULT_ES
@@ -290,11 +314,19 @@
 #ifndef CONFIG_REF_TRIM
 #define CONFIG_REF_TRIM			1
 #endif
+
+// A speaker besides the one in the radio's body (hal_radio_t.speaker_select; radio-features.md 4.2a)
+#ifndef CONFIG_SPEAKER_SELECT
+#define CONFIG_SPEAKER_SELECT		1
+#endif
 #ifndef CONFIG_BATTERY_SAVE
 #define CONFIG_BATTERY_SAVE		CONFIG_FM
 #endif
 #ifndef CONFIG_VIBRATE
 #define CONFIG_VIBRATE			1
+#endif
+#ifndef CONFIG_BT_PTT
+#define CONFIG_BT_PTT			0
 #endif
 #ifndef CONFIG_GPS
 #define CONFIG_GPS			1
@@ -355,6 +387,17 @@
 #ifndef CONFIG_APRS_IGATE
 #define CONFIG_APRS_IGATE		(CONFIG_APRS_RX && CONFIG_HOSTLINK)
 #endif
+// The APRS messages we sent and what became of each (docs/spec/aprs.md 4.1.2): the last four, in RAM
+#ifndef CONFIG_APRS_SENT
+#define CONFIG_APRS_SENT		CONFIG_APRS_AFSK
+#endif
+// APRS receive from the shared PCM stream, on a board whose audio tap gives FM receive audio (board.mk BOARD_APRS_TAP;
+// the Makefile defines it for every firmware build). Host builds have both receive paths
+#ifndef RFOUNDRY_APRS_TAP
+#define RFOUNDRY_APRS_TAP		1
+#endif
+// The shared PCM stream (core/usbaudio/audio_mux.c): a host audio session, or APRS receive from the audio tap
+#define AUDIO_MUX_BUILT			(CONFIG_NET_USRP || (CONFIG_APRS_RX && RFOUNDRY_APRS_TAP))
 // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
 // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
 // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
@@ -367,6 +410,9 @@
 #endif
 #ifndef CONFIG_TX_DC_BLOCK
 #define CONFIG_TX_DC_BLOCK 0
+#endif
+#ifndef CONFIG_TX_RUMBLE_FILTER
+#define CONFIG_TX_RUMBLE_FILTER 0
 #endif
 // The mic level tester (core/audio/mic_test.h): needs DMR's PCM stream
 #ifndef CONFIG_MIC_TEST
@@ -384,6 +430,9 @@
 #ifndef CONFIG_P25_TX_AGC
 #define CONFIG_P25_TX_AGC 0
 #endif
+#ifndef CONFIG_P25_RX_SMOOTHING
+#define CONFIG_P25_RX_SMOOTHING 0
+#endif
 #ifndef CONFIG_P25_PARROT
 #define CONFIG_P25_PARROT 0
 #endif
@@ -394,6 +443,10 @@
 #ifndef CONFIG_NXDN_SCRAMBLER
 #define CONFIG_NXDN_SCRAMBLER		0
 #endif
+// Received NXDN caller callsigns from the NXDN ID directory (docs/spec/nxdn-iddb.md)
+#ifndef CONFIG_NXDN_ID_LOOKUP
+#define CONFIG_NXDN_ID_LOOKUP		CONFIG_NXDN
+#endif
 // YSF (C4FM) DN voice (core/ysf, docs/spec/ysf.md)
 #ifndef CONFIG_YSF
 #define CONFIG_YSF			0
@@ -401,6 +454,10 @@
 // YSF VW: its calls through P25's IMBE voice path (docs/spec/ysf.md). Needs YSF and P25
 #ifndef CONFIG_YSF_VW
 #define CONFIG_YSF_VW			0
+#endif
+// Positions in YSF calls (docs/spec/ysf.md 4.5): the caller's shown, ours sent when the user turns it on. Needs YSF
+#ifndef CONFIG_YSF_POSITION
+#define CONFIG_YSF_POSITION		0
 #endif
 // M17 voice (core/m17, docs/spec/m17.md): frames, addresses, the Codec 2 3200 codec. Its own codec: needs no DMR
 #ifndef CONFIG_M17
@@ -414,6 +471,10 @@
 #ifndef CONFIG_DSTAR
 #define CONFIG_DSTAR			0
 #endif
+// D-STAR DV transmit (core/dstar/dstar_tx.c): the call layer, the 2400 bit/s encoder in P25's voice path. Needs DSTAR
+#ifndef CONFIG_DSTAR_TX
+#define CONFIG_DSTAR_TX			CONFIG_DSTAR
+#endif
 #ifndef CONFIG_AIR
 #define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR)
 #endif
@@ -422,6 +483,32 @@
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
 #endif
+// Settings > Keys > Number keys: Home's number keys run functions and # opens a menu with dialing
+#ifndef CONFIG_HOME_KEYS
+#define CONFIG_HOME_KEYS		1
+#endif
+// Home on a digital channel: the last stations heard, each once
+#ifndef CONFIG_HEARD_LIST
+#define CONFIG_HEARD_LIST		CONFIG_DMR
+#endif
+// Home's details (frequency, talk target, settings, mode, caller) each in a color of their own
+#ifndef CONFIG_HOME_COLORS
+#define CONFIG_HOME_COLORS		CONFIG_UI_COLOR
+#endif
+// The receive meter as a rising slope
+#ifndef CONFIG_SIGNAL_SLOPE
+#define CONFIG_SIGNAL_SLOPE		1
+#endif
+// A call's screen: the caller's callsign twice as large and in its own color (u208)
+#ifndef CONFIG_CALLER_BIG
+#define CONFIG_CALLER_BIG		CONFIG_CALLER_DETAILS
+#endif
+// The menus: fixed key numbers, the less used entries behind More, and a grid of icons on color displays (ui_grid.c)
+#ifndef CONFIG_MENU_GRID
+#define CONFIG_MENU_GRID		1
+#endif
+// The grid itself and its icons: a mono display keeps the lists, with the same key numbers
+#define MENU_GRID_ICONS			(CONFIG_MENU_GRID && CONFIG_UI_COLOR)
 // Tools > RSSI graph (core/ui/ui_rssi.c): the signal meter's sample over time
 #ifndef CONFIG_RSSI_GRAPH
 #define CONFIG_RSSI_GRAPH		0
@@ -450,10 +537,19 @@
 #ifndef CONFIG_HOTSPOT_YSF
 #define CONFIG_HOTSPOT_YSF		0
 #endif
+// The MMDVM hotspot as a D-STAR DV modem (core/hotspot/hotspotDstar.c, docs/spec/hotspot-dstar.md): the header coded
+// and decoded in the radio, voice frames raw, no voice codec. Needs HOTSPOT and DSTAR
+#ifndef CONFIG_HOTSPOT_DSTAR
+#define CONFIG_HOTSPOT_DSTAR		0
+#endif
 // The raw air modes' shared layer (core/hotspot/hotspotAir.c): on with any of them. The UI tests set it alone: the
 // hotspot screen's raw mode fields, without a mode linked
 #ifndef CONFIG_HOTSPOT_AIR
-#define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17 || CONFIG_HOTSPOT_NXDN || CONFIG_HOTSPOT_YSF)
+#define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17 || CONFIG_HOTSPOT_NXDN || CONFIG_HOTSPOT_YSF || CONFIG_HOTSPOT_DSTAR)
+#endif
+// P25 Phase 2 (TDMA) receive: the outbound voice channel's bursts, MAC signaling and voice for one slot (core/p25/p25p2*.c)
+#ifndef CONFIG_P25_PHASE2
+#define CONFIG_P25_PHASE2		0
 #endif
 #ifndef CONFIG_AIR_RAW
 #define CONFIG_AIR_RAW			0
@@ -475,7 +571,7 @@
 // Derived: the MBE core's per-frame options (core/mbe/mbe.h: MBE_UV_DENSITY, MBE_PHASE_REGEN) are built with a front
 // end that sets them. Another front end that sets them adds its switch here: without it the flags are not defined
 #ifndef CONFIG_MBE_OPTS
-#define CONFIG_MBE_OPTS			CONFIG_MBE2400
+#define CONFIG_MBE_OPTS			(CONFIG_MBE2400 || CONFIG_P25_RX_SMOOTHING)
 #endif
 // Derived: zone sharing carries channels of a kind and their systems (docs/spec/zone-share.md 4.2) in a build with a
 // mode's codec. Without it a share leaves channels of a kind out and refuses a record that has them
@@ -495,6 +591,9 @@
 #endif
 #ifndef CONFIG_NET_APRSIS
 #define CONFIG_NET_APRSIS		(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
+#endif
+#ifndef CONFIG_VOICE_PROMPTS
+#define CONFIG_VOICE_PROMPTS		0
 #endif
 #ifndef CONFIG_MDC1200
 #define CONFIG_MDC1200			0
@@ -552,7 +651,8 @@
 // The position service (core/position): the board GPS, a host's NMEA, the fixed position. Built for the GPS and for
 // everything that reports our position (DMR GPS Info, LRRP, APRS), so each works without the others
 #ifndef CONFIG_POSITION
-#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS)
+#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS || \
+					 CONFIG_YSF_POSITION)
 #endif
 // ... and its host source: NMEA from a computer comes in through APRS's host link and debug link command only
 #define CONFIG_POSITION_HOST		CONFIG_APRS
@@ -589,8 +689,14 @@
 #if CONFIG_RSSI_GRAPH && !CONFIG_SIGNAL_METER
 #error "CONFIG_RSSI_GRAPH needs CONFIG_SIGNAL_METER"
 #endif
+#if CONFIG_HEARD_LIST && !CONFIG_DMR
+#error "CONFIG_HEARD_LIST needs CONFIG_DMR"
+#endif
 #if CONFIG_ZONE_PRIORITY && !CONFIG_SCAN
 #error "CONFIG_ZONE_PRIORITY needs CONFIG_SCAN"
+#endif
+#if CONFIG_MODE_SEARCH && !CONFIG_VFO_DMR
+#error "CONFIG_MODE_SEARCH needs CONFIG_VFO_DMR"
 #endif
 #if CONFIG_TONE_SEARCH && !CONFIG_SUBTONE
 #error "CONFIG_TONE_SEARCH needs CONFIG_SUBTONE"
@@ -631,6 +737,9 @@
 #endif
 #if CONFIG_TASK_STACKS && !CONFIG_DEBUGLINK
 #error "CONFIG_TASK_STACKS needs CONFIG_DEBUGLINK"
+#endif
+#if CONFIG_DEBUG_MEM && !(CONFIG_DEBUGLINK || CONFIG_RX2_DL_SERVER)
+#error "CONFIG_DEBUG_MEM needs CONFIG_DEBUGLINK or CONFIG_RX2_DL_SERVER"
 #endif
 #if CONFIG_CPS_OPENFW && !CONFIG_HOSTLINK
 #error "CONFIG_CPS_OPENFW needs CONFIG_HOSTLINK"
@@ -740,8 +849,11 @@
 #if CONFIG_MIC_AUTO && !(CONFIG_TX_MIC_LIMITER && CONFIG_RX_AGC)
 #error "CONFIG_MIC_AUTO needs CONFIG_TX_MIC_LIMITER and CONFIG_RX_AGC"
 #endif
-#if (CONFIG_P25_TX_AGC || CONFIG_P25_PARROT) && !CONFIG_P25
-#error "P25 input leveling and parrot need CONFIG_P25"
+#if (CONFIG_P25_TX_AGC || CONFIG_P25_RX_SMOOTHING || CONFIG_P25_PARROT) && !CONFIG_P25
+#error "P25 input leveling, RX smoothing, and parrot need CONFIG_P25"
+#endif
+#if CONFIG_TX_RUMBLE_FILTER && !(CONFIG_P25_TX_AGC && CONFIG_TX_DC_BLOCK)
+#error "CONFIG_TX_RUMBLE_FILTER needs CONFIG_P25_TX_AGC and CONFIG_TX_DC_BLOCK"
 #endif
 #if CONFIG_M17_TX_CAPTURE && !CONFIG_M17
 #error "CONFIG_M17_TX_CAPTURE needs CONFIG_M17"
@@ -749,8 +861,17 @@
 #if CONFIG_DSTAR && !(CONFIG_P25 && CONFIG_MBE2400)
 #error "CONFIG_DSTAR needs CONFIG_P25 and CONFIG_MBE2400"
 #endif
+#if CONFIG_DSTAR_TX && !CONFIG_DSTAR
+#error "CONFIG_DSTAR_TX needs CONFIG_DSTAR"
+#endif
 #if CONFIG_P25_TRUNK && !CONFIG_P25
 #error "CONFIG_P25_TRUNK needs CONFIG_P25"
+#endif
+#if CONFIG_P25_PHASE2 && !(CONFIG_P25_TRUNK && CONFIG_DMR)
+#error "CONFIG_P25_PHASE2 needs CONFIG_P25_TRUNK and CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_NXDN_ID_LOOKUP && !CONFIG_NXDN
+#error "CONFIG_NXDN_ID_LOOKUP needs CONFIG_NXDN"
 #endif
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"
@@ -764,11 +885,20 @@
 #if CONFIG_HOTSPOT_YSF && !(CONFIG_HOTSPOT && CONFIG_YSF && CONFIG_AIR)
 #error "CONFIG_HOTSPOT_YSF needs CONFIG_HOTSPOT, CONFIG_YSF and CONFIG_AIR (core/ysf decodes the screen's call; the air interface carries YSF)"
 #endif
+#if CONFIG_HOTSPOT_DSTAR && !(CONFIG_HOTSPOT && CONFIG_DSTAR && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_DSTAR needs CONFIG_HOTSPOT, CONFIG_DSTAR and CONFIG_AIR (core/dstar codes the header; the air interface carries D-STAR)"
+#endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"
 #endif
+#if CONFIG_YSF_POSITION && !CONFIG_YSF
+#error "CONFIG_YSF_POSITION needs CONFIG_YSF"
+#endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
+#endif
+#if CONFIG_APRS_SENT && !CONFIG_APRS_AFSK
+#error "CONFIG_APRS_SENT needs CONFIG_APRS_AFSK"
 #endif
 #if !CONFIG_FM && !CONFIG_DMR
 #error "at least one of CONFIG_FM and CONFIG_DMR"

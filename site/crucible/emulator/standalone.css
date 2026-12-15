@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 David Behnke */
+/* The emulator's page outside the site (tools/crucible_emulator.py --serve): what the site's stylesheets give it there */
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
+	src: url("fonts/barlow-condensed-700-latin.woff2") format("woff2"); }
+:root { color-scheme: dark; --hot: #ff7738; --flame: #ffc45d; --iron: #1a120c; --bg: #14100d; --surface: #1e1915;
+	--surface-2: #2a231d; --text: #f2ece6; --muted: #b9aca0; --border: #3d332b; --link: #ff9e6a; accent-color: var(--hot); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+::selection { background: var(--hot); color: var(--iron); }
+:focus-visible { outline: 2px solid var(--flame); outline-offset: 2px; }
+h1, h2 { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; text-transform: uppercase; line-height: 1.1; margin: 0; }
+h1 { font-size: 2.6rem; }
+h2 { font-size: 1.4rem; }
+.lead { color: var(--muted); }

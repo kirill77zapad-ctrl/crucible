@@ -1,0 +1,5 @@
+The photos of radios in site/crucible/emulator/photos are the work of the radios' manufacturers. Crucible shows them on
+its website with the manufacturers' permission, given to Crucible's maintainer.
+
+They are not covered by Crucible's GNU General Public License. If you copy or fork Crucible, leave them out, or ask the
+manufacturers first: the Try Crucible page works without them, with drawn radios.

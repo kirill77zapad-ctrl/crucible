@@ -99,8 +99,9 @@ tones**. Set **FM end tone** to **On air**.
 Hold **PTT** on an FM channel. Then push **0** to **9**, **\*** or **#**. The radio sends the DTMF tone of the key
 for as long as you push the key. The microphone is silent while a tone plays.
 
-While you hold **PTT**, these keys send only tones. They do not open quick settings or a menu. The keys **A** to
-**D** of a hand microphone send the tones A to D. When the keys are locked, the keys send no tones. On a radio
+While you hold **PTT**, these keys send only tones. They do not open quick settings or a menu. On a keypad, the
+green key, the up key, the down key and the red key send the tones A, B, C and D. The keys **A** to **D** of a hand
+microphone send the same tones. When the keys are locked, the keys send no tones. On a radio
 without a keypad, use the keys of the hand microphone: see [Keys](radios.md#keys).
 
 The radio does not keep DTMF codes, and it does not decode DTMF.

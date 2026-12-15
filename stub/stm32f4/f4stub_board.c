@@ -19,14 +19,7 @@ const stubeng_range_t f4_peek_ranges[4] = {
 
 stubeng_flash_t f4_flash(uint16_t flash_kb)
 {
-	stubeng_flash_t f = {
-		.base = F4_FLASH_BASE,
-		.size = (uint32_t)flash_kb * 1024u,
-		.runs = f4_sector_runs,
-		.nruns = 3,
-		.prog_unit = 4,		// word programming (PSIZE x32)
-		.min_app_base = F4_MIN_APP_BASE,
-	};
+	stubeng_flash_t f = F4_FLASH_INIT((uint32_t)flash_kb * 1024u);
 	return f;
 }
 

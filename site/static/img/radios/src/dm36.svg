@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 74 336 856" data-undrawn="left right">
+  <defs>
+    <linearGradient id="rubber">
+      <stop stop-color="#101112"/>
+      <stop offset=".36" stop-color="#45484a"/>
+      <stop offset=".68" stop-color="#2c2e30"/>
+      <stop offset="1" stop-color="#0c0d0f"/>
+    </linearGradient>
+    <linearGradient id="knob">
+      <stop stop-color="#17191b"/>
+      <stop offset=".28" stop-color="#4c4f52"/>
+      <stop offset=".65" stop-color="#323537"/>
+      <stop offset="1" stop-color="#111315"/>
+    </linearGradient>
+    <linearGradient id="case" x2="0" y2="1">
+      <stop stop-color="#404346"/>
+      <stop offset=".25" stop-color="#202224"/>
+      <stop offset=".8" stop-color="#242729"/>
+      <stop offset="1" stop-color="#151719"/>
+    </linearGradient>
+    <linearGradient id="orange">
+      <stop stop-color="#c4541d"/>
+      <stop offset=".16" stop-color="#fb943e"/>
+      <stop offset=".58" stop-color="#ec792d"/>
+      <stop offset=".9" stop-color="#ee7f32"/>
+      <stop offset="1" stop-color="#af4719"/>
+    </linearGradient>
+    <linearGradient id="grille" x2="0" y2="1">
+      <stop stop-color="#101214"/>
+      <stop offset=".42" stop-color="#343739"/>
+      <stop offset=".6" stop-color="#2a2d30"/>
+      <stop offset="1" stop-color="#0e1011"/>
+    </linearGradient>
+    <linearGradient id="key" x2="0" y2="1">
+      <stop stop-color="#3e4143"/>
+      <stop offset=".43" stop-color="#272a2d"/>
+      <stop offset="1" stop-color="#181a1c"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Antenna, channel selector, and volume/power knob. -->
+  <path d="M42 217C43 172 43 102 48 50L56 0H98L104 51C109 100 108 172 109 217Z" fill="url(#rubber)" stroke="#141618" stroke-width="2"/>
+  <rect x="34" y="211" width="82" height="22" rx="8" fill="url(#knob)" stroke="#121416" stroke-width="2"/>
+  <path d="M133 223L137 121Q145 108 167 108Q192 108 199 122V214L204 223Z" fill="url(#knob)" stroke="#101214" stroke-width="2"/>
+  <path d="M140 204L144 120M153 198V115M174 191V114M191 198V118" fill="none" stroke="#0d0f10" stroke-width="5" stroke-linecap="round"/>
+  <path d="M146 191L148 119M177 187V118" fill="none" stroke="#85898c" stroke-width="2" stroke-linecap="round" opacity=".66"/>
+  <rect id="encoder" x="133" y="108" width="71" height="116" fill="none" pointer-events="all"/>
+  <path d="M218 224L225 164Q234 143 265 142Q295 142 307 159L312 224Z" fill="url(#knob)" stroke="#101214" stroke-width="2"/>
+  <path d="M230 197L234 163M251 185L258 151M280 183L284 150M298 193L301 158" fill="none" stroke="#131517" stroke-width="7" stroke-linecap="round"/>
+  <path d="M225 211Q267 200 308 211" fill="none" stroke="#101214" stroke-width="3"/>
+
+  <!-- Side controls, with the bottom side key tagged as Crucible's SK1. -->
+  <g fill="url(#key)" stroke="#101214" stroke-width="1.5">
+    <rect id="key-ptt" data-edge="left" x="10" y="346" width="21" height="171" rx="9"/>
+    <rect id="key-sk2" data-edge="left" x="12" y="538" width="17" height="45" rx="7"/>
+    <rect id="key-sk1" data-edge="left" x="14" y="605" width="16" height="46" rx="7"/>
+    <rect x="296" y="350" width="28" height="196" rx="12"/>
+    <rect x="298" y="552" width="24" height="62" rx="10"/>
+  </g>
+
+  <!-- Molded shell, nameplate, and the recessed three-slot grille. -->
+  <path d="M10 264L18 234Q23 221 43 221H296Q315 222 321 237L328 266V301C328 315 310 324 309 354V875Q309 925 270 925H64Q23 925 23 875L22 354C22 325 9 315 9 299Z" fill="url(#case)" stroke="#111315" stroke-width="2.5"/>
+  <path d="M15 262H322V296C321 312 300 322 299 350V866Q299 910 268 912H63Q35 911 35 876L33 350C32 322 16 318 15 300Z" fill="url(#orange)" stroke="#773817" stroke-width="2"/>
+  <path d="M22 267H313V291M41 348V867Q41 902 67 905H268Q292 899 292 866V348" fill="none" stroke="#ffbe79" stroke-opacity=".75" stroke-width="2"/>
+  <path d="M10 262L20 235Q25 222 46 222H296Q315 223 321 240L327 262Z" fill="url(#case)" stroke="#161719" stroke-width="2"/>
+  <path d="M23 255L29 237Q33 230 47 230H295Q309 232 313 253" fill="none" stroke="#65696b" stroke-opacity=".6" stroke-width="2"/>
+  <ellipse id="led" cx="166" cy="219" rx="10" ry="2.8" fill="#293d39" stroke="#12211c" stroke-width="1"/>
+  <rect x="86" y="228" width="160" height="28" rx="5" fill="#181a1c" stroke="#5d6062"/>
+  <text x="165" y="249" fill="#f5f5f3" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="20" font-weight="bold" font-style="italic" letter-spacing="1">BAOFENG</text>
+
+  <g fill="url(#grille)" stroke="#191b1d" stroke-width="3">
+    <rect x="49" y="287" width="235" height="44" rx="22"/>
+    <rect x="49" y="341" width="235" height="44" rx="22"/>
+    <rect x="49" y="394" width="235" height="44" rx="22"/>
+  </g>
+  <g fill="none" stroke="#666361" stroke-opacity=".75" stroke-width="1.5">
+    <rect x="55" y="293" width="223" height="32" rx="16"/>
+    <rect x="55" y="347" width="223" height="32" rx="16"/>
+    <rect x="55" y="400" width="223" height="32" rx="16"/>
+  </g>
+  <circle cx="251" cy="444" r="3.5" fill="#242528" stroke="#a64b20"/>
+
+  <!-- The generator replaces the clear display aperture with the boot screen. -->
+  <rect x="52" y="454" width="229" height="302" rx="23" fill="url(#case)" stroke="#141516" stroke-width="3"/>
+  <rect x="78" y="469" width="178" height="233" rx="15" fill="#0b0c0e" stroke="#525456" stroke-width="1.5"/>
+  <rect id="screen" x="90" y="478" width="154" height="217" fill="#000"/>
+
+  <g fill="url(#key)" stroke="#0b0c0e" stroke-width="1.8">
+    <rect id="key-green" x="60" y="711" width="55" height="37" rx="8"/>
+    <rect id="key-up" x="115" y="711" width="52" height="37" rx="3"/>
+    <rect id="key-down" x="167" y="711" width="51" height="37" rx="3"/>
+    <rect id="key-red" x="218" y="711" width="56" height="37" rx="8"/>
+    <rect id="key-1" x="53" y="761" width="72" height="33" rx="13"/>
+    <rect id="key-2" x="128" y="761" width="76" height="33" rx="4"/>
+    <rect id="key-3" x="207" y="761" width="73" height="33" rx="13"/>
+    <rect id="key-4" x="53" y="798" width="72" height="33" rx="13"/>
+    <rect id="key-5" x="128" y="798" width="76" height="33" rx="4"/>
+    <rect id="key-6" x="207" y="798" width="73" height="33" rx="13"/>
+    <rect id="key-7" x="53" y="835" width="72" height="33" rx="13"/>
+    <rect id="key-8" x="128" y="835" width="76" height="33" rx="4"/>
+    <rect id="key-9" x="207" y="835" width="73" height="33" rx="13"/>
+    <rect id="key-star" x="53" y="872" width="72" height="32" rx="13"/>
+    <rect id="key-0" x="128" y="872" width="76" height="32" rx="4"/>
+    <rect id="key-hash" x="207" y="872" width="73" height="32" rx="13"/>
+  </g>
+  <g fill="#f6f5f2">
+    <path d="M68 721h4v3h-4zm6 0h12v3H74zm-6 6h4v3h-4zm6 0h12v3H74zm-6 6h4v3h-4zm6 0h12v3H74z"/>
+    <path d="M127 735l14-14 14 14-14-5zm52-13 14 5 14-5-14 14z"/>
+    <path d="M226 729l11-10 11 10-3 3-2-2v9h-5v-6h-4v6h-5v-9l-1 2z"/>
+    <path d="M255 723l-6 5 6 5v-3h3a3 3 0 0 1 0 6h-5v3h5a6 6 0 0 0 0-12h-3z"/>
+    <g font-family="Helvetica,Arial,sans-serif" font-size="22" font-weight="bold">
+      <text x="69" y="785">1<tspan x="90" font-size="12">I&lt;</tspan></text>
+      <text x="141" y="785">2<tspan x="161" font-size="12">ABC</tspan></text>
+      <text x="219" y="785">3<tspan x="238" font-size="12">DEF</tspan></text>
+      <text x="67" y="822">4<tspan x="86" font-size="12">GHI</tspan></text>
+      <text x="141" y="822">5<tspan x="161" font-size="12">JKL</tspan></text>
+      <text x="219" y="822">6<tspan x="238" font-size="12">MNO</tspan></text>
+      <text x="65" y="859">7<tspan x="84" font-size="11">PQRS</tspan></text>
+      <text x="141" y="859">8<tspan x="161" font-size="12">TUV</tspan></text>
+      <text x="217" y="859">9<tspan x="235" font-size="11">WXYZ</tspan></text>
+      <text x="69" y="897">*</text>
+      <text x="141" y="896">0</text>
+      <text x="219" y="896">#</text>
+      <text x="89" y="734" font-size="12">OK</text>
+    </g>
+    <path d="M95 887h11v8H95zm2 0v-3a3.5 3.5 0 0 1 7 0v3h-2v-3a1.5 1.5 0 0 0-3 0v3zM167 887h3v3h13v-3h3v6h-19zM245 889l6-6 6 6h-4v6h-4v-6z"/>
+  </g>
+</svg>

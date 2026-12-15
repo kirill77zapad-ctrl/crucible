@@ -1,17 +1,18 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # USB Network Mode
 
 In USB network mode the radio is a USB network adapter for the computer. It routes IPv4 packets to other radios over
 DMR packet data. It serves a status page, rig control, KISS, TFTP and SNMP to the computer. It is in the images for
 radios with USB. IP over DMR to another radio is host-tested only. Which services have been checked on each radio is
-in the [Radio reference](23-radios.md). A build made without it (`CONFIG_DMR_IP_GATEWAY=n`) says "USB network: not in
-this build" in **Tools > USB network**.
+in the [Radio reference](23-radios.md). A build made without the network adapter has no **USB network**
+entry in Tools.
 
 ## Switching the radio to network mode
 
 The radio starts as a USB serial port unless **USB network at start** is on (below). To switch it, open **Tools > USB
-network** (**OK**, **6**, **4**). The page says which mode USB is in and what changes. Focus "Switch USB to network"
+network** (**OK**, **6**, **9**, **3**). The page says which mode USB is in and what changes. Focus "Switch USB to network"
 and press **OK**. The radio says "USB is a network adapter now" and returns to Home, where the status line shows IP.
 An up and a down arrow appear beside it once the computer has set the adapter up and IP can flow. While USB is a network adapter,
 qdmr, hotspot hosts and the debug link over serial don't reach the radio.
@@ -103,7 +104,9 @@ Each one carries the board, the DMR ID, the call sign and the firmware version i
 
 ## Services on the radio
 
-The radio answers at its own address on these TCP ports, over the USB cable only, never over the air.
+The radio answers at its own address on these TCP ports, over the USB cable only, never over the air. A radio without
+web control ([feature matrix](../feature-matrix.md), `NET_WEBCTL`) has only the status and the screen on port 80: no
+front panel, and no connection for programs (`/ws`, [below](#selecting-zones-and-channels-from-a-program)).
 
 | Port | Service |
 |---|---|
@@ -176,6 +179,23 @@ python3 tools/rfoundry_gps.py --nmea-udp 127.0.0.1:4349  # NMEA for gpsd: gpsd -
 
 While the tool runs, takRF can't connect and the radio's web page shows the status only. The position is the radio's own GPS, never one your computer or phone gave the radio, and it is
 exact, whatever the position ambiguity setting. Nothing comes while Settings > Location > GPS is off or without a fix.
+
+### A rig control page in your browser
+
+`tools/ws_rig_control.html` is a demo of all of the above in one web page: the status, zone and channel stepping and
+selecting, the GPS position, the radio's screen, receive audio, its keys and PTT, and a box to send any message. It
+is also a working example for writing your own program.
+
+**Serve it from a web server on the computer the radio is plugged into. Double-clicking the file does not work:** the
+radio refuses a page opened from disk. Python's built-in server is enough:
+
+```
+cd tools
+python3 -m http.server 8000
+```
+
+Then open `http://localhost:8000/ws_rig_control.html`, enter the radio's address and press **Connect**. Close the
+radio's own web page and takRF first: the radio takes one connection at a time.
 
 > **Warning: send only to the radio's own address.** The radio passes messages for other addresses in its range to
 > the air as DMR data, so a message to another address makes the radio transmit. Messages to the radio's own address
@@ -262,9 +282,19 @@ tools/rfoundry_snmp.py -c MySecret set 12.152.116.66 sysName.0 s:Q0TST
 tools/rfoundry_debug.py snmp status                     # the agent's settings and counters
 ```
 
-Other radios can query this radio over the air at its own 12.x.y.z address (read only unless you allow writes).
-Events over the air go only to a manager radio you name (`tools/rfoundry_debug.py snmp set rf_manager <DMR ID>`). Apart
-from emergencies, they go at most once a minute. Nothing is encrypted. SNMP community names travel as plain text.
+The radio does not answer SNMP requests that arrive over the air until you allow it. Then other radios can query
+this radio at its own 12.x.y.z address (read only unless you also allow writes). Each answer is a transmission.
+
+```
+tools/rfoundry_debug.py snmp set flags rf_on            # answer over the air (read only)
+tools/rfoundry_snmp.py -c MySecret set 12.152.116.66 rfoundryAgentRfAnswers.0 i:1   # the same over SNMP
+tools/rfoundry_debug.py snmp set flags 0                # back to the default: no answers over the air
+```
+
+`snmp set flags` sets every flag at once: name each one you want on, for example `rf_on,auth_traps`.
+
+Events over the air go only to a manager radio you name (`tools/rfoundry_debug.py snmp set rf_manager <DMR ID>`), with or
+without answers over the air. Apart from emergencies, they go at most once a minute. Nothing is encrypted. SNMP community names travel as plain text.
 
 ## Network over the programming cable (PPP)
 

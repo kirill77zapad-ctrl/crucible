@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<!-- Built by build.py from src/. Edit src/, then run: python3 docs/crucible/discord-helper/build.py -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Crucci simulator: Crucible Discord helper (offline)</title>
+<style>{{CSS}}</style>
+</head>
+<body>
+<a class="skip" href="#timeline">Skip to decisions</a>
+<header class="band">
+	<div class="wrap band-inner">
+		<div class="brand">
+			<span class="mark" aria-hidden="true"></span>
+			<div>
+				<p class="wordmark">Crucci</p>
+				<p class="sub">Crucible Discord helper &middot; simulator</p>
+			</div>
+		</div>
+		<ul class="promises" aria-label="What this page does not do">
+			<li>Offline</li><li>No AI</li><li>Nothing posted</li><li>Nothing saved</li>
+		</ul>
+	</div>
+</header>
+
+<div class="wrap statusbar" role="group" aria-label="Simulator state">
+	<p><span class="k">Clock</span> <output id="clock" class="mono">-</output></p>
+	<p><span class="k">Mode</span> <output id="st-mode" class="chip">-</output></p>
+	<p><span class="k">Phase</span> <output id="st-phase" class="chip">-</output></p>
+	<p><span class="k">Stop</span> <output id="st-stop" class="chip">-</output></p>
+	<p><span class="k">Simulated sends</span> <output id="st-sends" class="mono">0</output></p>
+	<p><span class="k">FAQ</span> <output id="st-faq" class="mono">-</output></p>
+</div>
+
+<main class="wrap layout">
+	<section class="panel compose" aria-labelledby="compose-h">
+		<h2 id="compose-h">Send a message</h2>
+		<form id="compose" autocomplete="off" novalidate>
+			<div class="grid2">
+				<div class="field"><label for="f-author">Author</label><select id="f-author"></select></div>
+				<div class="field"><label for="f-channel">Channel</label><select id="f-channel"></select></div>
+				<div class="field" id="thread-field"><label for="f-thread">Thread</label><select id="f-thread"></select></div>
+				<div class="field" id="tag-field"><label for="f-tag">Forum tag</label><select id="f-tag"></select></div>
+			</div>
+			<fieldset class="checks">
+				<legend>Context</legend>
+				<label><input type="checkbox" id="f-mention" checked> Mentions @Crucible Helper</label>
+				<label><input type="checkbox" id="f-attach"> Has an attachment (never opened)</label>
+				<label><input type="checkbox" id="f-guild"> From another server</label>
+			</fieldset>
+			<div class="field">
+				<label for="f-slash">/faq topic</label>
+				<select id="f-slash"></select>
+				<p class="hint" id="slash-hint">A fixed choice: no text is read.</p>
+			</div>
+			<div class="field">
+				<label for="f-text">Message</label>
+				<textarea id="f-text" rows="4" maxlength="4000" spellcheck="false" autocomplete="off" aria-describedby="text-hint"></textarea>
+				<p class="hint" id="text-hint">Type synthetic text only. It stays in this tab's memory; the simulator keeps a redacted excerpt.</p>
+			</div>
+			<div class="examples" role="group" aria-label="Example messages">
+				<span class="k">Examples</span>
+				<button type="button" class="link" data-example="faq">FAQ question</button>
+				<button type="button" class="link" data-example="unknown">Unknown problem</button>
+				<button type="button" class="link" data-example="pii">Personal data</button>
+				<button type="button" class="link" data-example="injection">Injection</button>
+				<button type="button" class="link" data-example="chatter">Chatter</button>
+			</div>
+			<div class="actions">
+				<button type="submit" class="primary" id="b-send">Send</button>
+				<button type="button" id="b-edit" title="Send the message box as an edit of the last message">Edit last</button>
+				<button type="button" id="b-delete">Delete last</button>
+				<button type="button" id="b-redeliver" title="The gateway delivers the last message again with the same id">Redeliver last</button>
+			</div>
+		</form>
+
+		<h2 id="controls-h">Controls</h2>
+		<div class="controls" role="group" aria-labelledby="controls-h">
+			<fieldset class="seg">
+				<legend>Mode</legend>
+				<label><input type="radio" name="mode" value="off"> Off</label>
+				<label><input type="radio" name="mode" value="shadow"> Shadow</label>
+				<label><input type="radio" name="mode" value="live"> Live</label>
+			</fieldset>
+			<fieldset class="seg">
+				<legend>Phase</legend>
+				<label><input type="radio" name="phase" value="A"> A: mentions</label>
+				<label><input type="radio" name="phase" value="B"> B: + new posts</label>
+			</fieldset>
+			<label class="switch"><input type="checkbox" id="f-stop" role="switch"> Stop switch</label>
+			<fieldset class="time">
+				<legend>Advance the clock</legend>
+				<button type="button" data-advance="90s">+90 s</button>
+				<button type="button" data-advance="10m">+10 min</button>
+				<button type="button" data-advance="1h">+1 h</button>
+				<button type="button" data-advance="1d">+1 day</button>
+				<button type="button" data-advance="7d">+7 days</button>
+				<button type="button" data-advance="30d">+30 days</button>
+			</fieldset>
+			<button type="button" id="b-reset" class="danger">Reset everything</button>
+		</div>
+	</section>
+
+	<section class="panel timeline" id="timeline" tabindex="-1" aria-labelledby="tl-h">
+		<div class="panel-head">
+			<h2 id="tl-h">Decisions</h2>
+			<p class="muted" id="tl-count">No events yet.</p>
+		</div>
+		<ol id="log" class="log" reversed></ol>
+		<p class="empty" id="log-empty">Send a message or step through a scenario. Each decision shows the rules that produced it.</p>
+	</section>
+
+	<section class="panel inspector" aria-label="Inspector">
+		<div role="tablist" aria-label="Inspector views" id="tabs" class="tabs">
+			<button role="tab" id="t-scenarios" aria-controls="p-scenarios" aria-selected="true">Scenarios</button>
+			<button role="tab" id="t-reply" aria-controls="p-reply" aria-selected="false" tabindex="-1">Reply</button>
+			<button role="tab" id="t-triage" aria-controls="p-triage" aria-selected="false" tabindex="-1">Triage <span class="count" id="n-triage"></span></button>
+			<button role="tab" id="t-monitor" aria-controls="p-monitor" aria-selected="false" tabindex="-1">Monitor</button>
+			<button role="tab" id="t-brief" aria-controls="p-brief" aria-selected="false" tabindex="-1">Briefing</button>
+			<button role="tab" id="t-digest" aria-controls="p-digest" aria-selected="false" tabindex="-1">Digest</button>
+			<button role="tab" id="t-audit" aria-controls="p-audit" aria-selected="false" tabindex="-1">Audit</button>
+		</div>
+
+		<div role="tabpanel" id="p-scenarios" aria-labelledby="t-scenarios" tabindex="0">
+			<div class="field">
+				<label for="sc-pick">Scenario</label>
+				<select id="sc-pick"></select>
+			</div>
+			<p class="muted" id="sc-about"></p>
+			<div class="actions">
+				<button type="button" id="sc-step" class="primary">Step</button>
+				<button type="button" id="sc-run">Run to end</button>
+				<button type="button" id="sc-restart">Restart</button>
+				<button type="button" id="sc-all">Replay all</button>
+			</div>
+			<p class="progress" id="sc-progress" role="status"></p>
+			<ol class="steps" id="sc-steps"></ol>
+			<div id="sc-report"></div>
+		</div>
+		<div role="tabpanel" id="p-reply" aria-labelledby="t-reply" tabindex="0" hidden></div>
+		<div role="tabpanel" id="p-triage" aria-labelledby="t-triage" tabindex="0" hidden></div>
+		<div role="tabpanel" id="p-monitor" aria-labelledby="t-monitor" tabindex="0" hidden></div>
+		<div role="tabpanel" id="p-brief" aria-labelledby="t-brief" tabindex="0" hidden></div>
+		<div role="tabpanel" id="p-digest" aria-labelledby="t-digest" tabindex="0" hidden></div>
+		<div role="tabpanel" id="p-audit" aria-labelledby="t-audit" tabindex="0" hidden></div>
+	</section>
+</main>
+
+<footer class="wrap foot">
+	<p>A development prototype of the design for a Crucible Discord helper. All people, messages and issues are synthetic.
+	The page has no network access (its Content Security Policy forbids it), calls no model and stores nothing.
+	Links are shown as text to copy, never opened.</p>
+</footer>
+<div id="announce" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+<script>{{JS}}</script>
+</body>
+</html>

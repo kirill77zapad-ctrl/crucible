@@ -15,9 +15,14 @@ on the Home screen, or hold **Up** or **Down** again.
 
 During a scan:
 
-- **PTT** transmits on the channel that stopped the scan.
-- **#** opens the actions: **Skip for now** or **Stay here**.
+- **PTT** transmits on the channel where the scan holds. If you push **PTT** during a search, the radio returns to
+  the start. In the VFO, it restores both the receive and transmit frequencies.
+- Push the Options key on the screen to open **Skip for now**, **Stay here** and **Go to last heard channel**.
 - A side key set to **Scan skip** skips the channel until the scan stops.
+
+Set **Settings > Display > Scan display** to **Last caller** to show the last channel and caller while the scan
+continues. To return to that channel, push the key shown next to **Last heard**. Select **Go to last heard channel**.
+If the screen shows **# 4 Last heard**, push **#**, then **4**.
 
 ## Scan settings
 
@@ -57,7 +62,10 @@ Dual watch listens to two channels, A and B. Each channel can be in a different 
 - **#** also opens **Change A**, **Change B**, **Caller** and **Stop**.
 
 During a call or a transmission, the channel with the call shows on most of the screen. It shows the caller, or why
-the radio does not play the call. The other channel shows only its name and one line.
+the radio does not play the call. The other channel shows only its name and one line. The name line of the channel
+with the call turns green, and a green line goes around that channel. The name line and the line around the channel
+that transmits turn red. A radio without a color display shows the name line in inverse, and the word on the line
+(**RX**, **TX** or **PTT**) gives the state.
 
 **PTT** transmits on the selected channel. **Settings > Talk & listen > Dual watch delay** sets the time on each
 channel. The default is 1 s. All Crucible radios have one receiver. Thus the radio can miss a call on the other

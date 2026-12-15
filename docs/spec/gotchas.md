@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Gotchas: DMR modem and radio bring-up
 
@@ -278,6 +279,30 @@ plays 4 ms early or late until the halves line up again. No samples are lost, so
 every push waits 200 µs after it saw the bit clear (`platform/hrc7000/prompt_fifo.h`, `modem-hrc7000.md` 8.4); check
 speaker audio with the sweep (`test_speaker_sweep`), not with steady tones alone. Radios: the HR_C7000 boards.
 
+**2.12 Don't spin on a full UART TX FIFO in a task.** At 115200 a 1 KB debug link reply takes about 90 ms, and a writer
+that spins keeps the CPU the whole time. A host polling the debug link through a 3 s DMR transmission (an emergency
+call's hot mic) kept the idle task out for about 3 s, and the watchdog's hang check reset the radio. The host UART
+sends by interrupt, and the other UARTs' `hrc_uart_write` sleeps a tick while the FIFO is full when called from a task
+with interrupts on, and spins only in an interrupt, a fault handler or a section with interrupts off. A CPS read is no
+slower.
+
+**2.13 A character with a line error is not data.** Where the host UART's RXD is also the PTT line, a transmit burst can
+disturb the line, and the UART then delivers a 0x00 with a framing error, about one per burst. Handed to the protocols,
+that byte read as the start of a CPS request and put the host link in CPS mode. The host UART's receive interrupt counts
+a flagged character (`rx_line_errors`, and the receive tap still sees it) and drops it. A real PTT press is read from
+the pin by the shared PTT gate. The disturbance can still corrupt a host request sent during the burst, so a host polling
+through a transmission retries. The line can also deliver clean bytes: a short low pulse reads as 0xE0 or 0xC0, so an idle
+port changes protocol only for a plausible request (mmdvm-protocol.md 5.1), and a debug client can hold it
+([debuglink.md](debuglink.md) 3.31).
+
+**2.14 A faster microsecond delay starves the RF bus's reads.** Symptom: on a radio with FD6818 chips, v0.13.0 read
+the main chip and LO IDs as 0x2008 and 0x3801 instead of 0x6818 and 0x7813 (only 1 bits lost), found no RF chip and
+received nothing. Cause: `hal_delay_us` stopped folding the clock after a short wait (3a565c82f), so the 3-wire bus's
+1 us half bit really became about 2 us, and a reply's 1 bit, driven by the chip from the falling clock edge, had not
+risen by the sample. Rule: the bus's read clock low half is `READ_SETTLE_US` (4 us, `drivers/rf/rfbus/rfbus.c`),
+checked by `rfbus3wTest`; a board on the fast timing has checked its chips at that speed. After a change to a
+platform's delay, read the RF chip IDs on a radio (debug link `diag`).
+
 ## 3. TX/RX state and PA handling
 
 **2.6 HR_C5000 register differences.** Configuration page 0 (page 4 on the HR_C6000); reg 0x10 = 0x6B simplex,
@@ -359,13 +384,15 @@ pin set-up ran after the clock set-up. Rule: every fault handler, crash hook, so
 `board_rf_safe()` first, and so does `main()` before the clocks ([crash-log.md](crash-log.md) 8). A new board must
 provide it, and a new reset or jump path must call it.
 
-**3.14 No receive set-up at the end of a DMR transmission.** Symptom: a MOTOTRBO portable's link ACK to our confirmed
+**3.14 Keep a healthy receive return at the end of a DMR transmission.** Symptom: a MOTOTRBO portable's link ACK to our confirmed
 data, which comes one frame after our terminator in our own timeslot, was missed on every try on several radios. Cause: the board's `tx_off()` set the receiver up again
 (idle, synthesizer, receive) just as the answer came in; the per-burst switch had already left the receiver on the
 channel. Each radio that had fixed it did so with its own check in `rx()`. Rule: the radio core ends a DMR
 transmission through `hal_radio_t.dmr_tx_end`; the modem glue implements it once and has the board's `tx_end` keep the
 RF when the last burst's switch left it on the last `rx()` settings ([modem-hrc7000.md](modem-hrc7000.md) 5.2a).
-`rx()` is always a full set-up. Radios: the boards on both DMR modem glues. Test: `test_dmr_tx_end` (radioCoreTest).
+`rx()` is always a full set-up. The FD6818 end hook checks the cached RX state and trim-adjusted frequency after burst
+disarm, so an interrupted or cross-band return can still run the full sequence. Radios: the boards on both DMR modem
+glues. Tests: `test_dmr_tx_end` (radioCoreTest), `receiveControlTest` and `test_burst_split` (fd6818Test).
 
 **3.15 End the HR_C6000 transmission at the interrupt its queue runs dry.** Symptom: a link ACK starting as our last
 data burst ended was missed on every try; one a slot later was taken. Cause: the slot engine went to its ending state
@@ -766,15 +793,22 @@ code.
 
 ## 14. SFR (single frequency repeater)
 
-**14.1 The HR_C6000's RX status is unreliable while it transmits.** CRC flag, color code (reg 0x52), sync type
+**14.1 An HRC modem's RX status is unreliable while it transmits.** The HR_C6000's CRC flag, color code (reg 0x52), sync type
 (reg 0x5F), data type (a second Sys interrupt) and a header or terminator's info bytes 5-11 come out wrong while
 keyed; CSBK and data headers heard while keyed failed CRC by 11-23 bits. Rule: check bursts heard while keyed with
 their own checksum (RS(12,9), CRC-CCITT with masks CSBK 0xA5A5, data header 0xCCCC); rebuild headers and terminators
-from the call's LC; hold data calls and repeat them whole after 130 ms quiet.
+from the call's LC; hold data calls and repeat them whole after 130 ms quiet. The HR_C7000 can report fresh voice
+with F's number or no number, then repeat the last voice RAM after the caller leaves. Its driver numbers fresh voice
+by slot cadence and drops unchanged RAM. Measured on air, for an unexplained reason, while keyed it can also stop
+updating voice RAM for about 540 ms about 1.3 s into a repeated over: reports continue with the same stale RAM and
+checksum, and up to about nine inbound bursts are not repeated. The driver drops those stale reports. The SFR runner
+uses the open call's color code while keyed; after a longer stale-RAM gap, it does so while the RF call's LC remains
+known and the last accepted inbound burst is no more than 2 s old.
 
 **14.2 Own echo and phantom voice.** The chip reports voice in empty inbound slots with what we sent. Drop voice or
 data matching anything we sent in the last 250 ms; voice counts only within a voice call; after a terminator, ignore
-headerless voice for 10 s; a stale voice A after F with recent AMBE is dropped.
+headerless voice for 10 s; a stale voice A after F with recent AMBE is dropped. Only the sending chip echoes: with
+the repeat on a second transmitter (`tx_split`) there is no check, else a call of silence repeated 180 ms late is lost.
 
 **14.3 Repeat timing.** A burst is ready just after the timeslot interrupt that sets up the next outbound slot, so the
 repeat goes out 90 ms later (measured 90.02-90.05 ms). Read bursts at their Sys interrupt (deferred reads found reg 0x51
@@ -912,7 +946,11 @@ check every new radio (adding-a-radio.md, bring-up order). The gate alone still 
 presses in 100 s (2026-10-22). A key scan that ran late caught up with two scans in the same millisecond, and both
 read the low bits of the first byte of a burst 65 ms after the last one, before the UART had reported it. Rule:
 debounce the shared pin by time, not by scan count. The pin must read low, and not gated, for 20 ms
-(`SHARED_PTT_HOLD_MS`). `tests/hil/test_ptt_host_traffic.py` checks it on the radio. The radio's own transmission,
+(`SHARED_PTT_HOLD_MS`). Noise on the line with the radio idle (issue #877, a 3 kHz square too slow for the UART's baud
+rate) still pressed: a scan in step with the square read the low half every time, and the UART received only flagged
+characters, no good byte. Rule: the 20 ms counts only time low with no flagged character; each one starts the hold over.
+A held key gives its break and bounce, then nothing, so a press waits only for its contact to settle.
+`tests/hil/test_ptt_host_traffic.py` checks it on the radio. The radio's own transmission,
 picked up on a coiled cable, also reads as a press: the line goes low with flagged characters and no good byte, and
 the press keeps the radio keyed, a latch (measured: a minute keyed, nothing touched). Rule: while the radio
 transmits, no new press starts on the shared line, and a held press ends at a flagged character after its own break,
@@ -1018,3 +1056,34 @@ level), so every stop counted a carrier and probed for 700 ms instead of the 150
 took about 12 s. Rule: the scale also sits above the floor the scan reads, the lowest strength past the settle on the
 last 8 stops, by 6 dB plus 3 dB a level (`scan_floor`, `RADIO_DMR_SQL_L1_FLOOR_DB`). A call 20 dB over that floor
 still holds the scan, by the noise reading or by the strength alone (`test_scan_dmr_high_floor`).
+
+**17.5 A software CTCSS detector must start from the ADC bias on every retune.**
+Symptom: a zone scan passes an FM memory with a 151.4 Hz RX tone, but the same memory plays the call when selected
+manually. The DC tracker started at zero on a biased ADC input, so the first tone windows failed the detector's
+AC-power test. The detector opened at 650 ms in a host reproduction, after the 150 ms dwell and 350 ms probe.
+Start the tracker at the first sample after a reset, as the DCS slicer does. An over-the-air signal still took
+about 510 ms to match after a retune, so every radio gives a CTCSS carrier at least 700 ms from the retune
+(`RADIO_SCAN_CTCSS_MIN_MS`); a board can ask for more. A board with a shorter dwell was shorter still.
+Empty channels keep their usual dwell, and a probe ends early when the carrier drops (`test_scan_software_ctcss`).
+
+**17.6 An FM noise reading that falls too little on a carrier.**
+Symptom: on one radio (2026-11-30) no FM channel ever opened on its own, at any squelch level: a NOAA station at
+-74 dBm played clearly with the squelch at 0. Read over the debug link, the FD6818's noise (0x65 bits 7:0) was 75
+(49-77) on an empty 2 m channel, 55-65 on idle UHF, and 50 (43-60) on the station. `fd6818_noise` adds 25, measured
+on another radio where a strong carrier reads 8, so the station read 75 and never got under level 1's 64. Changing
+the gain (0x13), 0x4A or 0x7E one at a time moved neither reading much; only the 1.7 kHz filter (0x43 = 0x0048)
+parted them (20 against 67), which wide FM can't use. `fd6818_sql_carrier`'s noise limit (39-45 at this strength)
+rejects the station too. Idle UHF and the station overlap, so no offset parts them. Rule: a board whose FD6818 reads
+like this reports `fd6818_fm_sql_noise` in FM: the mean of two polls' noise readings plus a band offset, less the
+strength over the floor learned on polls that read idle (`test_fm_sql`). The floor is kept per band across tunes: a
+station that never goes off (NOAA 162.500 at -80 dBm) has no idle poll of its own, and with a floor reset at every
+tune its reading sat on the level 5 line and the squelch opened and closed every 250-750 ms. The floor has no
+ceiling: another radio's empty VHF channels read -65 to -75 dBm, and a floor held at -95 dBm would count 20-30 dB of
+that as signal. Only a two-poll mean of 62 or more counts as idle, since a station's single readings reach 60.
+A floor that went down at once on any lower idle reading was wrong too (2026-12-08): empty 2 m repeater channels at
+-87 to -97 dBm opened to static. The readings at the time weren't captured, but the rule had a hole that explains it:
+one strength reading far under the real floor (-160 dBm, for example, is the register read as 0) took the floor to
+the bottom, every empty channel then had the full 40 dB of credit, and at 1 dB up every 40 polls the floor took about
+800 polls to come back (`test_fm_sql` reproduces it). So the floor never learns from the first poll after a tune or a reading
+under -130 dBm, and goes down only after 4 idle polls on one channel read under it, to the highest of them; going up
+stays immediate for a band's first reading, since a higher floor only gives less credit.

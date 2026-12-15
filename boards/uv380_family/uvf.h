@@ -16,13 +16,8 @@
 #include "spi_flash/spi_flash.h"
 #include "radio/pa_keyup.h"
 #include "rf/at1846s/at1846s.h"
+#include "power_uvf.h"
 
-// One band's five power levels (docs/testing/power-calibration.md): the two low levels are fixed drives, the next two
-// lie between factory rows, the top level is the high row
-typedef struct {
-	uint16_t low[2];	// levels 0 and 1: DAC values
-	uint16_t frac[2];	// per mille: level 2 from the very low row to the low row, level 3 from the low row to the mid row
-} uvf_power_band_t;
 
 // What the family's radios differ in (hardware-mduv380.md 1), one const table in each board's board.c
 typedef struct {
@@ -34,12 +29,15 @@ typedef struct {
 	uint16_t bat_mul, bat_div;
 	// Volume pot (11.2): raw at the bottom stop, at the taper's break (50 %), at the top stop
 	uint16_t vol_min, vol_break, vol_max;
-	// TX power interpolation fractions (7), per mille, f0..f3, [VHF, UHF]
-	uint16_t frac[2][4];
-	// Five levels in place of the nine from frac, [VHF, UHF], or NULL
+	// The two levels between the mid and high rows (7), per mille from mid to high, [VHF, UHF]
+	uint16_t upper[2][2];
+	// Five levels in place of the eight (power_uvf.h), [VHF, UHF], or NULL
 	const uvf_power_band_t *power5;
 	// Factory to working copy power conversion (12.1), per mille, k0..k3 (very low, low, mid, high), [VHF, UHF]
 	uint16_t cal_k[2][4];
+	// Power tuning (pa_tune_uvf.c): the highest own row value, [VHF, UHF]; 0 = the highest value of the band's high row
+	// in the calibration. Set from a wattmeter session (docs/testing/power-calibration.md), never above the PA's rating
+	uint8_t pa_tune_max[2];
 	// DMR key-up constants (radio/pa_keyup.h), [VHF, UHF], measured on the radio; NULL: the PA keyed at the step's
 	// drive 1 ms after the RF TX interrupt, as before the rule
 	const pa_keyup_cfg_t *keyup;
@@ -142,6 +140,7 @@ uint8_t uvf_display_panel_type(void);
 // How the clock started (system_uvf.c): the HSE as an external clock, as a crystal, or neither (HSI)
 enum { UVF_HSE_NONE, UVF_HSE_BYPASS, UVF_HSE_CRYSTAL };
 uint8_t uvf_hse_mode(void);
+uint16_t uvf_battery_now_mv(void);	// the battery now, unaveraged (Tools > Diagnostics)
 uint16_t uvf_adc_raw(uint8_t ch);	// 0 volume, 1 battery, 2 mic, 3 temperature
 const char *uvf_cal_source(void);	// "working", "factory", "mixed" (one band each) or "none"
 void uvf_cal_why(char *out, uint8_t len, uint8_t marker[8]);
@@ -169,6 +168,25 @@ extern const hal_afsk_t uvf_afsk;
 bool uvf_cal_load(void);
 // Calibration values interpolated at a frequency (Hz); returns false if no calibration is loaded (safe defaults filled)
 bool uvf_cal_at(uint32_t hz, uvf_cal_point_t *out);
+
+// Power tuning (pa_tune_uvf.c, hal_pa_tune.h). Bands 0 VHF, 1 UHF; rows very low, low, mid, high (the order of
+// uvf_cal_point_t.power_dac). The table's value of a power row at a point; false when the band has no calibration
+#define UVF_PA_ROWS		4u
+#define UVF_PA_POINTS_MAX	9u
+bool uvf_cal_pa_factory(uint8_t band, uint8_t pa_row, uint8_t point, uint8_t *v);
+// Lay a band's own rows over the table's (UVF_PA_ROWS x UVF_PA_POINTS_MAX, 0 = the table's value), or NULL for none.
+// uvf_cal_at reads them from then on
+void uvf_cal_pa_own(uint8_t band, const uint8_t *own);
+// The DAC drive of power level l at hz with the values in force (radio_uvf.c); 0xFFFF without calibration there
+uint16_t uvf_level_dac(uint32_t hz, uint8_t level);
+// After uvf_cal_load: the stored tuning, checked against the calibration (pa_tune_uvf.c)
+void uvf_pa_tune_load(void);
+// The power tuning sector (flash_uvf.c): in the gap between the journal and the open-firmware image
+#define UVF_PA_SECTOR		0x01E000u
+#define UVF_PA_TUNE_BYTES	56u	// VHF rows x 5 points, then UHF rows x 9, row by row; 0 = the table's value
+bool uvf_flash_pa_load(uint8_t own[UVF_PA_TUNE_BYTES]);
+bool uvf_flash_pa_store(const uint8_t own[UVF_PA_TUNE_BYTES]);
+extern hal_pa_tune_t uvf_pa_tune;
 
 // Direct DMR keying (hardware-dm1701.md 6): the AT1846S switched from RX straight to DMR TX, no idle step, puts the
 // carrier about 3.07 kHz low, and a frequency write can't fix it (it applies only coming out of idle). The HR_C6000
@@ -198,5 +216,11 @@ int8_t uvf_ref_trimmed(int8_t ref_offset, int32_t ppb);
 // A DMA stream's memory address must be in main SRAM (0x2000_0000): the DMA controllers can't reach the CCM, where
 // RFOUNDRY_CPU_RAM state and every task stack live. Stops here, at set-up, instead of a silent transfer error later
 #define DMA_RAM_OK(p)	configASSERT(((uintptr_t)(p) >> 24) == 0x20u)
+
+#if CONFIG_AIR
+#include "hal_baseband.h"
+// radio_uvf.c: the HR_C6000's FM copy with its measured inverse (board.baseband, the glue's air_tap)
+extern const hal_baseband_t uvf_copy;
+#endif
 
 #endif

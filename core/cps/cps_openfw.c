@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 //
 // The open-firmware CPS protocol engine
 // (cps_openfw.h). Requests are assembled from the byte stream: the host link sees no USB packet boundaries, so a
 // request ends when its header says it is complete (R, W/X, most C commands), or after CPS_GAP_MS of quiet for the rest
 // (C 2 text without a NUL, D, unknown bytes). A request still short of its header's length waits CPS_STALL_MS, so a
-// UART that delivers it in pieces doesn't cut it short; the PC waits for each reply before it sends again.
+// UART that delivers it in pieces doesn't cut it short; then a data write is taken with the data that came, and any
+// other request is refused. The PC waits for each reply before it sends again.
 #include <string.h>
 #include "cps/cps_openfw.h"
 #include "board.h"
@@ -168,7 +170,7 @@ void cps_openfw_vfo_overlay(uint32_t addr, uint8_t *buf, uint32_t len)
 	}
 }
 
-// A commit that changed the VFO A record (the CPS edited it): the VFO takes the new settings at the next boot
+// A commit that changed the VFO A record: use the new settings when the radio reloads the codeplug.
 void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 {
 	uint32_t v = map()->openfw_eeprom + EE_VFO_A;
@@ -182,6 +184,7 @@ void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 		return;		// unchanged (written back as read), or not a valid record
 	}
 	settings_t *st = settings_begin();
+	st->vfo_memory[0] = (radio_vfo_memory_t){ 0 };
 	st->vfo_rx_hz = ch.rx_hz;
 	st->vfo_tx_hz = ch.tx_hz;
 	settings_set_vfo_mode_bw(st, ch.mode == RADIO_MODE_DMR && CONFIG_VFO_DMR ? RADIO_MODE_DMR :
@@ -192,6 +195,7 @@ void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 	st->vfo_tx_tone = ch.tx_tone.value;
 	st->vfo_power = ch.power == CODEPLUG_POWER_DEFAULT ? SETTINGS_UNSET8 : ch.power;
 	settings_set_vfo_cc_ts(st, ch.color_code, ch.timeslot);
+	settings_vfo_imported();
 	settings_end(now_ms);
 }
 
@@ -441,10 +445,11 @@ static void cmd_write(void)
 			refuse();
 			return;
 		}
-		cps_openfw_vfo_written(sector_addr, sector, last_rx_ms);
 		// A settings area sector that would wipe or overwrite the radio's keys against the transfer rule (a tool
 		// without the area writes it 0xFF) is acknowledged and left as it is (codeplug-settings.md 6)
 		bool ok = codeplug_kv_commit(sector_addr, sector);
+		if (ok)
+			cps_openfw_vfo_written(sector_addr, sector, last_rx_ms);
 		drop_sector();
 		if (!ok) {
 			refuse();
@@ -565,11 +570,16 @@ static int needed(void)
 	}
 }
 
-static void handle(size_t n)
+static void count_request(void)
 {
 	stats.requests++;
 	stats.last = req[0];
 	stats.session = true;
+}
+
+static void handle(size_t n)
+{
+	count_request();
 	switch (req[0]) {
 	case 'R':
 		cmd_read();
@@ -592,16 +602,39 @@ static void handle(size_t n)
 	}
 }
 
+// A data write (W/X 2, 4, 7) whose 8-byte header came whole: its length field can be trusted and clipped
+static bool data_header_whole(void)
+{
+	return (req[0] == 'W' || req[0] == 'X') && (req[1] == 2 || req[1] == 4 || req[1] == 7) && req_len >= 8;
+}
+
+// Refuse a timed-out header before dispatch so missing fields cannot be interpreted as zero.
+// Drop the pending sector as on a refused X 1 or X 3.
+static void cut_short(void)
+{
+	count_request();
+	if (req[0] == 'X') {
+		drop_sector();
+	}
+	refuse();
+}
+
+bool cps_request_start(uint8_t b)
+{
+	return b == 'R' || b == 'W' || b == 'X' || b == 'C' || b == 'D';
+}
+
 // A byte no request starts with. A programming cable on the microphone / speaker jack now and then delivers a
 // burst of noise bytes (0xFC, 0xFE) between requests; answered '-', it was read as the reply to the next request
 static bool junk(uint8_t b)
 {
-	return b != 'R' && b != 'W' && b != 'X' && b != 'C' && b != 'D';
+	return !cps_request_start(b);
 }
 
 // Take complete requests off the front of the buffer, dropping noise in front of one (counted, never answered). After
 // the gap, a request whose length the header doesn't give is whatever came; one whose header gives its length (or
-// isn't whole yet) waits for the stall, so a UART that delivers it in pieces doesn't cut it short
+// isn't whole yet) waits for the stall, so a UART that delivers it in pieces doesn't cut it short. At the stall, a
+// data write with its whole header is taken with the data that came, and any other request is refused
 static void process(bool gap, bool stall)
 {
 	while (req_len > 0) {
@@ -627,7 +660,11 @@ static void process(bool gap, bool stall)
 			req_len -= (size_t)n;
 			memset(req + req_len, 0, (size_t)n);	// clear behind, as a radio on the aftermarket firmware does
 		} else if (n < 0 ? gap : stall) {
-			handle(req_len);	// gap-terminated, or incomplete for too long: whatever came is the request
+			if (n < 0 || data_header_whole()) {
+				handle(req_len);	// gap-terminated, or a data write whose data stopped short: whatever came
+			} else {
+				cut_short();
+			}
 			memset(req, 0, req_len);
 			req_len = 0;
 		} else {

@@ -21,8 +21,7 @@ image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1
 
 ## Radios
 
-Each release has an image for six radios. The DM-36 is **EXPERIMENTAL**: it has known problems. Install Crucible on
-it only if you accept them.
+Each release has an image for seven radios; the AnyTone AT-D578UV has two, one for each MCU version (GD32 and AT32). The DM-36 and the AT-D578UV are **EXPERIMENTAL** while testing continues.
 
 | Radio | Mark | Known problems |
 |---|---|---|
@@ -31,7 +30,7 @@ it only if you accept them.
 | DM1701 | | |
 | DM32 | | |
 | DB25-D PRO | | |
-| DM-36 | **EXPERIMENTAL** | Still needs work in RadioFoundry. The speaker has a noticeable hiss. |
+| DM-36 | **EXPERIMENTAL** | FM and DMR voice testing is ongoing. |
 
 The DB25-D PRO was paused after v0.5.1 and is back from v0.6.0. The DM-36 is new in v0.6.0 ([changelog](CHANGELOG.md)).
 
@@ -207,12 +206,13 @@ Test DMR separately; it does not use the P25 PCM target. Software cannot repair 
 |---|---|---|
 | DMR TX level | Off, -40 to -10 dBFS (1 dB steps) | The level the leveler holds your voice at before the AMBE encoder, for DMR and NXDN. A level replaces the codec's own AGC. Off keeps Mic gain and Mic AGC |
 | YSF TX level | the same | The same for YSF |
-| Mic input | -7 to +8 | The microphone's analog level into digital audio. Lower it if your audio sounds distorted at every TX level |
+| Mic input | -3 to +12, default 0 | The microphone's analog input level for FM and digital voice. Lower it if your audio sounds distorted |
 
-Mic input is dimmed ("Not on this radio") on a radio without an analog microphone step: the DM-32UV and the
-DB25-D PRO. On the DB25-D PRO, Crucible's Digital AGC and NXDN radio default have not been tested yet.
+The new Mic input 0 corresponds to the previous -4. Updating keeps the hardware gain you saved. Use **Mic test**
+to check for clipping on the digital audio path without transmitting. On the DB25-D PRO, Crucible's Digital AGC and
+NXDN radio default have not been tested yet.
 
-Set them with two radios. No diagnostic screen is involved:
+Set the digital TX levels with two radios:
 
 1. On radio B, turn on **Settings > Display > RX audio levels** and that mode's **RX AGC**.
 2. Talk on radio A at your normal voice and distance.

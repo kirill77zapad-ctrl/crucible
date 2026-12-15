@@ -132,9 +132,20 @@ static bool r_tone(uint16_t hz)
 	hw.tone_hz = hz;
 	return true;
 }
+#if CONFIG_MDC1200 && CONFIG_DTMF
+static bool r_dtmf(char digit)
+{
+	(void)digit;
+	return true;
+}
+#endif
+
 static hal_radio_t fake_radio = {	// not const: test_mute gives it speaker_mute
 	.init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .status = r_status,
 	.audio = r_audio, .tx_tone = r_tone,
+#if CONFIG_MDC1200 && CONFIG_DTMF
+	.tx_dtmf = r_dtmf,
+#endif
 };
 
 static void p_led(uint8_t which, bool on) { (void)which; (void)on; }
@@ -430,7 +441,7 @@ static void wait_idle(void)
 
 static void req(uint8_t type, int32_t arg)
 {
-	radio_req_t r = { type, arg, 0 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -604,6 +615,22 @@ static void test_tx_limit(void)
 #endif
 }
 
+// A board whose AFSK isn't ready (tx_ready false: a part fitted without the tone path) is never keyed for a beacon, so
+// no bare carrier; ready again, the beacon goes
+static bool afsk_not_ready(void) { return false; }
+static void test_afsk_not_ready(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	fake_afsk.tx_ready = afsk_not_ready;
+	configure(60, false);
+	run(70u * 1000u);
+	CHECK(hw.tx_calls == 0 && hw.starts == 0 && !hw.keyed && hw.rx_hz == CH_HZ && sm.view.state == RS_IDLE);
+	fake_afsk.tx_ready = NULL;
+	CHECK(wait_start(1, 70000) && hw.tx_hz == APRS_HZ);
+	wait_idle();
+}
+
 static void test_min_interval(void)
 {
 	reset();
@@ -629,6 +656,100 @@ static void test_busy_channel(void)
 	hw.noise_on_aprs = 120;
 	run(20u * 1000u);	// tried again after the retry wait
 	CHECK(hw.starts == 1);
+}
+
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation_during_aprs(void)
+{
+	reset();
+	chan.tx_hz = CH_HZ - 600000;
+	radio_sm_init(&sm, now);
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(61u * 1000u);
+	CHECK(hw.rx_hz == APRS_HZ && hw.tx_calls == 0 && sm.aprs_phase != 0);
+	uint8_t phase = sm.aprs_phase;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.aprs_phase == phase &&
+	      hw.rx_hz == APRS_HZ && hw.tx_calls == 0);
+	run(10u * 1000u);
+	CHECK(hw.rx_hz == CH_HZ && sm.view.ch.tx_hz == CH_HZ - 600000 && hw.tx_calls == 0);
+}
+#endif
+
+static void test_retry_wait_uptime(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	now = 0x80000000u + 1000u;
+	run(RADIO_POLL_MS);
+	CHECK(aprs_send_status("Long uptime"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	aprs_view_t view;
+	aprs_get_view(&view);
+	CHECK(view.block == APRS_OK && view.rf_sent == 1);
+
+	// Complete two unsuccessful attempts, including a wait spanning rollover. Only the common tick
+	// runs during the second wait, as when a radio mode pauses APRS polling.
+	static const aprs_rf_result_t results[] = { APRS_RF_BUSY, APRS_RF_NO_KEY };
+	aprs_rf_job_t job;
+	now = UINT32_MAX - 29000u;
+	CHECK(aprs_send_status("Retry"));
+	for (size_t i = 0; i < sizeof results / sizeof results[0]; i++) {
+		CHECK(aprs_rf_pending() && aprs_rf_take(&job, now));
+		aprs_rf_done(results[i], now);
+		radio_sm_tick(&sm, now + 14999u);
+		CHECK(!aprs_rf_pending() && !aprs_rf_take(&job, now + 14999u));
+		now += 15000u;
+		radio_sm_tick(&sm, now);
+		CHECK(aprs_rf_pending());
+	}
+	aprs_get_view(&view);
+	CHECK(view.rf_busy == 1 && view.rf_failed == 1 && view.rf_fail == APRS_RF_NO_KEY && view.block == APRS_OK);
+	now += 0x80000000u;
+	CHECK(wait_start(2, 5000));
+	wait_idle();
+	aprs_get_view(&view);
+	CHECK(view.rf_sent == 2 && !aprs_rf_pending());
+}
+
+// (upstream #1504's cases, which Crucible's wait also passes)
+// The wait after a busy or failed try is only for the try that follows it. Its time stamp is not compared again
+// later: half the clock's range on (24.8 days) it would read as still to come, and nothing would be sent
+static void test_retry_wait_stamp(void)
+{
+	// Never a failed try: the stamp is still 0 when the clock passes 2^31 ms
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	CHECK(wait_start(1, 70000));
+	wait_idle();
+	now = 0x80000000u + 1000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+	// A busy try, then the next one sent: 2^31 ms after that wait the gate is open
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(71u * 1000u);
+	aprs_get_view(&v);
+	CHECK(v.rf_busy == 1 && hw.starts == 0);
+	hw.noise_on_aprs = 120;
+	uint32_t t0 = now;
+	CHECK(wait_start(1, 30000));
+	wait_idle();
+	now = t0 + 0x80000000u + 20000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
 }
 
 // On a broadcast channel the beacon's carrier sense reads the channel receiver on 144.390, not the broadcast one
@@ -678,7 +799,7 @@ static void test_dual_watch_beacon(void)
 	radio_sm_init(&sm, now);
 	aprs_set_test_call("N0TST");
 	configure(0, false);
-	radio_req_t watch = { RREQ_SCAN, RSCAN_DUAL, 1 };
+	radio_req_t watch = { .type = RREQ_SCAN, .arg = RSCAN_DUAL, .arg2 = 1 };
 	radio_sm_request(&sm, &watch, now);
 	CHECK(sm.scan.kind == SCAN_DUAL);
 	for (int i = 0; i < 100 && sm.dual_at != 1; i++) {
@@ -720,7 +841,7 @@ static void test_dual_receiver_beacon(void)
 	aprs_set_test_call("N0TST");
 	configure(0, false);
 	other_rx.up = true;
-	radio_req_t watch = { RREQ_SCAN, RSCAN_DUAL, 1 };
+	radio_req_t watch = { .type = RREQ_SCAN, .arg = RSCAN_DUAL, .arg2 = 1 };
 	radio_sm_request(&sm, &watch, now);
 	CHECK(sm.rx2_on && other_rx.hz == CH2_HZ && hw.rx_hz == CH_HZ);
 	other_rx.active = true;
@@ -744,7 +865,7 @@ static void test_dual_watch_beacon_abort(void)
 	radio_sm_init(&sm, now);
 	aprs_set_test_call("N0TST");
 	configure(0, false);
-	radio_req_t watch = { RREQ_SCAN, RSCAN_DUAL, 1 };
+	radio_req_t watch = { .type = RREQ_SCAN, .arg = RSCAN_DUAL, .arg2 = 1 };
 	radio_sm_request(&sm, &watch, now);
 	CHECK(aprs_send_now());
 	CHECK(wait_start(1, 5000));
@@ -1190,6 +1311,34 @@ static void test_message_replaces_pending(void)
 	CHECK(strstr(frames[2], "::K1ABC-9  :Second{") != NULL);
 }
 
+// The last try's ack wait runs out while APRS is blocked (the call taken away): the message still ends
+static void test_message_ends_while_blocked(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	run(30u * 1000u);
+	CHECK(wait_start(2, 6000));
+	wait_idle();
+	aprs_set_test_call("");		// blocked: no try goes out now
+	run(70u * 1000u);
+	CHECK(hw.starts == 2);
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.msg_pending && v.block != APRS_OK);
+	aprs_set_test_call("Q1TST");	// the third try goes out once the call is back
+	CHECK(wait_start(3, 6000));
+	wait_idle();
+	aprs_set_test_call("");
+	run(130u * 1000u);		// past the last try's 120 s ack wait, still blocked
+	aprs_get_view(&v);
+	CHECK(!v.msg_pending && !v.msg_acked && v.msg_tries == APRS_MSG_TRIES);
+	CHECK(hw.starts == 3);
+}
+
 #if CONFIG_APRS_RX
 static void test_message_rejection(void)
 {
@@ -1210,6 +1359,219 @@ static void test_message_rejection(void)
 	CHECK(!v.msg_pending && !v.msg_acked);
 	CHECK(hw.starts == 1);
 	CHECK(aprs_send_message("Q1ABC-9", "Another"));
+}
+#endif
+
+#if CONFIG_APRS_SENT
+// --- The messages we sent and what became of each (aprs.md 4.1.2) ---
+
+// State of the i-th newest (0xFF: none)
+static uint8_t sent_is(uint8_t i)
+{
+	aprs_msg_t m;
+	return aprs_sent(i, &m) ? m.state : 0xFFu;
+}
+
+static void sent_start(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+}
+
+#if CONFIG_APRS_RX
+// The ack or rejection of the i-th newest, by its own number
+static void sent_answer_in(uint8_t i, const char *what)
+{
+	aprs_msg_t m;
+	char line[64];
+	CHECK(aprs_sent(i, &m) && m.msgno[0] != '\0');
+	snprintf(line, sizeof(line), "%s>APRS::Q1TST-7  :%s%s", m.from, what, m.msgno);
+	rx_line(line);
+}
+
+static void test_sent_ack(void)
+{
+	sent_start();
+	CHECK(aprs_sent_count() == 0 && sent_is(0) == 0xFFu);
+	CHECK(!aprs_send_message("Q1ABC-9", "Line\nTwo") && aprs_sent_count() == 0);	// refused: not listed
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(aprs_sent_count() == 1 && sent_is(0) == APRS_SENT_QUEUED);	// accepted: nothing on the air yet
+	CHECK(wait_start(1, 5000));
+	CHECK(sent_is(0) == APRS_SENT_QUEUED);		// keyed, not finished
+	wait_idle();
+	CHECK(sent_is(0) == APRS_SENT_WAIT_ACK);
+	CHECK(wait_start(2, 35000));			// a retry adds no entry
+	wait_idle();
+	CHECK(aprs_sent_count() == 1 && sent_is(0) == APRS_SENT_WAIT_ACK);
+	rx_line("Q1XYZ>APRS::Q1TST-7  :ack1");		// another station's, no number, another number
+	rx_line("Q1ABC-9>APRS::Q1TST-7  :ack");
+	rx_line("Q1ABC-9>APRS::Q1TST-7  :ack99999");
+	CHECK(sent_is(0) == APRS_SENT_WAIT_ACK);
+	sent_answer_in(0, "ack");
+	CHECK(sent_is(0) == APRS_SENT_ACKED);
+	sent_answer_in(0, "rej");			// the first answer stays
+	run(200u * 1000u);
+	CHECK(hw.starts == 2 && aprs_sent_count() == 1 && sent_is(0) == APRS_SENT_ACKED);
+	aprs_msg_t m;
+	CHECK(aprs_sent(0, &m) && strcmp(m.from, "Q1ABC-9") == 0 && strcmp(m.text, "Hello") == 0 && m.ms != 0);
+	CHECK(!aprs_sent(1, &m));
+	aprs_init(now);					// a restart
+	CHECK(aprs_sent_count() == 0 && !aprs_sent(0, &m));
+}
+
+static void test_sent_rejected(void)
+{
+	sent_start();
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	sent_answer_in(0, "rej");
+	CHECK(sent_is(0) == APRS_SENT_REJECTED);
+	sent_answer_in(0, "ack");
+	run(200u * 1000u);
+	CHECK(hw.starts == 1 && sent_is(0) == APRS_SENT_REJECTED);
+}
+#endif
+
+static void test_sent_no_ack(void)
+{
+	sent_start();
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	for (int i = 1; i <= 3; i++) {
+		CHECK(wait_start(i, 65000));
+		wait_idle();
+		CHECK(sent_is(0) == APRS_SENT_WAIT_ACK);
+	}
+	run(115u * 1000u);
+	CHECK(sent_is(0) == APRS_SENT_WAIT_ACK);	// the last try's 120 s aren't over
+	run(10u * 1000u);
+	CHECK(sent_is(0) == APRS_SENT_NO_ACK && hw.starts == 3);
+#if CONFIG_APRS_RX
+	sent_answer_in(0, "ack");			// late, but it was delivered
+	CHECK(sent_is(0) == APRS_SENT_ACKED);
+#endif
+}
+
+static void test_sent_once(void)
+{
+	sent_start();
+	hw.noise_on_aprs = 30;				// the channel is busy
+	CHECK(aprs_send_message_opts("Q1ABC-9", "One shot", 0));
+	run(5000);
+	CHECK(sent_is(0) == APRS_SENT_QUEUED && hw.starts == 0);	// queued, not sent
+	hw.noise_on_aprs = 120;
+	CHECK(wait_start(1, 30000));
+	CHECK(sent_is(0) == APRS_SENT_QUEUED);
+	wait_idle();
+	CHECK(sent_is(0) == APRS_SENT_ONCE);
+	run(200u * 1000u);
+	CHECK(sent_is(0) == APRS_SENT_ONCE && hw.starts == 1);
+#if CONFIG_APRS_RX
+	rx_line("Q1ABC-9>APRS::Q1TST-7  :ack");		// an ack without a number is nobody's
+	CHECK(sent_is(0) == APRS_SENT_ONCE);
+#endif
+}
+
+// Accepted and never on the air: a channel that stays busy, a transmitter that won't key, tones that never end
+static void test_sent_failed(void)
+{
+	sent_start();
+	hw.noise_on_aprs = 30;
+	CHECK(aprs_send_message_opts("Q1ABC-9", "One shot", 0));
+	run(120u * 1000u);
+	CHECK(hw.starts == 0 && sent_is(0) == APRS_SENT_FAILED);
+
+	sent_start();
+	hw.tx_fail = true;
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	run(20u * 1000u);
+	CHECK(sent_is(0) == APRS_SENT_QUEUED);
+	run(400u * 1000u);
+	CHECK(hw.starts == 0 && sent_is(0) == APRS_SENT_FAILED);
+
+	sent_start();
+	hw.afsk_stuck = true;
+	CHECK(aprs_send_message_opts("Q1ABC-9", "One shot", 0));
+	run(120u * 1000u);
+	CHECK(hw.starts > 0 && sent_is(0) == APRS_SENT_FAILED);
+}
+
+static void test_sent_replaced(void)
+{
+	sent_start();
+	CHECK(aprs_send_message("Q1ABC-9", "First"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	CHECK(aprs_send_message("K1ABC-9", "Second"));
+	CHECK(aprs_sent_count() == 2 && sent_is(1) == APRS_SENT_REPLACED && sent_is(0) == APRS_SENT_QUEUED);
+	CHECK(aprs_send_message("K1ABC-9", "Third"));	// before the second went out
+	CHECK(sent_is(2) == APRS_SENT_REPLACED && sent_is(1) == APRS_SENT_REPLACED && sent_is(0) == APRS_SENT_QUEUED);
+	CHECK(wait_start(2, 5000));
+	CHECK(strstr(frames[1], "::K1ABC-9  :Third{") != NULL);
+	wait_idle();
+	CHECK(sent_is(0) == APRS_SENT_WAIT_ACK && sent_is(1) == APRS_SENT_REPLACED);
+#if CONFIG_APRS_RX
+	sent_answer_in(2, "ack");			// the first one's ack, late: only the first is acknowledged
+	CHECK(sent_is(2) == APRS_SENT_ACKED && sent_is(1) == APRS_SENT_REPLACED && sent_is(0) == APRS_SENT_WAIT_ACK);
+	sent_answer_in(0, "ack");
+	CHECK(sent_is(0) == APRS_SENT_ACKED);
+	CHECK(aprs_send_message("Q1ABC-9", "Fourth"));	// one already acknowledged isn't replaced
+	CHECK(sent_is(1) == APRS_SENT_ACKED);
+#endif
+	// a one-shot already in the queue still goes out: not replaced
+	sent_start();
+	hw.noise_on_aprs = 30;
+	CHECK(aprs_send_message_opts("Q1ABC-9", "One shot", 0));
+	run(3000);
+	CHECK(aprs_send_message("K1ABC-9", "Next"));
+	run(3000);
+	CHECK(sent_is(1) == APRS_SENT_QUEUED);
+	hw.noise_on_aprs = 120;
+	for (int i = 0; i < 600 && sent_is(0) == APRS_SENT_QUEUED; i++) {
+		run(100);
+	}
+	CHECK(sent_is(1) == APRS_SENT_ONCE && sent_is(0) == APRS_SENT_WAIT_ACK);
+}
+
+static void test_sent_eviction(void)
+{
+	sent_start();
+	char longest[APRS_MSG_TEXT_MAX + 1];
+	memset(longest, 'x', sizeof(longest) - 1u);
+	longest[sizeof(longest) - 1u] = '\0';
+	CHECK(aprs_send_message("Q1AAA-1", "One") && aprs_send_message("Q1AAA-2", "Two") &&
+	      aprs_send_message("Q1AAA-3", "Three") && aprs_send_message("Q1AAA-4", "Four") &&
+	      aprs_send_message("Q1AAA-15", longest));
+	aprs_msg_t m;
+	CHECK(aprs_sent_count() == APRS_SENT_MAX && !aprs_sent(APRS_SENT_MAX, &m));
+	CHECK(aprs_sent(0, &m) && strcmp(m.from, "Q1AAA-15") == 0 && strcmp(m.text, longest) == 0);
+	CHECK(aprs_sent(1, &m) && strcmp(m.text, "Four") == 0 && m.state == APRS_SENT_REPLACED);
+	CHECK(aprs_sent(3, &m) && strcmp(m.from, "Q1AAA-2") == 0 && m.state == APRS_SENT_REPLACED);
+}
+
+// The frame of a message that has left the list ends on the air: the message in its place isn't marked sent
+static void test_sent_evicted_frame(void)
+{
+	sent_start();
+	CHECK(aprs_send_message_opts("Q1AAA-1", "One", 0));
+	CHECK(wait_start(1, 5000));
+	for (int i = 0; i < APRS_SENT_MAX; i++) {
+		CHECK(aprs_send_message("Q1AAA-2", "More"));
+	}
+	aprs_view_t v;
+	for (int i = 0; i < 400; i++) {
+		run(RADIO_POLL_MS);
+		aprs_get_view(&v);
+		if (v.rf_sent != 0) {
+			break;
+		}
+	}
+	CHECK(v.rf_sent == 1 && nframes == 1 && strstr(frames[0], ":One") != NULL);
+	CHECK(sent_is(0) == APRS_SENT_QUEUED);
+	CHECK(wait_start(2, 20000));
+	wait_idle();
+	CHECK(sent_is(0) == APRS_SENT_WAIT_ACK);
 }
 #endif
 
@@ -2095,7 +2457,7 @@ static void test_rx_release_on_retune(void)
 	CHECK(hw.rx_hz == APRS_HZ && aprs_rx_listening());
 #if CONFIG_DUAL_WATCH
 	// dual watch, one side on the APRS frequency: every hop off it is a retune
-	radio_req_t watch = { RREQ_SCAN, RSCAN_DUAL, 1 };
+	radio_req_t watch = { .type = RREQ_SCAN, .arg = RSCAN_DUAL, .arg2 = 1 };
 	radio_sm_request(&sm, &watch, now);
 	int starts = pcm.starts;
 	run(3000);
@@ -2165,6 +2527,42 @@ static void test_mute(void)
 {
 	mute_case(false);
 	mute_case(true);
+}
+
+// The squelch on the APRS frequency while APRS listens: held 300 ms after the carrier (RADIO_SQL_CLOSE_POLLS_APRS), so
+// the decoder hears a packet's end; a board whose decoder audio doesn't follow the squelch (hal_afsk_t.rx_ungated)
+// closes it as on any channel (docs/spec/aprs.md 5.3)
+static void hold_case(bool ungated)
+{
+	fake_afsk.rx_ungated = ungated;
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	memset(&pcm, 0, sizeof(pcm));
+	reset();
+	zone.count = 2;
+	zone.channels[1] = 2;
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	settings_init();
+	radio_sm_init(&sm, now);
+	hw.noise_on_aprs = 30;	// a carrier on 144.390
+	run(200);
+	CHECK(spk_on && aprs_rx_listening());
+	hw.noise_on_aprs = 120;
+	run(150);
+	CHECK(spk_on == !ungated);	// 150 ms after the carrier
+	run(300);
+	CHECK(!spk_on && aprs_rx_listening());
+	CHECK(ungated ? sm.view.sql_close < RADIO_SQL_CLOSE_POLLS_APRS : sm.view.sql_close == RADIO_SQL_CLOSE_POLLS_APRS);
+	req(RREQ_CH_STEP, 1);	// off the APRS frequency: the path stops before the tap goes
+	run(200);
+	CHECK(!aprs_rx_listening());
+	fake_tap.caps = 0;
+	fake_afsk.rx_ungated = false;
+}
+
+static void test_aprs_squelch_hold(void)
+{
+	hold_case(false);
+	hold_case(true);
 }
 
 // FM receive audio on the PCM stream (AUDIO_TAP_FM_RX) into the demodulator: only on the APRS frequency, battery saving
@@ -2575,6 +2973,33 @@ static void test_mdc_roger(void)
 	radio_sm_set_settings(&sm, &s, now);
 }
 
+#if CONFIG_DTMF
+static void test_mdc_dtmf_handoff(void)
+{
+	mdc_channel(CODEPLUG_ANI_PRE, 0x1A2B);
+	req(RREQ_PTT, 1);
+	run(25);
+	req(RREQ_DTMF, '5' | 0x100);
+	CHECK(!sm.view.dtmf_ready && sm.view.dtmf == 0);
+	req(RREQ_DTMF, '5');
+	req(RREQ_PTT, 0);
+
+	mdc_channel(CODEPLUG_ANI_PRE, 0x1A2B);
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(hw.afsk_busy);
+	req(RREQ_DTMF, '7' | 0x100);
+	CHECK(!sm.view.dtmf_ready && sm.view.dtmf == 0);
+	req(RREQ_DTMF, '7');
+	run(300);
+	CHECK(!hw.afsk_busy && sm.view.dtmf_ready);
+	req(RREQ_DTMF, '8' | 0x100);
+	CHECK(sm.view.dtmf == '8');
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.dtmf == 0);
+}
+#endif
+
 static void test_mdc_ptt_id(void)
 {
 	// A channel without an ID type: PTT sends nothing
@@ -2898,6 +3323,9 @@ int main(void)
 {
 #if CONFIG_MDC1200
 	test_mdc_ptt_id();
+#if CONFIG_DTMF
+	test_mdc_dtmf_handoff();
+#endif
 	test_mdc_radio_wide();
 	test_mdc_roger();
 #if CONFIG_APRS_RX
@@ -2907,8 +3335,14 @@ int main(void)
 	test_defaults();
 	test_beacon_on_air();
 	test_tx_limit();
+	test_afsk_not_ready();
 	test_min_interval();
 	test_busy_channel();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation_during_aprs();
+#endif
+	test_retry_wait_uptime();
+	test_retry_wait_stamp();
 	test_bcast_channel();
 	test_ptt_cuts();
 #if CONFIG_DUAL_WATCH
@@ -2929,6 +3363,19 @@ int main(void)
 	test_third_party_messages();
 	test_message_options();
 	test_message_replaces_pending();
+	test_message_ends_while_blocked();
+#if CONFIG_APRS_SENT
+#if CONFIG_APRS_RX
+	test_sent_ack();
+	test_sent_rejected();
+#endif
+	test_sent_no_ack();
+	test_sent_once();
+	test_sent_failed();
+	test_sent_replaced();
+	test_sent_eviction();
+	test_sent_evicted_frame();
+#endif
 #if CONFIG_APRS_RX
 	test_message_rejection();
 	test_msg_poll();
@@ -2953,6 +3400,7 @@ int main(void)
 	test_rx_stream();
 	test_rx_release_on_retune();
 	test_mute();
+	test_aprs_squelch_hold();
 	test_rx_board_only();
 	test_station_lookup();
 	test_station_range();

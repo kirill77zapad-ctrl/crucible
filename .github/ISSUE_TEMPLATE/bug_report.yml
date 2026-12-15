@@ -20,8 +20,9 @@ body:
         - Baofeng DM-32UV
         - Baofeng DM-1701 / Retevis RT84
         - Radioddity DB25-D PRO / Kydera CDR-300UV
-        - TYT MD-UV380 / MD-UV390 / Retevis RT3S / MD-UV390 Plus 10 W
+        - TYT MD-UV380 / MD-UV390 / MD-UV380 Plus / MD-UV390 Plus / Retevis RT3S
         - TYT MD-9600 / Retevis RT90
+        - AnyTone AT-D578UV / AT-D578UV PRO / AT-D578UV PLUS
         - Baofeng DM-36 / DM36UV / DM36PRO / DM36 PLUS / DM36Ultra / MD36UV / AT36D / GT36D
         # end generated
         - Not radio-specific (tools, web site, docs)

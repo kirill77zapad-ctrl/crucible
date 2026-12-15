@@ -52,6 +52,10 @@ typedef struct {
 	uint32_t tx_frames;	// stream frames of the transmission in hand, or the last
 } m17_engine_view_t;
 
+// The most voice frames sent after PTT is let go: the encoder's transmit queue holds 8 (160 ms); a bound in case it
+// still makes frames
+#define M17_TX_DRAIN_MAX	16u
+
 typedef struct {
 	air_voice_t av;			// the session, the call in hand, the view (air_voice.h)
 	m17_call_rx_t rx;
@@ -61,6 +65,8 @@ typedef struct {
 	void *ctx;
 	bool first;			// the next voice frame played is the call's first
 	volatile uint8_t deny;
+	volatile bool tx_drain;		// PTT let go: the encoder's queued frames go out, then the end
+	uint8_t drained;		// frames sent since, up to M17_TX_DRAIN_MAX
 	m17_call_t heard;		// the call heard as published with av's view
 	uint8_t frame[M17_FRAME_BYTES];	// the framer's frame buffer ...
 	int8_t soft[M17_FRAME_SYMS];	// ... and its soft values, for the Viterbi decoder
@@ -83,6 +89,7 @@ void m17_engine_set(m17_engine_t *e, const m17_engine_cfg_t *cfg);
 // AIR_TX_DONE = switch the transmitter off, then clear
 bool m17_engine_tx_prepare(m17_engine_t *e);
 bool m17_engine_tx_go(m17_engine_t *e);
+// PTT let go: the voice frames the encoder already queued are sent, then the last frame and EoT (m17.md 7.2)
 void m17_engine_tx_stop(m17_engine_t *e);
 void m17_engine_tx_abort(m17_engine_t *e);
 air_tx_state_t m17_engine_tx_state(const m17_engine_t *e);

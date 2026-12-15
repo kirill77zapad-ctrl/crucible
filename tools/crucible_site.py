@@ -32,6 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import boards  # noqa: E402
 import crucible  # noqa: E402
+import crucible_testlinks as testlinks  # noqa: E402
+import voice_pack  # noqa: E402
 
 FORMAT = 'release-index/1'
 SAFE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -129,6 +131,19 @@ WORDS = {
     'flash.storage.claim.retry': 'Try again',
     'flash.nav.finish_no_channels': 'Finish without channels',
     'report.something_wrong': 'Is there a problem?',
+    # Troubleshooting's reassurance: the shared words promise every radio a way back, but no one has confirmed one on
+    # each radio (help/index.html, Recovery by radio: Not confirmed)
+    'flash.help.calm_title': 'Update mode stays available.',
+    'flash.help.calm_text': 'The installer does not change the part of the radio that runs update mode. From update '
+                            'mode, the installer can usually write Crucible, your backup or the original firmware. '
+                            'Recovery and support, in the Help menu, gives the limits of your radio.',
+    # Report a Problem saves a file only (data-reporting="off"): the shared words say it never holds firmware files or
+    # backups, but the dialog offers them, selected, and the saved file holds each one left selected (report.js bundle)
+    'report.text': 'The report is a .zip file on your computer. It contains the steps of this page, the errors and the '
+                   'details of your browser. It also contains each file that you select below.',
+    'report.attach_note': 'A backup, a firmware file and the firmware of the radio contain the voice codec of the '
+                          'manufacturer. A backup also contains your channels and contacts. Clear each file before you '
+                          'share the report in public.',
     'flash.channels.reading': 'Reading the channels',
     'flash.channels.writing': 'Writing the channels',
     'flash.channels.done': 'Your channels are on the radio: {counts}.',
@@ -305,8 +320,11 @@ GO_BACK = {
     'c7000-stub': {'text': "You want the manufacturer's firmware again.",
                    'note': 'Keep the backup that the installer makes. Troubleshooting writes it back to the radio. '
                            'Your channel file puts back your channels.'},
+    'anytone-update': {'text': "You want the manufacturer's firmware again.",
+                       'note': "Put the radio in update mode. Then use Restore on this page with the manufacturer's "
+                               "firmware file. Your channel file puts back your channels."},
 }
-STEP_TITLES = {'radio': 'Radio', 'build': 'Version', 'codec': 'Firmware file', 'connect': 'Update mode',
+STEP_TITLES = {'radio': 'Radio', 'build': 'Version', 'codec': 'Firmware file', 'at_channels': 'Channels', 'connect': 'Update mode',
                'check': 'Backup', 'write': 'Install', 'done': 'Check'}
 # a shared step's fixed result shows whatever the step did: only results no route can skip (the HR_C7000 check step
 # takes no backup on the factory update-mode route, so it says Checked, not Saved)
@@ -318,19 +336,22 @@ CARD_PAGE = {'install': {'title': 'Install Crucible',
              'backup': {'title': 'Make a backup',
                         'lead': 'Save the firmware, channels, settings and calibration of the radio in a file.'},
              'restore': {'title': 'Restore',
-                         'lead': 'Put a backup file back on the radio.'}}
+                         'lead': 'Put a backup file back on the radio.'},
+             'help': {'title': 'Troubleshooting',
+                      'lead': 'Select the problem. The installer shows the recovery for your radio.'}}
 
 
 def backend_steps(js=ROOT / 'site' / 'static' / 'js' / 'flasher'):
     """{backend id: its install steps} as the shared flasher's sources list them: app.js STEPS.install (the AnyRoad
-    DFU radios), c7000ui.js INSTALL (the HR_C7000 radios)."""
+    DFU radios), c7000ui.js INSTALL (the HR_C7000 radios), anytoneui.js INSTALL (the AnyTone update mode radios)."""
     def js_list(path, pattern):
         m = re.search(pattern, path.read_text())
         if not m:
             raise SiteError(f'{path.name}: its install steps moved (the shared flasher changed?)')
-        return re.findall(r'"([a-z]+)"', m.group(1))
+        return re.findall(r'"([a-z_]+)"', m.group(1))
     return {'anyroad-dfu': js_list(js / 'app.js', r'const STEPS = \{\n\tinstall: \[([^\]]*)\]'),
-            'c7000-stub': js_list(js / 'c7000ui.js', r'const INSTALL = \[([^\]]*)\]')}
+            'c7000-stub': js_list(js / 'c7000ui.js', r'const INSTALL = \[([^\]]*)\]'),
+            'anytone-update': js_list(js / 'anytoneui.js', r'export const INSTALL = \[([^\]]*)\]')}
 
 
 def radio_card(rid, backend, shared, words, mode):
@@ -376,7 +397,13 @@ def install_card(boards, radios, shared=None, words_dir=RADIO_WORDS):
                                 {'id': 'save', 'title': 'Save your channels'}, {'id': 'write', 'title': 'Install'},
                                 {'id': 'done', 'title': 'Check', 'result': 'Installed'}]},
             'radios': {}}
+    # A board that only runs as a variant of another radio (radios.json variants[].runs.board, the AT32 build of a radio
+    # the flasher lists once) shares that radio's card: the card asks which version, and the flasher picks the image
+    variant_boards = {v['runs']['board'] for r in radios for v in r.get('variants', [])
+                      if v.get('runs', {}).get('board') not in (None, r['id'])}
     for b in boards:
+        if b in variant_boards:
+            continue
         r = by_board.get(b)
         if r is None:
             raise SiteError(f'install card {b}: not in radios.json')
@@ -418,7 +445,8 @@ CSP = ('<meta http-equiv="Content-Security-Policy" content="default-src \'self\'
 UPSTREAM_API = 'const API = "https://api.radiofoundry.org/v1/";'
 
 # The update page sends a visitor who has not accepted the terms on this computer to the front page (ADR 001)
-TERMS_FIRST = '<script>try{if(localStorage.getItem("crucible-terms")!=="1")location.replace("./#terms")}catch(e){}</script>'
+TERMS_FIRST = ('<script>try{if(localStorage.getItem("crucible-terms")!=="1"){try{sessionStorage.setItem("crucible-next",location.href)}'
+               'catch(e){}location.replace("./#terms")}}catch(e){}</script>')
 
 
 class SiteError(Exception):
@@ -439,7 +467,8 @@ def sidecar_digest(text, name):
 
 
 def read_package(zip_path, digest, boards):
-    """The images of one release package: [(board, options, member name, manifest name, manifest dict, bytes...)]."""
+    """One release package: build.json, its images for these boards, and its voice packs ([(entry, bytes)], build.json
+    'voice': each in SHA256SUMS, matching its entry, and a pack the firmware would accept)."""
     data = Path(zip_path).read_bytes()
     if sha256(data) != digest:
         raise SiteError(f'{Path(zip_path).name}: SHA-256 does not match its sidecar')
@@ -480,7 +509,22 @@ def read_package(zip_path, digest, boards):
                                 f'build.json says {variant or "full"!r}')
             images.append({'board': entry['board'], 'options': dict(entry.get('options') or {}), 'files': files,
                            'manifest': manifest, **({'variant': variant} if variant else {})})
-    return build, images
+        packs = []
+        for entry in build.get('voice', []):
+            name = entry.get('file', '')
+            if not (name.startswith('voice/') and SAFE.match(name[6:]) and name.endswith('.cvp')) or name not in z.namelist():
+                raise SiteError(f'{Path(zip_path).name}: voice pack {name!r} missing or unsafe')
+            blob = z.read(name)
+            if sums.get(name) != sha256(blob) or entry.get('sha256') != sha256(blob):
+                raise SiteError(f'{Path(zip_path).name}: {name} does not match SHA256SUMS and build.json')
+            try:
+                info, _ = voice_pack.parse(blob)
+            except voice_pack.PackError as error:
+                raise SiteError(f'{Path(zip_path).name}: {name}: {error}') from None
+            if any(entry.get(k) != info[k] for k in ('lang', 'name', 'version', 'size')):
+                raise SiteError(f'{Path(zip_path).name}: build.json does not describe {name}')
+            packs.append((entry, blob))
+    return build, images, packs
 
 
 def github_releases(repo, cache):
@@ -525,30 +569,41 @@ def local_release(zip_path):
     return {'tag': tag, 'name': tag, 'prerelease': prerelease, 'published': '', 'url': '', 'notes': '', 'zip': path}
 
 
-def write_releases(releases, out, boards, repo, paused=(), variants=()):
+def write_releases(releases, out, boards, repo, paused=(), variants=(), unlisted=(), keep=None):
     """Copy each release's images for Crucible's radios under out/releases/<tag>/ and write the index. A radio is
     offered the releases whose package holds its image; a paused one ([[paused]]: {id, last}) only those up to last,
     so no newer release lists it or reads as its update. A variant image only while crucible.toml [[variants]]
     (variants: {board, id}) still names it for its board: one taken out of the table is not offered, as a radio taken
-    out of [radios] is not."""
+    out of [radios] is not. unlisted: the tags offered only through their test links (crucible_testlinks.py), left
+    out of the index, the voice packs and the documentation. keep: a dict that gets each package read, {tag: {rel,
+    images}}, for the test links."""
     known = {(v['board'], v['id']) for v in variants}
     rdir = out / 'releases'
     rdir.mkdir(parents=True, exist_ok=True)
     index = {'format': FORMAT, 'repo': repo, 'releases': []}
+    voice = []			# every release's voice packs, for voice_index
     features = {}		# (tag, image path): the switches its manifest records, for the documentation
     for rel in releases:
         if not SAFE.match(rel['tag']):
             raise SiteError(f'unsafe tag {rel["tag"]!r}')
         side = Path(str(rel['zip']) + '.sha256')
         digest = sidecar_digest(side.read_text(), rel['zip'].name)
-        build, images = read_package(rel['zip'], digest, boards)
+        build, images, packs = read_package(rel['zip'], digest, boards)
         version = build.get('version', '') or rel['tag']
         images = [i for i in images if crucible.offered(i['board'], version, pause=list(paused))
                   and (not i.get('variant') or (i['board'], i['variant']) in known)]
-        if not images:
+        if keep is not None:
+            keep.setdefault(rel['tag'], {'rel': rel, 'images': images})
+        if not images or rel['tag'] in unlisted:
             continue
         folder = rdir / rel['tag']
         folder.mkdir(exist_ok=True)
+        for entry, blob in packs:
+            (folder / 'voice').mkdir(exist_ok=True)
+            (folder / entry['file']).write_bytes(blob)
+            voice.append({k: entry[k] for k in ('lang', 'name', 'version', 'size', 'sha256')}
+                         | {'file': f'{rel["tag"]}/{entry["file"]}', 'release': rel['tag'],
+                            'prerelease': rel['prerelease'], 'published': rel['published']})
         entries = []
         for img in images:
             for name, blob in img['files'].values():
@@ -563,7 +618,40 @@ def write_releases(releases, out, boards, repo, paused=(), variants=()):
         index['releases'].append({k: rel[k] for k in ('tag', 'name', 'prerelease', 'published', 'url', 'notes')}
                                  | {'version': build.get('version', ''), 'images': entries})
     (rdir / 'index.json').write_text(json.dumps(index, indent=1) + '\n')
+    packs = voice_index(voice)
+    if packs:
+        (rdir / VOICE_INDEX).write_text(json.dumps({'format': VOICE_FORMAT, 'packs': packs}, indent=1) + '\n')
     return index, features
+
+
+# The Voice prompts page's pack list (releases/voice.json, the page's data-packs): one entry for each language and
+# pack name, the newest version any release carries, preferring a full release's copy of that version over a test
+# release's. Files are relative to the list
+VOICE_INDEX = 'voice.json'
+VOICE_FORMAT = 'voice-packs/1'
+
+
+def voice_index(voice):
+    best = {}
+    for p in voice:
+        key = (p['lang'], p['name'])
+        rank = (p['version'], not p['prerelease'], p['published'])
+        if key not in best or rank > best[key][0]:
+            best[key] = (rank, p)
+    return [{k: p[k] for k in ('file', 'lang', 'name', 'version', 'size', 'sha256', 'release')}
+            for _, p in sorted(best.values(), key=lambda x: (x[1]['lang'], x[1]['name']))]
+
+
+def offer_packs(out):
+    """Point the Voice prompts page at the release packs, when there are any; else it offers the file picker alone."""
+    if not (out / 'releases' / VOICE_INDEX).exists():
+        return False
+    page = out / VOICE_PAGE
+    text = page.read_text()
+    old = '<section class="wrap section voice-pack" id="voice-pack"'
+    one(re.escape(old), text, 'voice form')
+    page.write_text(text.replace(old, old + f' data-packs="../../releases/{VOICE_INDEX}"', 1))
+    return True
 
 
 def docs(out, project, boards, radios, assets, built, index=None, features=None):
@@ -572,6 +660,9 @@ def docs(out, project, boards, radios, assets, built, index=None, features=None)
     import crucible_docs
     index = {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image']), ''))
                                           for i in r['images']]) for r in index['releases']]} if index else None
+    # crucible.toml [radios] order, not a set's: the pages list the radios the same way on every build
+    order = (crucible.config(ROOT) or {}).get('radios', {}).get('boards', [])
+    boards = sorted(boards, key=lambda b: (order.index(b) if b in order else len(order), b))
     ctx = crucible_docs.context(project, boards, radios, assets, latest=newest(index), index=index,
                                 update_mode=update_mode(), variants=crucible.variants(ROOT))
 
@@ -625,22 +716,42 @@ def catalog_words(page, project, extra=None):
 
 
 # The site menu in the band: the tools beside the update flow (the mark leads home to Install and Update)
-NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('docs/index.html', 'Docs'))
+NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('tools/voice/index.html', 'Voice'),
+       ('tools/index.html', 'Tools'), ('try/index.html', 'Try it'), ('docs/index.html', 'Docs'), ('help/index.html', 'Help'))
+# The recovery and support page (site/crucible/help/page.html): open to every browser, no terms, no script needed
+HELP_PAGE = 'help/index.html'
+# On a page that holds work (an install, an update, a channel file), a link to the help page opens a new tab, so the
+# work and the browser's port stay where they are: these pages have no guard against leaving
+NEW_TAB = ' target="_blank" rel="noopener"'
+NEW_TAB_NOTE = '<span class="visually-hidden"> (opens in a new tab)</span>'
 
 
-def nav(root, here=None):
-    """The band's menu; root leads to the site root, here is the NAV page this page belongs to (aria-current)."""
-    links = ''.join(f'<a href="{root}{href}"' + (' aria-current="page"' if href == here else '') + f'>{label}</a>'
-                    for href, label in NAV)
-    return f'<nav class="cx-nav" aria-label="Site">{links}</nav>'
+# The band's last link, on every page as on the front page: with it, each band holds eight links, so the phone grid
+# (three, two or one to a row) never leaves one link alone on a row (#506)
+GITHUB_LINK = ('<a class="cx-out" href="{repo}">GitHub<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+               '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" '
+               'd="M7 17 17 7M9 7h8v8"/></svg></a>')
 
 
-def shell(page, project, assets, built, root, title, body, help_more='', styles=(), own=(), terms=True, here=None):
+def nav(root, here=None, skip=(), extra='', keep=False):
+    """The band's menu; root leads to the site root, here is the NAV page this page belongs to (aria-current), skip
+    the pages left out (the front page's hero has its own Try it link), extra links after them (the front page's
+    GitHub link, so that phones lay the menu out as one grid). keep: the page holds work, so Help opens a new tab."""
+    def link(href, label):
+        tab = keep and href == HELP_PAGE
+        return (f'<a href="{root}{href}"' + (' aria-current="page"' if href == here else '') + (NEW_TAB if tab else '')
+                + f'>{label}{NEW_TAB_NOTE if tab else ""}</a>')
+    links = ''.join(link(href, label) for href, label in NAV if href not in skip)
+    return f'<nav class="cx-nav" aria-label="Site">{links}{extra}</nav>'
+
+
+def shell(page, project, assets, built, root, title, body, help_more='', styles=(), own=(), terms=True, here=None, keep=False):
     """A shared site page in Crucible's head, band and foot. root leads from the page to the site root ('' or
     '../../'); body is the new body tag; help_more follows the help line in the foot; styles are the page's own
     stylesheets under static/, loaded before the shared ones; own are stylesheets under crucible/, loaded after
     crucible.css. terms sends a visitor who has not accepted the terms to them first (not on the documentation). here
-    marks the page's menu item (NAV)."""
+    marks the page's menu item (NAV). keep: the page holds work (an install, a channel file), so its help links open
+    a new tab."""
     name = html.escape(project['name'])
     head = (f'<head>\n<meta charset="utf-8">\n{CSP}\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f'<title>{title}</title>\n<meta name="description" content="{html.escape(project["tagline"])}">\n'
@@ -662,14 +773,15 @@ def shell(page, project, assets, built, root, title, body, help_more='', styles=
     page = page[:m.start()] + body + page[m.end():]
     band = ('<header class="cx-band">\n\t<div class="wrap">\n'
             f'\t\t<a class="cx-brand" href="{root or "./"}">{MARK}<span class="cx-word">{name}</span></a>\n'
-            f'\t\t{nav(root, here)}\n'
+            f'\t\t{nav(root, here, keep=keep, extra=GITHUB_LINK.format(repo=html.escape(project["repo"])))}\n'
             f'\t\t<button class="theme-toggle" type="button" aria-label="Switch light and dark" title="Switch light and dark">{THEME_ICON}</button>\n'
             '\t</div>\n</header>')
     m = one(r'<header class="site-header">.*?</header>', page, 'site header')
     page = page[:m.start()] + band + page[m.end():]
     repo, issues, upstream, community = (html.escape(project[k]) for k in ('repo', 'issues', 'upstream', 'community'))
     foot = ('<footer class="cx-foot">\n\t<div class="wrap">\n'
-            f'\t\t<p><strong>Help:</strong> ask in the <a href="{community}">Crucible Community on Discord</a>, or <a href="{issues}">open an issue on {html.escape(project["repo"].removeprefix("https://github.com/"))}</a>. '
+            f'\t\t<p><strong>Help:</strong> <a href="{root}{HELP_PAGE}"{NEW_TAB if keep else ""}>Recovery and support{NEW_TAB_NOTE if keep else ""}</a>. '
+            f'Ask in the <a href="{community}">Crucible Community on Discord</a>, or <a href="{issues}">open an issue on {html.escape(project["repo"].removeprefix("https://github.com/"))}</a>. '
             f'{help_more}This page sends nothing to a server.</p>\n'
             f'\t\t<p>{name} is maintained by {html.escape(project["maintainer"])}. It is based on '
             f'<a href="{upstream}">RadioFoundry</a> (MIT) and is not affiliated with it. Do not ask RadioFoundry about {name}. '
@@ -681,6 +793,14 @@ def shell(page, project, assets, built, root, title, body, help_more='', styles=
     return page[:m.start()] + foot + page[m.end():]
 
 
+# The update page's way to the help page, under its lead: always there, before any step, and in a new tab so the
+# step the visitor is on stays open (the flasher has no guard against leaving)
+HELP_LINE = (f'\n\t<p class="cx-help"><a href="{HELP_PAGE}"{NEW_TAB}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+             '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/>'
+             '<path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.6"/><path d="M12 17h.01"/></g></svg>'
+             f'<span>My radio does not start: recovery and support</span>{NEW_TAB_NOTE}</a></p>')
+
+
 def crucible_page(flash, project, assets, built):
     """The shared flasher page with Crucible's head, shell, words and switches."""
     page = catalog_words(flash, project, words)
@@ -688,10 +808,10 @@ def crucible_page(flash, project, assets, built):
     page = shell(page, project, assets, built, '', f'{name} · Update',
                  '<body class="page-flash" data-root="" data-home="" data-gl-more="More" '
                  'data-releases="releases/index.json" data-card="data/install-card.json" data-reporting="off">',
-                 'Report a Problem saves a file. Attach the file to the issue. ')
+                 'Report a Problem saves a file. Attach the file to the issue. ', keep=True)
     lead = 'Your voice codec, channels and settings stay on the radio.'
     m = one(r'(<section class="wrap section page-head">\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)', page, 'page head')
-    page = page[:m.start()] + m.group(1) + f'Update {name}' + m.group(3) + lead + m.group(5) + page[m.end():]
+    page = page[:m.start()] + m.group(1) + f'Update {name}' + m.group(3) + lead + m.group(5) + HELP_LINE + page[m.end():]
     m = one(r'<dialog id="beta-notice".*?</dialog>\s*', page, 'beta notice')
     page = page[:m.start()] + page[m.end():]
     page = page.replace('"../static/', '"static/')
@@ -717,7 +837,7 @@ def satellite_page(tle, project, assets, built):
     name = html.escape(project['name'])
     page = shell(page, project, assets, built, '../../', f'{name} · Satellites',
                  '<body class="page-tools" data-root="../../" data-home="../../" data-gl-more="More">',
-                 "The Load latest TLEs button gets the AMSAT and PE0SAT lists through this site. ", here=SAT_PAGE)
+                 "The Load latest TLEs button gets the AMSAT and PE0SAT lists through this site. ", here=SAT_PAGE, keep=True)
     m = one(r'(<section class="wrap section page-head">)\s*<p class="eyebrow">.*?</p>(\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
             page, 'satellite page head')
     page = (page[:m.start()] + m.group(1) + m.group(2) + 'Satellites' + m.group(4) + SAT_LEAD.format(name=name)
@@ -725,6 +845,359 @@ def satellite_page(tle, project, assets, built):
     m = one(r'<section class="wrap section satellite-tle" id="satellite-tle"', page, 'satellite form')
     page = page[:m.end()] + f' data-amsat-api="{SAT_API}" data-pe0sat-api="{SAT_PE0SAT_API}"' + page[m.end():]
     return page
+
+
+# The Voice prompts page: the shared page (site/templates/voice_pack.html) in Crucible's shell. A pack comes from a
+# file; the page reads it in the browser and sends it to the radio over USB, nothing else
+VOICE_PAGE = 'tools/voice/index.html'
+VOICE_LEAD = ('Load a voice pack into a {name} radio over USB. The radio keeps running and only the changed parts are '
+              'written. The radio needs a {name} build with voice prompts.')
+
+
+def voice_page(voice, project, assets, built):
+    """The shared Voice prompts page in Crucible's shell."""
+    page = catalog_words(voice, project)
+    name = html.escape(project['name'])
+    page = shell(page, project, assets, built, '../../', f'{name} · Voice prompts',
+                 '<body class="page-tools" data-root="../../" data-home="../../" data-gl-more="More">',
+                 'The pack you choose stays on your computer and goes to the radio only. ', here=VOICE_PAGE, keep=True)
+    m = one(r'(<section class="wrap section page-head">)\s*<p class="eyebrow">.*?</p>(\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
+            page, 'voice page head')
+    page = (page[:m.start()] + m.group(1) + m.group(2) + 'Voice prompts' + m.group(4) + VOICE_LEAD.format(name=name)
+            + m.group(6) + page[m.end():])
+    one(r'<section class="wrap section voice-pack" id="voice-pack"', page, 'voice form')
+    return page
+
+
+# The Tools page (site/crucible/tools/page.html): the browser tools, then each desktop tool of tools.toml with its
+# downloads. A desktop tool is a GitHub release of its own, tagged <id>-v<version>, never a firmware release: its file
+# names start with that tag, so github_releases (crucible-*.zip with a sidecar) never reads one as firmware. The page
+# names the pinned files, sizes and SHA-256 sums and links the release's download URLs; the build never downloads or
+# runs a tool. With GitHub it checks the pins against the release's assets (tool_release).
+TOOLS_PAGE = 'tools/index.html'
+TOOLS_DIR = ROOT / 'site' / 'crucible' / 'tools'
+TOOLS_SYSTEMS = ('Windows', 'macOS', 'Linux')
+TOOLS_FRAME = ('<!doctype html>\n<html lang="en">\n<head></head>\n<body >\n'
+               '<a class="skip" href="#main">Skip to content</a>\n<header class="site-header"></header>\n{main}\n'
+               '<footer class="site-footer"></footer>\n'
+               '<script type="module" src="../static/js/site.js?v={assets}"></script>\n</body>\n</html>\n')
+SHA256_HEX = re.compile(r'^[0-9a-f]{64}$')
+
+
+def read_tools(path=TOOLS_DIR / 'tools.toml'):
+    """tools.toml's desktop tools, checked: each pins its tag, files, sizes and sums, one download per system."""
+    tools = tomllib.loads(Path(path).read_text()).get('tool', [])
+    if not tools:
+        raise SiteError(f'{path}: no tool')
+    for t in tools:
+        where = f'{Path(path).name}: {t.get("id", "?")}'
+        for k in ('id', 'name', 'version', 'tag', 'readme', 'status', 'source', 'sums', 'download'):
+            if not t.get(k):
+                raise SiteError(f'{where}: no {k}')
+        if t['tag'] != f'{t["id"]}-v{t["version"]}' or crucible.parse_tag(t['tag']) is not None:
+            raise SiteError(f'{where}: the tag must be {t["id"]}-v{t["version"]}, apart from the firmware tags')
+        if not (ROOT / t['readme']).is_file():
+            raise SiteError(f'{where}: {t["readme"]} is not in the tree')
+        if [d.get('system') for d in t['download']] != list(TOOLS_SYSTEMS):
+            raise SiteError(f'{where}: one download each for {", ".join(TOOLS_SYSTEMS)}, in that order')
+        for f in [t['source'], t['sums'], *t['download']]:
+            name = f.get('file', '')
+            if not name.startswith(t['tag'] + '-') or name.startswith('crucible-') or '/' in name:
+                raise SiteError(f'{where}: {name!r} must start with {t["tag"]}-')
+            if not isinstance(f.get('size'), int) or f['size'] <= 0 or not SHA256_HEX.match(f.get('sha256', '')):
+                raise SiteError(f'{where}: {name} needs its size and SHA-256')
+        for d in t['download']:
+            for k in ('arch', 'needs', 'tested'):
+                if not d.get(k):
+                    raise SiteError(f'{where}: the {d["system"]} download has no {k}')
+    return tools
+
+
+def tool_files(tool):
+    return [tool['source'], tool['sums'], *tool['download']]
+
+
+def tool_release(repo, tag, api=None):
+    """The release's assets {name: (size, sha256)}, or None while there is no such release (not published yet)."""
+    if api is None:
+        def api(path):
+            out = subprocess.run(['gh', 'api', path], capture_output=True, text=True)
+            if out.returncode:
+                if 'Not Found' in out.stdout + out.stderr:
+                    return None
+                raise SiteError('gh api: ' + (out.stderr.strip() or 'failed'))
+            return json.loads(out.stdout)
+    r = api(f'repos/{repo}/releases/tags/{urllib.parse.quote(tag)}')
+    if r is None:
+        return None
+    if r.get('draft'):
+        return None
+    return {a['name']: (a.get('size'), (a.get('digest') or '').removeprefix('sha256:')) for a in r.get('assets', [])}
+
+
+def check_tool_release(tool, assets):
+    """True when the release holds every pinned file with its size and SHA-256; a difference fails the build."""
+    if assets is None:
+        return False
+    for f in tool_files(tool):
+        got = assets.get(f['file'])
+        if got != (f['size'], f['sha256']):
+            raise SiteError(f'{tool["tag"]}: {f["file"]} on the release is {got}, tools.toml pins {(f["size"], f["sha256"])}')
+    return True
+
+
+def tools_page(tools, project, assets, built, published=None):
+    """The Tools page in Crucible's shell. published: {tool id: True} for a tool whose release the build checked against
+    tools.toml (check_tool_release). Fails closed: a tool not named True (no GitHub, or no release yet) gets no link to
+    its release, its files or its tag, so the page never points at a file that may not be there."""
+    published = published or {}
+    t = tools[0]
+    repo = project['repo'].rstrip('/')
+    url = f'{repo}/releases/download/{urllib.parse.quote(t["tag"])}/'
+    e = html.escape
+    out = published.get(t['id']) is True
+    if out:
+        plates = []
+        for d in t['download']:
+            plates.append(
+                f'<article class="download" aria-labelledby="dl-{d["system"].lower()}">\n'
+                f'\t\t<h4 id="dl-{d["system"].lower()}">{e(d["system"])}</h4>\n'
+                f'\t\t<a class="btn btn-primary" href="{url}{e(d["file"])}">Download for {e(d["system"])}</a>\n'
+                f'\t\t<dl>\n'
+                f'\t\t\t<div><dt>File</dt><dd class="tool-file">{e(d["file"])} · {d["size"] / 1e6:.1f} MB</dd></div>\n'
+                f'\t\t\t<div><dt>For</dt><dd>{e(d["arch"])}</dd></div>\n'
+                f'\t\t\t<div><dt>Needs</dt><dd>{e(d["needs"])}</dd></div>\n'
+                f'\t\t\t<div><dt>Tested</dt><dd>{e(d["tested"])}</dd></div>\n'
+                f'\t\t\t<div><dt>SHA-256</dt><dd><code class="tool-sum">{d["sha256"]}</code></dd></div>\n'
+                f'\t\t</dl>\n\t</article>')
+        downloads = '<div class="downloads">\n\t' + '\n\t'.join(plates) + '\n\t</div>'
+        files = ('<ul class="tool-files">\n'
+                 + ''.join(f'\t\t<li><a href="{url}{e(f["file"])}">{label}</a> <span class="tool-file">{e(f["file"])}</span></li>\n'
+                           for label, f in (('Source code of this version', t['source']), ('Checksum file', t['sums'])))
+                 + f'\t\t<li><a href="{repo}/tree/{urllib.parse.quote(t["tag"])}/{e(t["readme"].rsplit("/", 1)[0])}">The source on GitHub</a></li>\n'
+                 '\t</ul>')
+    else:
+        downloads = '<div class="notice"><p>The downloads of this version are not on the release page yet.</p></div>'
+        files = f'<ul class="tool-files">\n\t\t<li><a href="{repo}">The source on GitHub</a></li>\n\t</ul>'
+    by = {d['system']: d['file'] for d in t['download']}
+    # the release page and the README at the tag only once the release is checked; before, the README on main (the site
+    # is built from main, which holds it)
+    readme = f'{repo}/blob/{urllib.parse.quote(t["tag"]) if out else "main"}/{e(t["readme"])}'
+    links = (f'<a href="{repo}/releases/tag/{urllib.parse.quote(t["tag"])}">Release page</a> · ' if out else '') + \
+        f'<a href="{readme}">What it records</a>'
+    fill = {'name': e(project['name']), 'version': e(t['version']), 'tested': e(t['status']), 'links': links,
+            'downloads': downloads, 'files': files,
+            'file_windows': e(by['Windows']), 'file_macos': e(by['macOS']), 'file_linux': e(by['Linux'])}
+    main = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m.group(1)], (TOOLS_DIR / 'page.html').read_text())
+    main = one(r'<main id="main">.*</main>', main, 'tools main').group(0)
+    name = e(project['name'])
+    return shell(TOOLS_FRAME.replace('{main}', main).replace('{assets}', e(assets)), project, assets, built, '../',
+                 f'{name} · Tools', '<body class="page-tools" data-root="../" data-home="../">',
+                 'Each download is a file from a GitHub release. ', own=('tools.css',), terms=False, here=TOOLS_PAGE)
+
+
+# The recovery and support page (site/crucible/help/page.html): symptoms first, then each radio's own recovery words
+# (site/crucible/radios/<id>/recovery.toml) with its update-mode steps. Every radio in crucible.toml [radios] needs
+# its file, as for the install card; a board that runs as a variant of another (board.toml variant_of) is covered by
+# its radio's file. The page holds no script it needs: help.js only sends the installer links through the browser gate
+# and the terms, as the front page does. The words are linted as the documentation (ste_lint)
+HELP_DIR = ROOT / 'site' / 'crucible' / 'help'
+RESTORE_STATES = {'site': 'Steps on this site', 'maker': 'Manufacturer’s tool', 'unconfirmed': 'Not confirmed'}
+HELP_FRAME = TOOLS_FRAME.replace('</body>', '<script type="module" src="../crucible/help.js?v={assets}"></script>\n</body>')
+
+
+def read_recovery(rid, words_dir=RADIO_WORDS):
+    """A radio's recovery.toml, checked: a restore state and its words, for the radio or for each of its versions."""
+    f = Path(words_dir) / rid / 'recovery.toml'
+    if not f.is_file():
+        raise SiteError(f'{f.relative_to(ROOT) if f.is_relative_to(ROOT) else f}: missing (every radio has its recovery words)')
+    rec = tomllib.loads(f.read_text())
+    parts = rec.get('variant') or [rec]
+    for part in parts:
+        if part.get('restore_state') not in RESTORE_STATES or not part.get('restore'):
+            raise SiteError(f'{f.name} of {rid}: restore_state must be one of {", ".join(RESTORE_STATES)}, with restore')
+    if rec.get('variant') and any(not v.get('code') or not v.get('title') for v in rec['variant']):
+        raise SiteError(f'{f.name} of {rid}: each variant has a code and a title')
+    if not rec.get('codec'):
+        raise SiteError(f'{f.name} of {rid}: no codec words')
+    return rec
+
+
+def words_html(text):
+    """recovery.toml words as HTML: **a name** (a key, a menu, a button) is bold and `a file` is code, as on the docs."""
+    out = html.escape(text, quote=False)
+    out = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', out)
+    return re.sub(r'`(.+?)`', r'<code>\1</code>', out)
+
+
+def help_radio(r, rec, names, modes, own=False):
+    """One radio's part of Recovery by radio. own: only the words of recovery.toml and this page, for the lint (the
+    experimental note and the update-mode steps are other files' words, checked where they are written)."""
+    e = words_html
+    rid = r['id']
+    note = None if own else (r.get('experimental') or {}).get('note')
+
+    def facts(part, codec=True):
+        state = part.get('restore_state')		# a radio of two versions has it in each version's part
+        rows = [f'<div><dt>Return to the manufacturer’s firmware</dt><dd><span class="hx-state hx-state-{state}">'
+                f'{e(RESTORE_STATES[state])}</span> {e(part["restore"])}</dd></div>'] if state else []
+        if codec and part.get('codec'):
+            rows.append(f'<div><dt>Voice codec</dt><dd>{e(part["codec"])}</dd></div>')
+        if part.get('limits'):
+            rows.append('<div><dt>Know this</dt><dd><ul>' + ''.join(f'<li>{e(x)}</li>' for x in part['limits']) + '</ul></dd></div>')
+        return '<dl class="hx-facts">' + ''.join(rows) + '</dl>'
+
+    out = [f'<article class="hx-radio" id="radio-{rid}" aria-labelledby="radio-{rid}-title">',
+           f'<h3 id="radio-{rid}-title">{html.escape(names[rid])}' + (' <span class="radio-flag">Experimental</span>' if note else '') + '</h3>']
+    if note:
+        out.append(f'<p class="hx-note">{e(note)}</p>')
+    out.append(facts(rec))
+    for v in rec.get('variant', []):
+        out.append(f'<section class="hx-variant" aria-labelledby="radio-{rid}-{v["code"].lower()}">'
+                   f'<h4 id="radio-{rid}-{v["code"].lower()}">{e(v["title"])}</h4>{facts(v, codec=False)}</section>')
+    steps = None if own else modes.get(rid)
+    if steps:
+        out.append(f'<details class="hx-mode"><summary>Update mode steps</summary><ol>'
+                   + ''.join(f'<li>{e(x)}</li>' for x in steps) + '</ol></details>')
+    out.append(f'<p class="hx-links"><a href="../update.html#help&amp;radio={rid}" data-flow>Open <b>Troubleshooting</b> for this radio</a>'
+               f'<a href="../docs/radios.html#{rid}">{html.escape(names[rid])} on the Radios page</a>'
+               f'<a href="../{MATRIX_PAGE}#{"find" if rec.get("variant") else "radio-" + rid}">Features, releases and tests</a></p>')
+    out.append('</article>')
+    return '\n'.join('\t' + x for x in out)
+
+
+def help_page(project, radios, assets, built, words_dir=RADIO_WORDS, modes=None, own=False):
+    """The recovery and support page in Crucible's shell: no terms, every browser. own: the page with Crucible's own
+    words only (help_radio), for the lint."""
+    e = html.escape
+    modes = update_mode() if modes is None else modes
+    names = radio_names(radios)
+    shown = sorted((r for r in radios if not r.get('variant_of')), key=lambda r: r.get('order', 0))
+    if not shown:
+        raise SiteError('help page: no radios')
+    blocks = [help_radio(r, read_recovery(r['id'], words_dir), names, modes, own) for r in shown]
+    links = '\n'.join(f'\t\t<li><a href="#radio-{r["id"]}">{e(names[r["id"]])}</a></li>' for r in shown)
+    fill = {'name': e(project['name']), 'community': e(project['community']),
+            'issues_new': e(project['issues'].rstrip('/') + '/new/choose'), 'radios': '\n'.join(blocks), 'radio_links': links}
+    main = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m.group(1)], (HELP_DIR / 'page.html').read_text())
+    main = one(r'<main id="main" class="hx">.*</main>', main, 'help main').group(0)
+    name = e(project['name'])
+    return shell(HELP_FRAME.replace('{main}', main).replace('{assets}', e(assets)), project, assets, built, '../',
+                 f'{name} · Recovery and support', '<body class="page-help" data-root="../" data-home="../">',
+                 'This page works in each browser. ', own=('help.css',), terms=False, here=HELP_PAGE)
+
+
+# The radio compatibility page (tools/crucible_matrix.py, site/crucible/compatibility/page.html): every radio build of
+# crucible.toml [radios] beside the others, from the board registry, the bring-up records and the release index this
+# build wrote. Open to every browser, no terms, as the help page; compat.js adds the search and the column choice only
+MATRIX_PAGE = 'compatibility/index.html'
+MATRIX_FRAME = TOOLS_FRAME.replace('</body>', '<script type="module" src="../crucible/compat.js?v={assets}"></script>\n</body>')
+
+
+def matrix_page(project, model, assets, built):
+    """The compatibility page in Crucible's shell, and its main alone (for the word check)."""
+    import crucible_matrix
+    main = crucible_matrix.main_html(model, project)
+    name = html.escape(project['name'])
+    page = shell(MATRIX_FRAME.replace('{main}', main).replace('{assets}', html.escape(assets)), project, assets, built,
+                 '../', f'{name} · Radio compatibility', '<body class="page-compat" data-root="../" data-home="../">',
+                 'This page works in each browser. ', own=('help.css', 'compat.css'), terms=False)
+    return page, main
+
+
+def write_matrix(out, project, boards, index, assets, built):
+    """compatibility/index.html and data/compatibility.json: the page's words checked (ste_lint, its own words only),
+    and no private string in either."""
+    import crucible_matrix
+    commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    model = crucible_matrix.model(crucible_matrix.gather(project, boards, index, commit, built.rsplit('page built ', 1)[-1]))
+    page, main = matrix_page(project, model, assets, built)
+    lint_page(crucible_matrix.own_words(main), MATRIX_PAGE)
+    data = json.dumps({k: v for k, v in model.items() if not k.startswith('_')}, indent=1, default=str) + '\n'
+    found = crucible_matrix.private(page) + crucible_matrix.private(data)
+    if found:
+        raise SiteError(f'{MATRIX_PAGE}: private data: {", ".join(sorted(set(found)))}')
+    (out / MATRIX_PAGE).parent.mkdir(parents=True, exist_ok=True)
+    (out / MATRIX_PAGE).write_text(page)
+    (out / 'data' / 'compatibility.json').write_text(data)
+    return model
+
+
+def page_text(main):
+    """A page's <main> as the Markdown the STE lint reads: each block (heading, paragraph, list item, table cell, term,
+    span) one to a paragraph, the innermost first, so a title and the line under it stay two sentences; ordered items
+    as steps; bold and code kept as the lint's technical names."""
+    text = re.sub(r'<(script|style|svg)\b.*?</\1>', '', main, flags=re.S)
+    text = re.sub(r'<(?:b|strong)>(.*?)</(?:b|strong)>', r'**\1**', text, flags=re.S)
+    text = re.sub(r'<code[^>]*>(.*?)</code>', r'`\1`', text, flags=re.S)
+    tags = 'p|li|h[1-4]|td|th|dd|dt|span|summary'
+    inner = re.compile(rf'<({tags})\b([^>]*)>((?:(?!<(?:{tags}|ol|ul)\b).)*?)</\1>', re.S)
+    out = []
+
+    def take(m):
+        line = ' '.join(re.sub(r'<[^>]+>', ' ', html.unescape(re.sub(r'<br\s*/?>', ' ', m.group(3)))).split())
+        if line:
+            step = m.group(1) == 'li' and m.string.rfind('<ol', 0, m.start()) > m.string.rfind('</ol>', 0, m.start())
+            out.append(('1. ' if step else '') + line)
+        return ' '
+    while True:
+        text, n = inner.subn(take, text)
+        if not n:
+            break
+    return '\n\n'.join(out) + '\n'
+
+
+def lint_page(main, what):
+    """The page's words against ASD-STE100's checkable rules, as the documentation (tools/ste_lint.py)."""
+    import ste_lint
+    problems = ste_lint.lint(page_text(main))
+    if problems:
+        raise SiteError(f'{what}: ' + '; '.join(str(x) for x in problems[:10]))
+
+
+def page_anchors(out, page):
+    """Every link of a page to an anchor of a local page names an id that is there."""
+    f = out / page
+    bad = []
+    text = f.read_text()
+    for ref in re.findall(r'href="([^"]*#[^"]*)"', text):
+        if re.match(r'^[a-z][a-z0-9+.-]*:|^//', ref, re.I):
+            continue
+        path, frag = html.unescape(ref).split('#', 1)
+        target = (f.parent / path) if path else f
+        if not frag or target.resolve() == (out / 'update.html').resolve():
+            continue		# the installer's hash is a route (#install&radio=...), never an id: page_routes checks it
+        ids = set(re.findall(r'\bid="([^"]+)"', target.read_text())) if target.is_file() else set()
+        if frag not in ids:
+            bad.append(ref)
+    if bad:
+        raise SiteError(f'{page}: a link names a missing anchor: ' + ', '.join(bad))
+
+
+def flasher_tasks(out):
+    """The tasks a release page takes from its hash, read from the flasher's own releaseTask, so a link and the page
+    that reads it cannot drift apart."""
+    app = (out / 'static' / 'js' / 'flasher' / 'app.js').read_text()
+    m = one(r'const releaseTask = \(\) => location\.hash\.match\(/\(\?:\^#\|&\)\(([a-z|]+)\)', app, 'releaseTask')
+    return set(m.group(1).split('|'))
+
+
+def page_routes(out, page, radio_ids):
+    """Every link of a page to the installer's route (update.html#<task>&radio=<id>), which page_anchors skips: the
+    task is one the release page takes from its hash and the radio is one it offers. A wrong one opens the plain
+    update page, with no error, so only this check finds it."""
+    tasks = flasher_tasks(out)
+    bad = []
+    f = out / page
+    for ref in re.findall(r'href="([^"#]*update\.html#[^"]*)"', f.read_text()):
+        if (f.parent / ref.split('#')[0]).resolve() != (out / 'update.html').resolve():
+            continue		# the documentation's update page has headings, which page_anchors checks
+        parts = html.unescape(ref).split('#', 1)[1].split('&')
+        radio = [x.split('=', 1)[1] for x in parts if x.startswith('radio=')]
+        if parts[0] not in tasks or any(r not in radio_ids for r in radio) or len(radio) > 1:
+            bad.append(ref)
+    if bad:
+        raise SiteError(f'{page}: a link names a task or radio the installer does not take: ' + ', '.join(bad))
 
 
 # The channel editor: the shared Codeplug Editor (site/templates/codeplug.html) in Crucible's shell. One file serves
@@ -743,7 +1216,7 @@ def editor_page(editor, project, assets, built):
     page = shell(page, project, assets, built, '../', f'{name} · Codeplug',
                  '<body class="page-codeplug" data-root="../" data-home="../" data-gl-more="More">',
                  'Report a Problem saves a file. Attach the file to the issue. ',
-                 styles=('vendor/tom-select/tom-select.default.css',), here=EDITOR_PAGE)
+                 styles=('vendor/tom-select/tom-select.default.css',), here=EDITOR_PAGE, keep=True)
     m = one(r'(<section class="wrap section page-head compact">\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
             page, 'editor page head')
     page = page[:m.start()] + m.group(1) + 'Codeplug' + m.group(3) + EDITOR_LEAD.format(name=name) + m.group(5) + page[m.end():]
@@ -752,6 +1225,45 @@ def editor_page(editor, project, assets, built):
     if 'tom-select.complete.min.js' not in page:
         raise SiteError('editor page: tom-select is not loaded (the shared page changed?)')
     return page
+
+
+# The emulator (tools/crucible_emulator.py): site/crucible/emulator/index.html in Crucible's shell. Its modules are
+# WebAssembly, which the site's policy does not let run: this page alone may compile it
+TRY_PAGE = 'try/index.html'
+TRY_CSP = CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+TRY_FRAME = ('<!doctype html>\n<html lang="en">\n<head></head>\n<body >\n'
+             '<a class="skip" href="#main">Skip to content</a>\n<header class="site-header"></header>\n{main}\n'
+             '<footer class="site-footer"></footer>\n'
+             '<script type="module" src="emulator.mjs?v={assets}"></script>\n</body>\n</html>\n')
+
+
+def try_page(emulator, project, assets, built):
+    """The emulator's page in Crucible's shell. No terms first: it installs nothing."""
+    main = one(r'<main id="main" class="emu">.*</main>', emulator, 'emulator main').group(0)
+    name = html.escape(project['name'])
+    page = shell(TRY_FRAME.replace('{main}', main).replace('{assets}', html.escape(assets)), project, assets, built, '../',
+                 f'Try {name}', '<body class="page-try">', own=('emulator.css',), terms=False, here=TRY_PAGE)
+    if page.count(CSP) != 1 or TRY_CSP == CSP:
+        raise SiteError('emulator page: no policy to widen')
+    return page.replace(CSP, TRY_CSP)
+
+
+def emulator(out, project, assets, built):
+    """try/: the page, and each radio's module and photo, built in build/emulator-site."""
+    import crucible_emulator
+    work, to = ROOT / 'build' / 'emulator-site', out / 'try'
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        radios = crucible_emulator.build_all(work)
+    except crucible_emulator.EmulatorError as e:
+        raise SiteError(e) from e
+    to.mkdir()
+    for f in ['radios.json', *(r['wasm'] for r in radios), *(r['photo']['image'] for r in radios if r['photo'])]:
+        shutil.copyfile(work / f, to / f)
+    for f in ('emulator.mjs', 'core.mjs'):
+        shutil.copyfile(crucible_emulator.SRC / f, to / f)
+    shutil.copyfile(crucible_emulator.SRC / 'emulator.css', out / 'crucible' / 'emulator.css')
+    (out / TRY_PAGE).write_text(try_page((crucible_emulator.SRC / 'index.html').read_text(), project, assets, built))
 
 
 def local_links(out):
@@ -866,7 +1378,7 @@ def read_news(folder, names=None):
 
 def news_date(date):
     d = datetime.date.fromisoformat(date)
-    return f'{d.day} {d.strftime("%B")} {d.year}'
+    return f'{d.day} {d.strftime("%b")} {d.year}'
 
 
 def news_html(posts, repo, render):
@@ -1002,7 +1514,8 @@ def front_page(template, project, radios, assets, built, news='', news_more=''):
         cls = ' class="radio-experimental"' if note else ''
         items.append(f'\t\t\t<li{cls}>{html.escape(model)}{tag} <small>{small}</small>{line}</li>')
     fill = {k: html.escape(project[k]) for k in ('name', 'tagline', 'repo', 'issues', 'upstream', 'maintainer', 'community')}
-    fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav(''), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
+    fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav('', extra=f'<a class="band-out" href="{html.escape(project["repo"])}">GitHub'
+                                 '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#out"/></svg></a>'), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
                 repo_slug=html.escape(project['repo'].removeprefix('https://github.com/')))
     if project.get('support'):
         fill.update(support_line=f'<p class="support-line">{support_line(project)}</p>',
@@ -1070,7 +1583,8 @@ def build(out, packages, github, site_out=None):
         info.pop('tool', None)
         (out / 'data' / 'site.json').write_text(json.dumps(info, indent=1))
         shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible',
-                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs'))
+                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs', 'emulator', 'tools', 'help',
+                                                       'compatibility', *PRIVATE))
         brand = ROOT / 'docs' / 'crucible' / 'brand'
         for size in (32, 180, 512):
             shutil.copy2(brand / f'hot-core-icon-{size}.png', out / 'crucible' / f'icon-{size}.png')
@@ -1080,8 +1594,11 @@ def build(out, packages, github, site_out=None):
         (out / 'update.html').write_text(crucible_page(flash, project, assets, built))
         (out / SAT_PAGE).parent.mkdir(parents=True)
         (out / SAT_PAGE).write_text(satellite_page((site / SAT_PAGE).read_text(), project, assets, built))
+        (out / VOICE_PAGE).parent.mkdir(parents=True)
+        (out / VOICE_PAGE).write_text(voice_page((site / VOICE_PAGE).read_text(), project, assets, built))
         (out / EDITOR_PAGE).parent.mkdir(parents=True)
         (out / EDITOR_PAGE).write_text(editor_page((site / 'codeplug' / 'index.html').read_text(), project, assets, built))
+        emulator(out, project, assets, built)
         no_upstream_api(out)
         template = (ROOT / 'site' / 'crucible' / 'installer' / 'page.html').read_text()
         posts = read_news(ROOT / 'site' / 'crucible' / 'news', radio_names(radios['radios']))
@@ -1091,19 +1608,87 @@ def build(out, packages, github, site_out=None):
                           for x, item in zip(posts, items)]}
         (out / 'data' / 'news.json').write_text(json.dumps(feed, ensure_ascii=False, indent=1) + '\n')
         (out / 'news.xml').write_text(news_atom(posts, items, project))
-        more = ('<button class="btn quiet" type="button" id="news-more" data-feed="data/news.json">More news</button>'
+        more = ('<button class="btn quiet" type="button" id="news-more" data-feed="data/news.json">More notes</button>'
                 if len(items) > NEWS_FIRST else '')
         (out / 'index.html').write_text(front_page(template, project, radios['radios'], assets, built,
                                                    '\n'.join(items[:NEWS_FIRST]), more))
     releases = [local_release(p) for p in packages]
+    tools = read_tools()
+    published = {}		# fails closed: without GitHub no tool counts as released (tools_page)
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
+        for t in tools:
+            published[t['id']] = check_tool_release(t, tool_release(repo_slug, t['tag']))
+            if not published[t['id']]:
+                print(f'crucible site: {t["tag"]} is not released yet; the Tools page shows no downloads', file=sys.stderr)
+    else:
+        print('crucible site: no GitHub check; the Tools page shows no downloads', file=sys.stderr)
+    (out / TOOLS_PAGE).write_text(tools_page(tools, project, assets, built, published))
+    help_html = help_page(project, radios['radios'], assets, built)
+    lint_page(one(r'<main id="main" class="hx">.*</main>', help_page(project, radios['radios'], assets, built, own=True),
+                  'help main').group(0), HELP_PAGE)
+    (out / HELP_PAGE).parent.mkdir(parents=True, exist_ok=True)
+    (out / HELP_PAGE).write_text(help_html)
+    links = testlinks.read_catalog(testlinks.CATALOG, set(boards) | set(under), crucible.variants(ROOT), project)
+    read = {}
     index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT),
-                                     crucible.variants(ROOT))
+                                     crucible.variants(ROOT), testlinks.unlisted(links), read)
+    test_links(out, links, read, index, project, radios['radios'], assets, built)
     docs(out, project, boards, radios['radios'], assets, built, index, features)
+    write_matrix(out, project, boards, {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image'])))
+                                                               for i in r['images']]) for r in index['releases']]},
+                 assets, built)
+    offer_packs(out)
     after_update(out)
     local_links(out)
+    no_private_files(out)
+    for page in (HELP_PAGE, MATRIX_PAGE, 'index.html', 'update.html'):
+        page_anchors(out, page)
+        page_routes(out, page, {r['id'] for r in radios['radios']})
     return index
+
+
+# A test link's page (crucible_testlinks.py): test/<tag>/<slug>/index.html, three folders under the root
+TEST_FRAME = (TOOLS_FRAME.replace('"../static/', '"../../../static/')
+              .replace('</body>', '<script type="module" src="../../../crucible/testlink.js?v={assets}"></script>\n</body>'))
+
+
+# Source files under site/crucible/ that are never served: the test link catalog (its source is in the public
+# repository, but the site does not hand out a list of its links) and editor or tool leftovers beside it
+PRIVATE = ('*.toml', '*.bak', '*.orig', '*.rej', '*.tmp', '*.swp', '*~', '.*')
+
+
+def no_private_files(out):
+    """Fail the build if the served folder holds a catalog, a TOML file or a backup or hidden file."""
+    bad = sorted(str(f.relative_to(out)) for f in out.rglob('*')
+                 if f.is_file() and any(f.match(p) for p in PRIVATE))
+    if bad:
+        raise SiteError('private or backup files in the served folder: ' + ', '.join(bad[:10]))
+
+
+def test_links(out, catalog, read, index, project, radios, assets, built):
+    """Each test link's page and link.json (crucible_testlinks.py). A link whose release this build has no package of
+    gets its page all the same, saying the firmware is not here: a build without a local package still passes."""
+    try:
+        items = testlinks.resolve(catalog, read, index)
+    except testlinks.LinkError as e:
+        raise SiteError(str(e)) from None
+    names = radio_names(radios)
+    images = {(v['board'], v['id']): v['title'] for v in crucible.variants(ROOT)}
+    for item in items:
+        if item['state'] == 'missing':
+            print(f'crucible site: test link {testlinks.link_id(item["entry"])}: release {item["entry"]["release"]} '
+                  'is not in this build (no --package for it?); its page says the firmware is not here', file=sys.stderr)
+
+    def page(main, title):
+        frame = TEST_FRAME.replace('{main}', main).replace('{assets}', html.escape(assets))
+        return shell(frame, project, assets, built, '../../../', html.escape(title),
+                     '<body class="page-help page-test" data-root="../../../" data-home="../../../">',
+                     'This page works in each browser. ', own=('help.css', 'testlink.css'), terms=False)
+    labels = {r['flash']['board']: r['flash'].get('build_options') or [] for r in radios if r.get('flash', {}).get('board')}
+    for item in items:
+        lint_page(testlinks.page_main(item, names, project, images, own=True, labels=labels), 'test link page')
+    testlinks.write_site(out, items, names, project, page, images, labels)
 
 
 def after_update(out):
@@ -1116,8 +1701,247 @@ def after_update(out):
         raise SiteError(f'update.html: the satellite offer does not reach {SAT_PAGE}')
 
 
+def test_voice_packs(d, man):
+    """Release voice packs: copied under releases/<tag>/voice/, one list entry per language and name (the newest
+    version, a full release's copy over a test release's), a tampered pack refused, the page pointed at the list."""
+    clips = voice_pack.say_fixture_clips()
+    def pack(lang, version):
+        return voice_pack.pack_bytes(clips, lang, 'Crucible', version)
+    def release(tag, prerelease, packs, entries=None):
+        f = {'i.bin': b'\x01\x02\x03', 'i.json': json.dumps(man).encode()}
+        f.update({f'voice/{n}': b for n, b in packs.items()})
+        voice = entries if entries is not None else [
+            {'file': f'voice/{n}', 'sha256': sha256(b)} | {k: voice_pack.parse(b)[0][k] for k in ('lang', 'name', 'version', 'size')}
+            for n, b in packs.items()]
+        f['build.json'] = json.dumps({'version': tag, 'prerelease': prerelease, 'voice': voice, 'images': [
+            {'board': 'b1', 'options': {}, 'image': 'i.bin', 'manifest': 'i.json'}]}).encode()
+        f['SHA256SUMS'] = ''.join(f'{sha256(f[n])}  {n}\n' for n in f if n not in ('build.json',)).encode()
+        z = d / f'crucible-{tag}.zip'
+        with zipfile.ZipFile(z, 'w') as zf:
+            for n, b in f.items():
+                zf.writestr(n, b)
+        Path(str(z) + '.sha256').write_text(f'{sha256(z.read_bytes())}  {z.name}\n')
+        return local_release(z)
+    rels = [release('v0.9.0', False, {'en.cvp': pack('en', 1)}), release('v0.10.0', True, {'en.cvp': pack('en', 2), 'es.cvp': pack('es', 1)}),
+            release('v0.10.1', False, {'es.cvp': pack('es', 1)})]
+    out = d / 'vout'
+    write_releases(rels, out, {'b1'}, 'o/r')
+    listed = json.loads((out / 'releases' / VOICE_INDEX).read_text())
+    assert listed['format'] == VOICE_FORMAT
+    assert [(p['lang'], p['version'], p['release'], p['file']) for p in listed['packs']] == [
+        ('en', 2, 'v0.10.0', 'v0.10.0/voice/en.cvp'), ('es', 1, 'v0.10.1', 'v0.10.1/voice/es.cvp')]
+    assert sha256((out / 'releases' / 'v0.10.0' / 'voice' / 'en.cvp').read_bytes()) == listed['packs'][0]['sha256']
+    # the page: pointed at the list when there is one; the file picker alone when not
+    page = out / VOICE_PAGE
+    page.parent.mkdir(parents=True)
+    page.write_text('<section class="wrap section voice-pack" id="voice-pack" hidden>')
+    assert offer_packs(out) and 'id="voice-pack" data-packs="../../releases/voice.json" hidden' in page.read_text()
+    bare = d / 'vbare'
+    write_releases([local_release(d / 'crucible-t-1.zip')], bare, {'b1'}, 'o/r')
+    assert not (bare / 'releases' / VOICE_INDEX).exists() and not offer_packs(bare)
+    # refused: a pack whose bytes are not the ones listed, an unsafe name, a pack the firmware would not accept
+    good = pack('en', 3)
+    entry = {'file': 'voice/en.cvp', 'sha256': sha256(good)} | {k: voice_pack.parse(good)[0][k] for k in ('lang', 'name', 'version', 'size')}
+    cut = good[:-1]
+    for tag, packs, entries in (('v1.0.0', {'en.cvp': good}, [dict(entry, sha256='0' * 64)]),
+                                ('v1.0.1', {'en.cvp': good}, [dict(entry, file='voice/../en.cvp')]),
+                                ('v1.0.2', {'en.cvp': cut}, [dict(entry, sha256=sha256(cut))]),
+                                ('v1.0.3', {'en.cvp': good}, [dict(entry, version=4)])):
+        r = release(tag, False, packs, entries)
+        try:
+            read_package(r['zip'], sha256(r['zip'].read_bytes()), {'b1'})
+        except SiteError:
+            pass
+        else:
+            raise AssertionError(f'{tag}: a bad voice pack accepted')
+
+
+def test_tools(proj, banned, sentences):
+    """The Tools page: the pins, the release check, the words, and no download link before the release is out."""
+    tools = read_tools()
+    t = tools[0]
+    assert t['tag'] == f'{t["id"]}-v{t["version"]}' and not t['tag'].startswith('crucible-')
+    names = [f['file'] for f in tool_files(t)]
+    # the firmware reader takes only crucible-*.zip with a .sha256 sidecar: a tool release is never firmware
+    assert not [n for n in names if n.startswith('crucible-') and n.endswith('.zip')], names
+    page = tools_page(tools, proj, '1', 'v', {t['id']: True})		# the release checked against tools.toml
+    url = f'{proj["repo"].rstrip("/")}/releases/download/{t["tag"]}/'
+    assert f'{proj["repo"]}/releases/tag/{t["tag"]}' in page and f'{proj["repo"]}/blob/{t["tag"]}/{t["readme"]}' in page
+    for f in tool_files(t):
+        assert f'href="{url}{f["file"]}"' in page, f'the Tools page links {f["file"]}'
+    for d in t['download']:
+        assert d['sha256'] in page and f'Download for {d["system"]}' in page
+    assert page.count('aria-current="page"') == 1 and f'href="../{TOOLS_PAGE}" aria-current="page"' in page
+    assert CSP in page and 'crucible/tools.css' in page and '<script src=' not in page and TERMS_FIRST[:20] not in page
+    assert re.search(r'Version <b>' + re.escape(t['version']) + '</b>', page)
+    main = one(r'<main id="main">.*</main>', page, 'tools main').group(0)
+    for para in re.findall(r'<(?:p|li|h[1-4]|dd|span)[^>]*>(.*?)</(?:p|li|h[1-4]|dd|span)>', main, re.S):
+        for x in sentences(re.sub(r'<code[^>]*>.*?</code>', 'X', para, flags=re.S)):
+            assert not re.search(banned, x, re.I) and len(x.split()) <= 25, f'Tools page: {x}'
+    # fails closed: no GitHub check (None, as --no-github builds), no release yet (False), or anything but True
+    for state in (None, {}, {t['id']: False}, {t['id']: 'yes'}):
+        quiet = tools_page(tools, proj, '1', 'v', state)
+        main = one(r'<main id="main">.*</main>', quiet, 'tools main').group(0)
+        assert '/releases/' not in main and t['tag'] not in re.sub(r'<code>.*?</code>', '', main), f'{state}: a link to the release'
+        assert 'not on the release page yet' in main and f'{proj["repo"]}/blob/main/{t["readme"]}' in main, state
+        assert not [f for f in tool_files(t) if f'href="{url}{f["file"]}"' in quiet], state
+    assets = {f['file']: (f['size'], f['sha256']) for f in tool_files(t)}
+    assert check_tool_release(t, assets) and check_tool_release(t, None) is False
+    for bad in ({**assets, names[0]: (1, assets[names[0]][1])}, {k: v for k, v in assets.items() if k != names[-1]}):
+        try:
+            check_tool_release(t, bad)
+        except SiteError:
+            pass
+        else:
+            raise AssertionError('a release that differs from tools.toml passed')
+    assert tool_release('o/r', t['tag'], lambda path: None) is None
+    assert tool_release('o/r', t['tag'], lambda path: {'draft': True, 'assets': []}) is None
+    got = tool_release('o/r', t['tag'], lambda path: {'assets': [{'name': 'a', 'size': 2, 'digest': 'sha256:' + 'f' * 64}]})
+    assert got == {'a': (2, 'f' * 64)}
+    with tempfile.TemporaryDirectory() as d:
+        src = (TOOLS_DIR / 'tools.toml').read_text()
+        for old, new, why in ((f'tag = "{t["tag"]}"', 'tag = "v9.9.9"', 'a firmware tag'),
+                              (f'file = "{names[0]}"', 'file = "crucible-x.zip"', 'a firmware file name'),
+                              ('system = "Windows"', 'system = "Solaris"', 'an unknown system'),
+                              (f'sha256 = "{t["download"][0]["sha256"]}"', 'sha256 = ""', 'no SHA-256')):
+            assert old in src, old
+            (Path(d) / 'tools.toml').write_text(src.replace(old, new, 1))
+            try:
+                read_tools(Path(d) / 'tools.toml')
+            except SiteError:
+                pass
+            else:
+                raise AssertionError(f'tools.toml with {why} passed')
+
+
+def test_matrix(proj):
+    """The compatibility page from made-up builds (crucible_matrix.fixture, offline): in Crucible's shell with no
+    terms, its own words pass the STE lint, no private string, each build its own anchor, and the help page's link
+    lands on the radio or on the version choice."""
+    import crucible_matrix
+    crucible_matrix.self_test()
+    model = crucible_matrix.model(crucible_matrix.fixture())
+    page, main = matrix_page(proj, model, '1', 'v')
+    lint_page(crucible_matrix.own_words(main), MATRIX_PAGE)
+    assert not crucible_matrix.private(page), crucible_matrix.private(page)
+    assert CSP in page and TERMS_FIRST[:20] not in page, 'the compatibility page asks for no terms'
+    assert 'crucible/compat.js' in page and 'crucible/compat.css' in page and 'crucible/help.css' in page
+    for b in ('za', 'zb', 'zc'):
+        assert f'id="radio-{b}"' in page and f'data-col="{b}"' in page
+    assert 'id="find"' in page and 'id="matrix"' in page
+    assert f'href="../{HELP_PAGE}#radio-za-gd"' in page and f'href="../{HELP_PAGE}#radio-za-at"' in page
+
+
+def test_help(proj, real_radios):
+    """The recovery and support page: every radio has its words, a radio of two versions shows both, an unconfirmed
+    way back says so, the page needs no terms, its words pass the STE lint, and pages that hold work open it in a new
+    tab."""
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        radios = [{'id': 'r1', 'maker': 'M', 'model': 'One', 'name': 'M One', 'order': 1, 'flash': {'board': 'r1'}},
+                  {'id': 'r2', 'maker': 'M', 'model': 'Two', 'name': 'M Two', 'order': 2, 'flash': {'board': 'r2'},
+                   'experimental': {'note': 'Still in tests.'}}]
+        (d / 'r1').mkdir()
+        (d / 'r1' / 'recovery.toml').write_text('restore_state = "site"\nrestore = "Click **Troubleshooting**."\ncodec = "C."\n')
+        try:
+            help_page(proj, radios, '1', 'v', words_dir=d, modes={})
+        except SiteError as e:
+            assert 'r2' in str(e) and 'missing' in str(e), e
+        else:
+            raise AssertionError('a radio without recovery words was accepted')
+        (d / 'r2').mkdir()
+        (d / 'r2' / 'recovery.toml').write_text('codec = "C."\nlimits = ["L."]\n[[variant]]\ncode = "A"\ntitle = "A version"\n'
+                                                'restore_state = "unconfirmed"\nrestore = "Ask."\n[[variant]]\ncode = "B"\n'
+                                                'title = "B version"\nrestore_state = "site"\nrestore = "Do it."\n')
+        page = help_page(proj, radios, '1', 'v', words_dir=d, modes={'r1': ['Hold a key.']})
+        assert '<b>Troubleshooting</b>' in page and 'Hold a key.' in page
+        assert page.index('id="radio-r1"') < page.index('id="radio-r2"'), 'radios in their order'
+        assert 'id="radio-r2-a"' in page and 'id="radio-r2-b"' in page and 'Not confirmed' in page
+        assert 'Still in tests.' in page and 'radio-flag' in page
+        assert 'href="../update.html#help&amp;radio=r1" data-flow' in page, 'Troubleshooting for the radio, through the gate'
+        (d / 'r1' / 'recovery.toml').write_text('restore_state = "maybe"\nrestore = "x"\ncodec = "C."\n')
+        try:
+            help_page(proj, radios, '1', 'v', words_dir=d, modes={})
+        except SiteError:
+            pass
+        else:
+            raise AssertionError('an unknown restore state was accepted')
+    page = help_page(proj, real_radios, '1', 'v')
+    # a way back that no person has confirmed on the radio says so, for each version of it, and points to a person
+    for r in real_radios:
+        if r.get('variant_of'):
+            continue
+        rec = read_recovery(r['id'])
+        for v in rec.get('variant') or [rec]:
+            if v['restore_state'] == 'unconfirmed':
+                part = f'radio-{r["id"]}' + (f'-{v["code"].lower()}' if v is not rec else '')
+                block = one(rf'id="{part}".*?</dl>', page, part).group(0)
+                assert 'hx-state-unconfirmed' in block and 'ask ' in block.lower(), f'{part}: unconfirmed, and asks for a person'
+    assert CSP in page and TERMS_FIRST[:20] not in page, 'the help page asks for no terms'
+    assert 'crucible/help.js' in page and 'crucible/help.css' in page
+    assert f'href="../{HELP_PAGE}" aria-current="page"' in page
+    main = one(r'<main id="main" class="hx">.*</main>', help_page(proj, real_radios, '1', 'v', own=True), 'help main').group(0)
+    lint_page(main, HELP_PAGE)
+    for rid in ('does-not-start', 'update-stopped', 'not-found', 'manufacturer', 'no-voice', 'ask', 'radios'):
+        assert f'id="{rid}"' in page, f'the help page has #{rid}'
+    # a page that holds work opens help in a new tab; the others do not
+    assert f'href="{HELP_PAGE}"{NEW_TAB}' in nav('', keep=True) and NEW_TAB not in nav('')
+    # the band's links on a phone: three, two or one to a row, and never one link alone on a row (#506): eight, on the
+    # shell pages and the front page alike
+    band = one(r'<nav class="cx-nav".*?</nav>', page, 'help band').group(0)
+    n = band.count('<a ')
+    assert n == len(NAV) + 1 and n % 3 != 1 and n % 2 == 0, f'{n} links in the band leave one alone on a phone row'
+    assert NEW_TAB in HELP_LINE and f'href="{HELP_PAGE}"' in HELP_LINE
+    assert 'help' in CARD_PAGE, 'the #help route has its page title'
+    # the installer's routes the help page links (page_anchors skips them): each task is one releaseTask takes, each
+    # radio one the page offers, and a wrong one fails the build
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        (d / 'static' / 'js' / 'flasher').mkdir(parents=True)
+        (d / 'static' / 'js' / 'flasher' / 'app.js').write_bytes((ROOT / 'site' / 'static' / 'js' / 'flasher' / 'app.js').read_bytes())
+        assert {'install', 'backup', 'restore', 'help'} <= flasher_tasks(d), 'the flasher takes #help'
+        ids = {r['id'] for r in real_radios}
+        (d / 'help').mkdir()
+        (d / HELP_PAGE).write_text(page)
+        page_routes(d, HELP_PAGE, ids)
+        routes = set(re.findall(r'update\.html#help&amp;radio=(\w+)', page))
+        assert routes == {r['id'] for r in real_radios if not r.get('variant_of')}, f'Troubleshooting for each radio: {routes}'
+        assert 'href="../update.html#help" data-flow' in page, 'Troubleshooting without a radio'
+        one_id, two_id = sorted(ids)[:2]
+        for wrong in ('../update.html#helper', '../update.html#help&amp;radio=nosuch',
+                      f'../update.html#help&amp;radio={one_id}&amp;radio={two_id}'):
+            (d / HELP_PAGE).write_text(f'<a href="{wrong}">x</a>')
+            try:
+                page_routes(d, HELP_PAGE, ids)
+            except SiteError:
+                pass
+            else:
+                raise AssertionError(f'a wrong installer route passed: {wrong}')
+    try:
+        lint_page('<main><p>Please use the flashing tool.</p></main>', 'x')
+    except SiteError:
+        pass
+    else:
+        raise AssertionError('the help lint passed unapproved words')
+
+
 def self_test():
     assert sidecar_digest('a' * 64 + '  x.zip\n', 'x.zip') == 'a' * 64
+    # the test link catalog and leftovers never reach the served folder (the copy ignores them, the guard fails)
+    ignored = shutil.ignore_patterns(*PRIVATE)('.', ['test-links.toml', 'crucible.css', 'testlink.js', 'a.bak',
+                                                     '.test-links.toml.x.tmp', 'b~', 'c.swp', 'page.orig'])
+    assert ignored == {'test-links.toml', 'a.bak', '.test-links.toml.x.tmp', 'b~', 'c.swp', 'page.orig'}, ignored
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / 'crucible').mkdir()
+        (Path(d) / 'crucible' / 'crucible.css').write_text('x')
+        no_private_files(Path(d))
+        (Path(d) / 'crucible' / 'test-links.toml').write_text('x')
+        try:
+            no_private_files(Path(d))
+        except SiteError as e:
+            assert 'test-links.toml' in str(e)
+        else:
+            raise AssertionError('a served catalog passed')
     assert sidecar_digest('b' * 64 + '\n', 'x.zip') == 'b' * 64
     try:
         sidecar_digest('c' * 64 + '  y.zip\n', 'x.zip')
@@ -1214,6 +2038,7 @@ def self_test():
             pass
         else:
             raise AssertionError('image not matching SHA256SUMS accepted')
+        test_voice_packs(d, man)
     flash = ('<html><head><title>x</title></head><body class="page-flash" data-root="../" data-home="../">'
              '<header class="site-header">nav</header><main><section class="wrap section page-head">\n<h1>Install</h1>\n'
              '<p class="lead">l</p></section><dialog id="beta-notice">b</dialog>\n<link href="../static/css/x.css?v=1">'
@@ -1251,9 +2076,19 @@ def self_test():
            '</main><footer class="site-footer">f</footer><script type="application/json" id="i18n">{"b": "RadioFoundry"}</script>'
            '<script type="module" src="../../static/js/tletool.js?v=1"></script></body></html>')
     sat = satellite_page(tle, proj, '1', 'v')
-    assert '<h1>Satellites</h1>' in sat and 'eyebrow' not in sat and 'tools/index.html' not in sat and 'site-header' not in sat
+    assert '<h1>Satellites</h1>' in sat and 'eyebrow' not in sat and 'tools/index.html' not in sat.replace(nav('../../', SAT_PAGE, extra=GITHUB_LINK.format(repo=html.escape(proj['repo'])), keep=True), '') and 'site-header' not in sat
     assert f'id="satellite-tle" data-amsat-api="{SAT_API}" data-pe0sat-api="{SAT_PE0SAT_API}"' in sat
     assert not any(a.startswith(('/', 'http')) for a in (SAT_API, SAT_PE0SAT_API))
+    # the voice page: the shared template in Crucible's shell, with Crucible's head
+    vp = ('<html><head><title>x</title></head><body class="page-tools" data-root="../../" data-home="../../">'
+          '<header class="site-header">nav</header><main><section class="wrap section page-head">\n'
+          '<p class="eyebrow"><a href="../../tools/index.html">Tools</a></p>\n<h1>Voice Prompts</h1>\n<p class="lead">l</p>'
+          '</section><section class="wrap section voice-pack" id="voice-pack"></section>'
+          '</main><footer class="site-footer">f</footer><script type="application/json" id="i18n">{"b": "RadioFoundry"}</script>'
+          '<script type="module" src="../../static/js/voicetool.js?v=1"></script></body></html>')
+    vpage = voice_page(vp, proj, '1', 'v')
+    assert '<h1>Voice prompts</h1>' in vpage and 'eyebrow' not in vpage and 'site-header' not in vpage and CSP in vpage
+    assert f'href="../../{VOICE_PAGE}" aria-current="page"' in vpage and '"Crucible"' in vpage
     # the channel editor: the shared page in Crucible's shell, set for every Crucible radio, with no update offer and
     # no RadioID API; tom-select's stylesheet survives the new head
     ed = ('<html><head><title>x</title><link rel="stylesheet" href="../static/vendor/tom-select/tom-select.default.css"></head>'
@@ -1276,6 +2111,10 @@ def self_test():
     assert 'href="../../crucible/crucible.css?v=1"' in sat and 'class="cx-brand" href="../../"' in sat
     assert '<a href="../../tools/satellite/index.html" aria-current="page">' in sat and sat.count('aria-current="page"') == 1
     assert all(len(x.split()) <= 25 for x in re.split(r'(?<=\.) ', SAT_LEAD))
+    # every page that talks to a radio over USB (an install or update, a TLE write, a voice pack, a channel file) opens
+    # the help page in a new tab, in the band and in the foot, so the work on the radio stays open
+    for label, p in (('update', page), ('satellites', sat), ('voice', vpage), ('codeplug', edp)):
+        assert p.count(f'{HELP_PAGE}"{NEW_TAB}') == (3 if label == 'update' else 2), f'the {label} page keeps its work: help in a new tab'
     with tempfile.TemporaryDirectory() as d:
         out = Path(d)
         (out / 'a').mkdir()
@@ -1350,10 +2189,19 @@ def self_test():
     # the card: one for every offered radio, built from its own words, its backend's steps in their order
     shared = backend_steps()
     assert shared['c7000-stub'][-2:] == ['write', 'done'] and 'codec' in shared['anyroad-dfu'], shared
-    fams = {b: tomllib.loads((ROOT / 'boards' / b / 'board.toml').read_text())['flash']['family'] for b in offered}
-    fake = [{'id': b, 'flash': {'board': b, 'backend': boards.FAMILIES[fams[b]]['web']}} for b in offered]
+    tomls = {b: tomllib.loads((ROOT / 'boards' / b / 'board.toml').read_text()) for b in offered}
+    fams = {b: t['flash']['family'] for b, t in tomls.items()}
+    # a board with variant_of runs as a variant of that radio, as radios.json lists it
+    var_of = {b: t['variant_of'] for b, t in tomls.items() if t.get('variant_of')}
+    fake = [{'id': b, 'flash': {'board': b, 'backend': boards.FAMILIES[fams[b]]['web']},
+             'variants': [{'code': v, 'runs': {'board': v}} for v, p in var_of.items() if p == b]}
+            for b in offered if b not in var_of]
     card = install_card(offered, fake, shared)
     assert sorted(card['radios']) == sorted(r['id'] for r in fake), 'a card for every crucible.toml radio'
+    # the help page: every crucible.toml radio (a variant board under its radio) has its recovery words
+    test_help(proj, [dict(r, maker=tomls[r['id']].get('maker', ''), model=tomls[r['id']].get('model', ''),
+                          name=tomls[r['id']]['name'], order=tomls[r['id']].get('order', 0)) for r in fake])
+    test_matrix(proj)
     def in_order(need, ids):
         it = iter(ids)
         return all(x in it for x in need)
@@ -1385,6 +2233,9 @@ def self_test():
                 raise AssertionError(f'an install.toml with {why} passed')
         (Path(d) / 'b1' / 'install.toml').write_text('need = [{ text = "x" }]\n')
         assert install_card(['b1'], one_radio, shared, d)['radios']['b1']['steps'][-1]['id'] == 'done'
+        # a variant board (another radio's variants[].runs.board) has no card of its own and needs none
+        two = [dict(one_radio[0], variants=[{'code': 'X', 'runs': {'board': 'b1x'}}])]
+        assert list(install_card(['b1', 'b1x'], two, shared, d)['radios']) == ['b1']
         no_backend = [{'id': 'b1', 'flash': {'board': 'b1', 'backend': 'x'}}]
         for boards_, radios_ in ((['b2'], one_radio), (['b1'], no_backend)):
             try:
@@ -1393,15 +2244,26 @@ def self_test():
                 pass
             else:
                 raise AssertionError('a radio without words or a backend passed')
-    home = re.search(r'<section data-screen="home".*?</section>', tpl_real, re.S).group(0)
-    for para in re.findall(r'<(?:p|li|h2)[^>]*>(.*?)</(?:p|li|h2)>', home, re.S):
+    real_front = front_page(tpl_real, proj, [{'name': 'M X', 'maker': 'M', 'model': 'X'}], '1', 'v')
+    front_band = one(r'<nav class="cx-nav".*?</nav>', real_front, 'front band').group(0).count('<a ')
+    assert front_band == len(NAV) + 1, f'the front page band has {front_band} links: one alone on a phone row (#506)'
+    home = re.search(r'<div data-screen="home".*?<!-- /home -->', tpl_real, re.S).group(0)
+    for _, para in re.findall(r'<(p|li|h2|h3)\b[^>]*>(.*?)</\1>', home, re.S):	# \b: not <path>
         for x in sentences(para):
             assert not re.search(banned, x, re.I) and len(x.split()) <= 25, f'front page: {x}'
     assert f'href="{SAT_PAGE}"' in home, 'the front page links the satellite page'
     assert f'href="{EDITOR_PAGE}"' in home, 'the front page links the channel editor'
+    assert f'href="{VOICE_PAGE}"' in home, 'the front page links the voice page'
+    assert f'href="{TRY_PAGE}"' in home, 'the front page links the emulator'
+    assert f'href="{TOOLS_PAGE}#debug-recorder"' in home, 'the front page links the Debug Recorder'
+    test_tools(proj, banned, sentences)
+    trial = try_page((ROOT / 'site' / 'crucible' / 'emulator' / 'index.html').read_text(), proj, '1', 'v')
+    assert trial.count("'wasm-unsafe-eval'") == 1 and "'wasm-unsafe-eval'" not in CSP, 'WebAssembly on the emulator page only'
+    assert 'id="picker"' in trial and 'crucible/emulator.css' in trial and TERMS_FIRST[:20] not in trial
     assert 'href="update.html#backup"' in home and 'href="update.html#restore"' in home, 'the front page links backup and restore'
     assert not re.search(banned, EDITOR_LEAD, re.I) and all(len(x.split()) <= 25 for x in sentences(EDITOR_LEAD))
     assert not re.search(banned, SAT_LEAD, re.I)
+    assert not re.search(banned, VOICE_LEAD, re.I) and all(len(x.split()) <= 25 for x in sentences(VOICE_LEAD))
     for v in [*WORDS.values(), *(w for p in CARD_PAGE.values() for w in p.values())]:
         assert not re.search(banned, v, re.I), v
         assert all(len(x.split()) <= 25 for x in sentences(v)), f'too long: {v}'
@@ -1485,7 +2347,7 @@ def self_test():
         else:
             raise AssertionError(f'bad post accepted: {name} {text!r}')
     item = news_html([good], 'https://github.com/o/r', lambda b: '<p>' + html.escape(b) + '</p>')[0]
-    assert 'id="news-2026-01-02-a-b"' in item and 'href="#news-2026-01-02-a-b"' in item and '2 January 2026' in item
+    assert 'id="news-2026-01-02-a-b"' in item and 'href="#news-2026-01-02-a-b"' in item and '2 Jan 2026' in item
     assert 'href="https://github.com/o/r/releases/tag/crucible-x-1"' in item
     try:
         render = markdown_renderer()
@@ -1510,7 +2372,7 @@ def self_test():
         raise AssertionError('a title over 10 words after the radio name passed')
     front = front_page('{{news}}|{{news_more}}', proj, radios, '1', 'v', item, '<button>')
     assert front == item + '|<button>'
-    print('crucible site: package checks, index, page shell, front page, news checks passed')
+    print('crucible site: package checks, index, voice packs, page shell, front page, news checks passed')
 
 
 def main():

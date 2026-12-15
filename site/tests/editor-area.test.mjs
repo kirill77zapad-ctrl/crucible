@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Exercise the editor's load/write preparation without a DOM or connected radio.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -8,6 +9,8 @@ import { runInNewContext } from "node:vm";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, newChannel } from "../static/js/codeplug/model.js";
 import { newSystem, setKind } from "../static/js/codeplug/channelmodes.js";
+import { usableUid } from "../static/js/editor/identity.js";
+import { partTexts } from "../static/js/editor/writeparts.js";
 import { areaForWrite, decodeArea, putKeys } from "../static/js/codeplug/kv.js";
 
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
@@ -28,7 +31,7 @@ function fixture() {
 }
 function send(base, radio, fromRadio) {
 	const c = { image: radio }, S = { conn: c, history: { reset() {} } };
-	const ctx = { S, c, model: decode(base), file: encode(decode(base)), areaForWrite, refresh() {}, draftSoon() {} };
+	const ctx = { S, c, model: decode(base), file: encode(decode(base)), areaForWrite, partTexts, refresh() {}, draftSoon() {} };
 	runInNewContext(load + `load(model, "test", {fromRadio: ${fromRadio}});` + prepare, ctx);
 	return ctx;
 }
@@ -65,7 +68,7 @@ test("opening a replacement file replaces the previous system's transmit permiss
 test("a changed or unidentified radio clears the merge association", async () => {
 	const S = { areaSource: {} }, c = { image: {}, uid: "old", transport: { async who() { return "new"; } } };
 	const code = app.slice(app.indexOf("async function onLine("), app.indexOf("// The offer to convert a format N"));
-	await runInNewContext(code + "onLine(c)", { S, c, sizedRadio() {}, diag: { note() {} } });
+	await runInNewContext(code + "onLine(c)", { S, c, usableUid, sizedRadio() {}, diag: { note() {} } });
 	assert.equal(S.areaSource, null);
 });
 

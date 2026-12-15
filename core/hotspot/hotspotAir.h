@@ -41,6 +41,7 @@
 #else
 #define HOTSPOT_AIR_RING_BYTES	768
 #endif
+#define HOTSPOT_AIR_ENTRY_MAX	64	// the longest entry a mode's net_put builds (D-STAR: a header in four 13-byte slots)
 #define HOTSPOT_AIR_RX_BYTES	64	// the receive state a mode keeps in the lent memory (its hooks' context)
 #define HOTSPOT_AIR_MODES	4	// table entries hotspot_air_register takes
 #define HOTSPOT_AIR_SPACE_MARGIN 2	// frames the host may have written while our status was on its way
@@ -74,6 +75,22 @@ typedef struct {
 	bool (*needs_fill)(const uint8_t *f);	// (air) a fill frame goes before f unless one did (M17: an LSF)
 	bool (*is_fill)(const uint8_t *f);	// (air) f counts as fill (the host sent one)
 	bool (*is_end)(const uint8_t *f);	// (host, air) f ends a transmission (M17: EoT)
+	// Optional, for a mode whose host commands differ in length or whose entries need expanding for the air (D-STAR).
+	// NULL: each command carries 00 and frame_bytes, takes one ring slot and goes out as it is. With them, a ring slot
+	// is frame_bytes long and an entry one or more slots; the space a host reads counts slots
+	uint16_t piece_syms;		// the framer's buffer and a fill frame, in symbols (0: air->frame_syms)
+	uint8_t (*net_slots)(uint8_t cmd, uint8_t len);	// (host) the slots a command of len payload bytes takes, 0: wrong length
+	// (host) Its entry (net_slots * frame_bytes bytes) from the payload; false: refused (NAK 5)
+	bool (*net_put)(uint8_t cmd, const uint8_t *p, uint8_t len, uint8_t *entry);
+	uint8_t (*entry_slots)(const uint8_t *first);	// (host, air) the slots of the entry that starts with this slot
+	// (air) The entry's symbols, in the mode's own memory, and their count (0: nothing goes on air). Its slot k is at
+	// ring + ((first + k) & mask) * frame_bytes. They stay valid until the next call
+	const uint8_t *(*to_air)(const uint8_t *ring, uint8_t first, uint8_t mask, uint16_t *n);
+	bool (*usable)(void);		// (any task) optional, no side effect: the mode can run (D-STAR: memory it borrows)
+	void (*session_begin)(void);	// (host) optional: a session is about to open
+	// (provider) optional: a fill frame's symbols, written over the fill bytes (D-STAR: a silence frame in the
+	// superframe's sequence, so a gap mid-call keeps the data sync's count)
+	void (*fill_build)(uint8_t *syms);
 	// Receive
 	bool (*rx_call)(const void *rx);	// (host) a call is being heard: carrier detect, M17's lock
 	// The screen and the debug link (host link task), all optional
@@ -108,6 +125,9 @@ void hotspot_air_set_uplink(bool on);
 uint8_t hotspot_air_net_frame(const hotspot_air_mode_t *m, const uint8_t *frame, uint32_t now_ms);
 // mmdvm.c: an accepted SET_CONFIG's payload for each registered mode's config hook, before air_select
 void hotspot_air_config(const uint8_t *p, uint8_t len);
+// A command's payload from the host for mode m: with net_slots, its entry; else 00 and frame_bytes. As
+// hotspot_air_net_frame
+uint8_t hotspot_air_net_cmd(const hotspot_air_mode_t *m, uint8_t cmd, const uint8_t *p, uint8_t len, uint32_t now_ms);
 // SET_MODE idle: nothing new goes out, a transmission ends after the frame on air, the rest is dropped
 void hotspot_air_net_idle(void);
 
@@ -122,6 +142,9 @@ bool hotspot_air_tx_overflow(void);	// sticky until read: a host frame was refus
 // (air) A frame heard, up to the host: cmd, then the flag byte, the frame (frame_bytes) and the RSSI; frame NULL: the
 // command alone (an end, a loss)
 void hotspot_air_up(uint8_t cmd, uint8_t flag, const uint8_t *frame, int16_t rssi_dbm);
+// (air) The same for a mode whose payloads have no flag byte and differ in length (D-STAR): cmd, len bytes of data,
+// and the RSSI when rssi says so
+void hotspot_air_up_raw(uint8_t cmd, const uint8_t *data, uint8_t len, bool rssi, int16_t rssi_dbm);
 
 // ---- Counters (since boot, every mode), for tests and the debug link ----
 typedef struct {

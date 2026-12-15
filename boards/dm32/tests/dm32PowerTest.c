@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DM-32UV's power levels (power_levels.h, hardware-dm32.md 11.4): the drives they give on the rows of the radio
 // they were set on, the floor over the band, their order on any rows, the scaling with a radio's own rows, the
 // uncalibrated fallback, and the PA ramps
@@ -11,19 +12,17 @@ static int failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
-// The held rows at 440 and 155 MHz of the radio the levels were measured on, and the drives there for 500 mW, 1 W,
-// 2.5 W, 5 W and the top (8 W / 9 W)
+// The held rows at 440 and 155 MHz of the radio the levels were measured on.
 static void test_measured(void)
 {
-	static const bf_cal_power_points_t uhf = { .low = 1389, .mid = 1981, .high = 2912 };
-	static const bf_cal_power_points_t vhf = { .low = 1360, .mid = 1840, .high = 3024 };
-	static const uint16_t want_uhf[DM32_POWER_LEVELS] = { 1076, 1217, 1639, 2196, 2912 };
-	static const uint16_t want_vhf[DM32_POWER_LEVELS] = { 946, 1064, 1419, 1833, 3024 };
+	const bf_cal_power_points_t uhf = { .low = 1389, .mid = 1981, .high = 2912 };
+	const bf_cal_power_points_t vhf = { .low = 1360, .mid = 1840, .high = 3024 };
+	const uint16_t want_uhf[] = { 1389, 1389, 1981, 2912, 2912 };
+	const uint16_t want_vhf[] = { 1360, 1360, 1840, 3024, 3024 };
 	for (uint8_t l = 0; l < DM32_POWER_LEVELS; l++) {
 		CHECK(dm32_level_drive(&uhf, 440000000u, l) == want_uhf[l]);
 		CHECK(dm32_level_drive(&vhf, 155000000u, l) == want_vhf[l]);
 	}
-	// Past the last level: the top
 	CHECK(dm32_level_drive(&uhf, 440000000u, DM32_POWER_LEVELS) == 2912);
 }
 
@@ -42,9 +41,7 @@ static void test_floor(void)
 	};
 	for (unsigned i = 0; i < sizeof m / sizeof m[0]; i++) {
 		uint16_t fl = dm32_floor_drive(&m[i].rows, m[i].hz);
-		uint16_t one = dm32_level_drive(&m[i].rows, m[i].hz, 1), two = dm32_level_drive(&m[i].rows, m[i].hz, 2);
-		CHECK(fl > m[i].on + 60u && fl < one);
-		CHECK(3u * (one - fl) >= two - one - 2u && 3u * (one - fl) <= two - one + 2u);
+		CHECK(fl > m[i].on + 60u && fl < m[i].rows.low);
 		uint16_t knee = dm32_knee_drive(fl);
 		CHECK(dm32_ramp_start(fl, knee, DM32_UP_START_PCT) <= m[i].on);
 		CHECK(dm32_ramp_start(fl, knee, DM32_DOWN_END_PCT) < m[i].on);
@@ -68,7 +65,7 @@ static void set_rows(uint8_t uhf_low, uint8_t uhf_mid, uint8_t uhf_high, uint8_t
 	bf_cal_set_image(img, true);
 }
 
-// On any radio's rows: the levels rise and the top is the high row
+// Both endpoints follow adjacent presets and the three normal presets follow the interpolated rows.
 static void test_order(void)
 {
 	static const uint32_t hz[] = { 136000000u, 146000000u, 174000000u, 400000000u, 445000000u, 449900000u,
@@ -77,16 +74,11 @@ static void test_order(void)
 	for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) {
 		bf_cal_power_points_t p;
 		CHECK(bf_cal_power_held(hz[i], &p));
-		for (uint8_t l = 1; l < DM32_POWER_LEVELS; l++) {
-			CHECK(dm32_level_drive(&p, hz[i], l) > dm32_level_drive(&p, hz[i], (uint8_t)(l - 1u)));
-		}
-		CHECK(dm32_level_drive(&p, hz[i], DM32_POWER_LEVELS - 1u) == p.high);
-	}
-	// Weak rows (a high row of 2000 at 400 MHz puts 1 W at 836): the levels still rise
-	bf_cal_power_points_t weak = { .low = 900, .mid = 1300, .high = 2000 };
-	for (uint8_t l = 1; l < DM32_POWER_LEVELS; l++) {
-		CHECK(dm32_level_drive(&weak, 400000000u, l) > dm32_level_drive(&weak, 400000000u, (uint8_t)(l - 1u)));
-		CHECK(dm32_level_drive(&weak, 155000000u, l) > dm32_level_drive(&weak, 155000000u, (uint8_t)(l - 1u)));
+		CHECK(dm32_level_drive_at(hz[i], 0) == p.low);
+		CHECK(dm32_level_drive_at(hz[i], 1) == p.low);
+		CHECK(dm32_level_drive_at(hz[i], 2) == p.mid);
+		CHECK(dm32_level_drive_at(hz[i], 3) == p.high);
+		CHECK(dm32_level_drive_at(hz[i], 4) == p.high);
 	}
 }
 
@@ -164,8 +156,7 @@ static void test_ramp(void)
 	CHECK(DM32_DMR_OFF_AFTER_US + DM32_DMR_FALL_US <= 1200u);
 }
 
-// Without calibration: 500 mW and 1 W are the measured radio's, the levels over them the fallback
-// (1408), and the levels still rise or stay
+// Missing rows use bounded fallback drives. The ramp keeps its own reference.
 static void test_uncalibrated(void)
 {
 	static const uint8_t none[BF_CAL_LEN];
@@ -173,7 +164,7 @@ static void test_uncalibrated(void)
 	static const uint32_t hz[] = { 136000000u, 146000000u, 155000000u, 174000000u, 400025000u, 440000000u,
 				       479975000u };
 	for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) {
-		CHECK(dm32_level_drive_at(hz[i], 0) < dm32_level_drive_at(hz[i], 1));
+		CHECK(dm32_level_drive_at(hz[i], 0) == dm32_level_drive_at(hz[i], 1));
 		for (uint8_t l = 1; l < DM32_POWER_LEVELS; l++) {
 			CHECK(dm32_level_drive_at(hz[i], l) >= dm32_level_drive_at(hz[i], (uint8_t)(l - 1u)));
 			CHECK(dm32_level_drive_at(hz[i], l) <= 1408);
@@ -183,14 +174,20 @@ static void test_uncalibrated(void)
 		}
 	}
 	CHECK(dm32_level_drive_at(440000000u, 1) == 1217 && dm32_level_drive_at(155000000u, 1) == 1064);
-	CHECK(dm32_level_drive_at(440000000u, 0) == 1076 && dm32_level_drive_at(155000000u, 0) == 946);
+	CHECK(dm32_ramp_drive_at(440000000u) == 1076 && dm32_ramp_drive_at(155000000u) == 946);
 	// A valid image without UHF rows: the UHF levels are the uncalibrated ones, never a dark 0
 	uint8_t img[BF_CAL_LEN];
 	memset(img, 0, sizeof img);
 	memset(&img[0xD0], 90, 15);
 	bf_cal_set_image(img, true);
-	CHECK(dm32_level_drive_at(440000000u, 0) == 1076 && dm32_level_drive_at(440000000u, 4) == 1408);
-	CHECK(dm32_level_drive_at(155000000u, 0) > 0u);
+	CHECK(dm32_level_drive_at(440000000u, 0) == 1217 && dm32_level_drive_at(440000000u, 4) == 1408);
+	CHECK(dm32_level_drive_at(155000000u, 0) == 90u * 16u);
+	// A missing Mid row does not erase the calibrated Low or High.
+	memset(&img[0xD5], 0, 5);
+	bf_cal_set_image(img, true);
+	CHECK(dm32_level_drive_at(155000000u, 1) == 90u * 16u);
+	CHECK(dm32_level_drive_at(155000000u, 2) == BF_CAL_FALLBACK_DAC);
+	CHECK(dm32_level_drive_at(155000000u, 3) == 90u * 16u);
 }
 
 int main(void)

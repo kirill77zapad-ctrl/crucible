@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The radio is up and the debug link works: version and features, screenshot geometry, no stalls, error replies."""
 import struct
 import time
@@ -7,6 +8,12 @@ import time
 import pytest
 
 from rfoundry_hil import DebugLinkError, as_int
+from rfoundry_debug import DETOUR, DMRIP, ST_BAD_ARG, VIEW_SECTIONS
+from rfoundry_debug import PING, UNUSED_COMMAND, frame
+
+
+# The section map is shared by released views 6, 7 and 8 (debuglink.md 3.7).
+SUPPORTED_VIEW_VERSIONS = ("6", "7", "8")
 
 
 @pytest.mark.feature("debuglink")
@@ -61,11 +68,52 @@ def test_view_sections(radio):
     v = radio.view()
     for k in ("view", "state", "rx_hz", "ch.name", "dmr.built", "hostlink", "ui.screen", "input.idle_ms"):
         assert k in v, k
-    # View 6: the power keys moved from the core section to power (debuglink.md 3.7)
-    assert v["view"] == "6"
-    # The core section fits one reply: a cut one drops its last keys (hotspot, hs_power, serial) without an error
+    version = radio.version()["view"]
+    assert v["view"] == version
+    # View 8 (RadioFoundry's 7): bands moved from the core section to board.bands (debuglink.md 3.7)
+    if int(version) >= 8:
+        assert "bands" not in radio.core() and radio.link.view(["board"]).get("board.bands"), "board.bands"
+    # Extra diagnostics can fill the core reply before the final serial key. The firmware marks a short reply.
     core = radio.core()
-    assert core.get("truncated") != "1" and "serial" in core, core
+    assert core.get("view") == version and "state" in core and "rx_hz" in core, core
+    if "truncated" in core:
+        assert core["truncated"] == "1" and "serial" not in core, core
+    else:
+        assert "serial" in core, core
+
+
+@pytest.mark.feature("debuglink")
+def test_view_wire_map(radio):
+    version = radio.version()["view"]
+    assert version in SUPPORTED_VIEW_VERSIONS
+    views = []
+    for section, name in enumerate(VIEW_SECTIONS):
+        _, nxt, view = radio.link.view_section(section)
+        assert nxt == (section + 1 if section + 1 < len(VIEW_SECTIONS) else 0xFF)
+        assert view["section"] == name, (section, view)
+        views.append(view)
+    with pytest.raises(DebugLinkError) as exc:
+        radio.link.view_section(len(VIEW_SECTIONS))
+    assert exc.value.status == ST_BAD_ARG
+    assert views[0]["view"] == version
+
+    for section, key in ((37, "p25t.built"), (46, "vprompt.built"), (47, "hsair.built")):
+        assert views[section][key] in ("0", "1")
+        if views[section][key] == "0":
+            assert views[section] == {"section": VIEW_SECTIONS[section], key: "0"}
+    if int(views[12].get("roam.sites", 0)) <= 16:
+        assert views[49] == {"section": "roam_extra"}
+    # VERSION can omit DEBUGLINK_DMRIP, so confirm the transport through its registered view and opcodes.
+    if views[48]["dmrip.built"] == "0":
+        assert views[48] == {"section": "dmrip", "dmrip.built": "0"}
+        for cmd, status_op in ((DMRIP, 0), (DETOUR, 4)):
+            with pytest.raises(DebugLinkError) as exc:
+                radio.link.request(cmd, bytes([status_op]))
+            assert exc.value.status == 1  # unknown command
+    else:
+        assert views[48]["dmrip.built"] == "1" and "dmrip.port" in views[48]
+        radio.link.request(DMRIP, b"\x00")  # STATUS
+        radio.link.request(DETOUR, b"\x04")  # STATUS
 
 
 @pytest.mark.feature("debuglink")
@@ -93,11 +141,10 @@ def test_log_readable(radio):
 @pytest.mark.feature("debuglink")
 def test_unknown_command_and_bad_crc(radio):
     with pytest.raises(DebugLinkError) as e:
-        radio.link.request(0x7E)
+        radio.link.request(UNUSED_COMMAND)
     assert e.value.status == 1
     # A frame with a broken CRC gets an error frame (command 0xFF, status 5)
-    from rfoundry_debug import frame
-    f = bytearray(frame(0x01, 0x33, b"x"))
+    f = bytearray(frame(PING, 0x33, b"x"))
     f[-1] ^= 0xFF
     radio.link.s.write(bytes(f))
     r = radio.link._read_frame(time.monotonic() + 1.0)

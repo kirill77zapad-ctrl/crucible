@@ -92,6 +92,18 @@ enum { STUB_METHOD_RAW = 0, STUB_METHOD_LZ4 = 1, STUB_METHOD_BLANK = 2 };
 #define STUB_HELLO_CONFIGURED	0x80u
 
 // `count` sectors of `size` bytes each, one run of the sector map
+// STUBENG_COMPACT (the STM32F4 stub, whose image must stay within 8 KB): a target whose external memory is always
+// writable and whose sector map has at most 256 sectors. It drops the read-only external memory checks and the
+// two-byte sector number of ERASE
+#ifndef STUBENG_COMPACT
+#define STUBENG_COMPACT 0
+#endif
+// STUBENG_ESCAPE: the ESCAPE op (protocol 7). 0 for a stub whose transport never escapes and whose HELLO reports an
+// older protocol, so no host sends it (the GD32F30x stub, which must stay within 8 KB): ESCAPE then answers BADOP
+#ifndef STUBENG_ESCAPE
+#define STUBENG_ESCAPE 1
+#endif
+
 typedef struct {
 	uint32_t size;
 	uint16_t count;
@@ -138,8 +150,9 @@ typedef struct {
 	bool (*program)(void *ctx, uint32_t addr, const uint32_t *words, uint32_t n);
 	// Called after the RESET reply has been sent; does not return on the target
 	void (*reset)(void *ctx);
-	// The external SPI flash (NULL where the target has none): read, erase one 4 KB sector, program bytes inside one
-	// sector (checked erased); false on a chip that stays busy or doesn't answer
+	// The external memory (NULL where the target has none): an SPI NOR flash, or an SPI NAND's main areas as one
+	// linear space. Read, erase one 4 KB sector, program bytes inside one sector (checked erased); false on a chip
+	// that stays busy or doesn't answer. xerase and xprogram NULL: read only (XERASE, XPROGRAM answer BADOP)
 	bool (*xread)(void *ctx, uint32_t addr, void *dst, uint32_t n);
 	bool (*xerase)(void *ctx, uint32_t addr);
 	bool (*xprogram)(void *ctx, uint32_t addr, const uint8_t *data, uint32_t n);

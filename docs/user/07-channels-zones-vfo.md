@@ -195,7 +195,9 @@ second for the next character; another key, or a pause, moves on. **1** types pu
 and 1), **0** a space, 0, `+`, `#` and `*`. The title shows the mode.
 
 **#** switches the mode: ABC (capitals, the start), then 123 (each key types its digit), then abc (lower case), then
-back to ABC. Holding a digit key types the digit in any mode. **Back** deletes the last character (**\*** does too).
+back to ABC. Holding a digit key types the digit in any mode. **Back** deletes the last character (**\*** does too;
+on a radio whose microphone uses **\*** as the space bar it types a space and holding it deletes, and **0** starts at
+`+` (`+`, 0, `#`, `*`): [radio notes](23-radios.md)).
 **OK** keeps the name. To leave without changing it, press **Back** until the field is empty and once more. Names hold
 up to 16 characters.
 
@@ -220,6 +222,18 @@ Editor): then it is saved in the channel.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
+## Talkaround and Repeater Reverse
+
+Assign **Talkaround** or **Repeater reverse** in [Settings > Keys](17-settings.md#keys-key-4).
+Talkaround transmits on the repeater output so nearby stations can hear you directly. It works on
+saved FM and conventional DMR repeater channels. Repeater Reverse swaps the input and output
+frequencies and tones on a saved FM repeater channel.
+
+Home shows **DIR** or **RVS** when there is room. Press the same button again, use **Back** on
+Home, or change channels to return to the stored settings. Stop scan or dual watch before using
+either function. An ordinary channel save keeps the stored repeater pair. **Copy to VFO** and
+**New from current** take the frequencies and tones in use.
+
 ## The VFO
 
 The VFO is an FM VFO or, on a radio with DMR, a DMR VFO. It keeps its mode like its frequency. Everything you change in
@@ -237,6 +251,21 @@ zone you came from: **VFO/Channel** goes back to it, and **Next zone** goes on t
 
 <img src="../ux/screens/160x120i5/home_vfo.png" width="200" alt="Home in the VFO">
 
+### Find the mode of a signal
+
+**Tools > Identify signal** finds which digital mode a signal on the VFO's frequency uses. Your radio may not have it
+([feature matrix](../feature-matrix.md), `MODE_SEARCH`).
+
+1. In the VFO, with scan and dual watch off, type the frequency.
+2. Open **Tools > Identify signal** and press **OK** on **Start search** while a station transmits. The screen shows the
+   mode it tries.
+3. When it finds the mode, it shows the mode and the code it heard, for example "DMR CC 1 TS 2" or "P25 NAC 293".
+4. To keep the mode, press **OK** on **Use on VFO**. For DMR this sets the color code and timeslot too. Set any other
+   code yourself.
+
+The search stops after 30 seconds with "Not identified" when it finds no mode. The radio only listens: **PTT** ends
+the search and doesn't transmit. **BACK** ends it too, and the VFO is as it was.
+
 ### Copy a channel to the VFO
 
 To start from a channel, press **\***, **4** ("To VFO") on it. The channel's settings become the VFO's and Home shows
@@ -245,18 +274,24 @@ key "Copy to VFO", on a press or a hold.
 
 | Copied | Notes |
 |---|---|
-| RX and TX frequency | A repeater's offset stays until you step the frequency |
+| RX and TX frequency | A repeater's offset stays while both frequencies still fit when you tune within the band |
 | Mode, bandwidth, power | Power stays "default" if the channel's is |
 | Tones (FM) | CTCSS or DCS, RX and TX |
 | Color code, timeslot, talk target (DMR) | The talk target is the contact's ID, as a group or private call. A channel with no contact gives what it would send now |
+| DMR AES | The VFO uses the same stored key reference |
+| P25 | RX and TX NAC, talk target, unit ID and talkaround |
+| NXDN | Rate, RX and TX RAN, talk target, unit ID and scrambler settings |
+| YSF | Voice mode, RX and TX DGID and deviation |
+| M17 | CAN, destination and digital monitor setting |
+| Receive only | The VFO keeps the channel's transmit restriction |
 
 - The VFO gets what is in effect now, so a temporary change you made on the channel (a bandwidth, a power level, a
   talk target) is copied too.
 - The channel stays as it was. The VFO keeps the values like its other settings, also after a restart.
-- Not copied: the RX group list, the privacy key, roaming, the data and emergency settings, and the squelch level.
-  The VFO uses the radio's own values for these.
-- A channel the VFO can't hold is refused with a short message and nothing changes: a DMR channel on a radio build
-  whose VFO is FM only (or the other way round), or a frequency outside the radio's bands.
+- DMR RX group lists, roaming, data and emergency settings stay with the channel. The VFO uses the radio-wide basic
+  privacy key and squelch level.
+- A toast gives the reason if the radio cannot copy the channel. It may be outside the radio's bands, use an
+  unavailable mode or follow a trunked system.
 - In the VFO the same key says "Already in VFO".
 
 ### Typing a frequency
@@ -383,7 +418,7 @@ silent.
 
 ### P25 trunked channels
 
-On a radio that runs P25 trunking, a channel can belong to a P25 trunked system (Phase 1 voice channels). The system
+On a radio that runs P25 trunking, a channel can belong to a P25 trunked system. The system
 (its control channels, its identity, your unit ID) and its channels (one talkgroup each) come from a codeplug written
 on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A new system is listen only. The channel's settings show "P25T" as the mode.
 
@@ -395,6 +430,7 @@ The configured system identity still has to match; receive-only operation never 
 | Finding system | Trying the system's control channels in turn |
 | RX only | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroup |
 | Following TG 201 | On the voice channel of a call. It goes back to the control channel when the call ends |
+| Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, that this radio can't play, because its firmware is built without Phase 2, the radio model can't receive Phase 2, or the voice channel doesn't carry two calls side by side. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
 | Registering | Transmit is on: registering with the system and joining the talkgroup |
 | TG 201 | Registered. PTT asks the system for a voice channel |
@@ -410,8 +446,8 @@ The configured system identity still has to match; receive-only operation never 
 - A system whose control messages fail their checksum is heard with the channel's **Accept Invalid CRC** on
   ([Accept invalid CRC](09-dmr.md#accept-invalid-crc)).
 - Calls to one unit and emergency are not there yet.
-- Phase 2 (TDMA) voice channels are not followed, and are unlikely ever to be: the radios' RF transceiver components
-  can't send or receive Phase 2's modulation (H-CPM, H-DQPSK).
+- Calls on Phase 2 (TDMA) voice channels are followed and played, on radios whose firmware includes Phase 2
+  ([feature matrix](../feature-matrix.md)). The radio transmits on Phase 1 voice channels only.
 - Scan skips these channels and dual watch doesn't take them: a trunked channel follows its system instead.
 - Explicit network/site status acquisition has also been checked on a live system in receive-only mode.
 - The editor treats a system with a blocked network ID as listen only as soon as its WACN or system ID is typed. A
@@ -490,13 +526,22 @@ and room nodes hear it as they hear a commercial portable.
   played. Calls heard go into
   **Recent** with the callsign and DG-ID, and while idle Home shows the last one ("N1ABC", "DG-ID 12 11s ago"). Your
   own callsign coming back from a hotspot is left out.
+- When a caller's radio sends its position (DN and V/D mode 1), the call shows how far away it is and in which
+  direction, for example "3.2 km NE". When the radio doesn't know your own position
+  ([Position](17-settings.md#position)), it shows the caller's coordinates.
+- **Send your position**: turn on **Settings > Location > Send in YSF calls**. Your position then goes out in your DN
+  and V/D mode 1 calls, for other YSF radios to show. A gateway that hears it may pass it on to APRS, where anyone can
+  see it. It is off until you turn it on, and off again after every firmware update.
 - **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel. A
   room data transmission from a repeater shows its callsign and "Data" and goes into Recent.
 - **DG-ID**: quick settings tile **8**, or the first row of the Rooms page (# on Home). Type two digits or step with
-  Up/Down, **OK** sets it for receive and transmit (00 hears every DG-ID). In the VFO it stays until the radio is
+  Up/Down, **OK** sets it for receive and transmit (00 hears every DG-ID; any other DG-ID also hears calls sent with
+  DG-ID 00 or 127). In the VFO it stays until the radio is
   switched off; on a stored channel it lasts until you change channel. To keep a channel's DG-ID, set it in the
   channel editor.
+  To step it with one key, set a key to **DG-ID up** or **DG-ID down** in Settings > Keys: each press changes it by
+  one, from 99 to 00 and from 00 to 99, and shows the new DG-ID.
 - **DN or VW for now**: quick settings tile **6** shows the voice mode PTT sends. **OK** switches between DN and VW.
   In the VFO the choice is kept, as in Settings. On a stored channel it lasts until you press it again, change
   channel or switch the radio off (dual watch keeps it); the channel itself isn't changed. DN is the default: every YSF radio hears it. On a
@@ -506,8 +551,7 @@ and room nodes hear it as they hear a commercial portable.
   the repeater or the other radios are set to it. Both are kept when the radio is switched off, and apply to the VFO and
   to channels in YSF for now. A stored YSF channel keeps its own.
 
-Not in this first version: Group Monitor, sending
-your position, and a repeater's news (voice messages, pictures). They are planned for later.
+Not in this version: Group Monitor, and a repeater's news (voice messages, pictures).
 
 ### YSF channels
 
@@ -530,7 +574,7 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID, and save. A 
 
 On a YSF channel, the radio talks to the room node it hears (a repeater or a gateway linked to a room
 network): it asks the node where it is, connects it to a room, disconnects it, and lists the rooms. Open it from
-**Tools > Rooms** (key **0** in Tools), with **#** on Home or quick settings tile **3** on a YSF channel, or from a key set to **Rooms**
+**Tools > Rooms** (**OK**, **6**, **9**, **1**), with **#** on Home or quick settings tile **3** on a YSF channel, or from a key set to **Rooms**
 (Settings > Keys).
 
 | Row | What it does |
@@ -595,7 +639,7 @@ of Icom Incorporated.
 - **Home** shows "D-STAR" and an RX only chip. During a call it shows the caller and whom the call is for ("N1ABC >
   CQCQCQ") and the caller's text message.
 - **The call screen** shows UR at the top, the caller large, the caller's suffix and the repeater ("/ID52 via W1AW B")
-  or Direct, and the message. With **D-PRS position** on, it also shows the caller's grid square.
+  or Direct, and the message. With **Show D-PRS** on, it also shows the caller's grid square.
 - **Dual watch** names the caller of a D-STAR call.
 - Quick tiles 3 (tone) and 8 (width) say "FM only: this is D-STAR"; 6 (monitor) works.
 - Your callsign, suffix and D-PRS setting are in **Settings > My radio** ([Settings](17-settings.md)).

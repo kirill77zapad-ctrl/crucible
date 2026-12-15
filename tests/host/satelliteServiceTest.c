@@ -509,6 +509,64 @@ static void test_reopen_while_tracking_keeps_session(void)
 	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_RUNNING && service.scan_start_ms == now_ms);
 }
 
+// The tracked satellite from before one pass to before the one after: the maximum the live view gives while the
+// satellite is down and its pass is wholly predicted is that coming pass's, and it goes with the pass
+static void test_live_view_maximum(void)
+{
+	satellite_service_t service;
+	satellite_service_update_t update = { 0 };
+	satellite_service_channel_t channel = { .channel_number = 1u };
+	satellite_service_live_view_t live;
+	installed_count = 1u;
+	summary_available = record_available = fix_available = time_available = true;
+	clock_offset_s = 0;
+	satellite_service_init(&service);
+	uint32_t now_ms = 1000u;
+	satellite_service_tracking_request(&service, true, 0u, now_ms, &channel, &update);
+	satellite_service_live_view(&service, &live);
+	CHECK(!live.pass_valid);	// nothing predicted yet
+	uint16_t promised = 0u, at_rise = 0u, peak = 0u, maxima[2] = { 0 };
+	unsigned passes = 0u, partial = 0u;
+	bool up = false;
+	for (uint32_t second = 0u; second < 12u * 3600u && passes < 2u; second += 5u) {
+		clock_offset_s = second;
+		now_ms += 5000u;
+		for (uint32_t i = 0u; i < 100u; i++) {	// the prediction's steps, as the radio task runs them
+			(void)satellite_service_tick(&service, now_ms + i * 9u, &channel, &update);
+			satellite_service_live_view(&service, &live);
+			// A pass under way or over is never a coming one
+			CHECK(!live.pass_valid || live.aos_in_s != 0u || live.pass_visible_now ||
+			      live.elevation_tenths > -50);
+			if (live.pass_valid && !live.pass_los_known)
+				partial++;
+			// The screen's own condition (ui_satellite.c)
+			if (update.status == SATELLITE_TRACKING_BELOW_HORIZON && live.pass_valid && live.pass_los_known &&
+			    live.aos_in_s != 0u && !live.pass_horizon_clipped)
+				promised = live.maximum_elevation_tenths;
+		}
+		bool visible = update.status == SATELLITE_TRACKING_VISIBLE;
+		if (visible && !up)
+			at_rise = promised;
+		if (visible && live.elevation_tenths > (int16_t)peak)
+			peak = (uint16_t)live.elevation_tenths;
+		if (up && !visible) {
+			CHECK(at_rise != 0u && peak + 5u >= at_rise && peak <= at_rise + 5u);
+			maxima[passes++] = at_rise;
+			peak = 0u;
+		}
+		up = visible;
+	}
+	CHECK(passes == 2u && maxima[0] != maxima[1] && partial != 0u);
+	// The position goes: no pass, so no maximum
+	fix_available = false;
+	now_ms += 5000u;
+	CHECK(satellite_service_tick(&service, now_ms, &channel, &update) && update.status == SATELLITE_TRACKING_UNAVAILABLE);
+	satellite_service_live_view(&service, &live);
+	CHECK(!live.pass_valid && live.maximum_elevation_tenths == 0u);
+	fix_available = true;
+	clock_offset_s = 0;
+}
+
 int main(void)
 {
 	satellite_service_set_lock(set_service_locked);
@@ -523,6 +581,7 @@ int main(void)
 	test_list_keeps_rank_and_record_index_together();
 	test_reopen_predicts_again();
 	test_reopen_while_tracking_keeps_session();
+	test_live_view_maximum();
 	if (failures != 0) {
 		printf("satelliteServiceTest FAILED (%d checks, %d failures)\n", checks, failures);
 		return 1;

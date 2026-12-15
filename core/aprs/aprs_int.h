@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Inside the APRS engine: what aprs.c (the engine: settings, beacon triggers, the view) and aprs_ax25.c (everything
 // AX.25: frames, AFSK jobs, messages, KISS, receive; CONFIG_APRS_AFSK) share. One state block, aprs_s: the radio task
 // changes it in aprs_tick / aprs_rf_* / aprs_rx_*, other tasks through the any-task calls; every access is under
@@ -17,9 +18,16 @@
 #include "aprs/afsk.h"
 
 #define QUEUE_LEN	2		// frames waiting for the air
-#define QUEUE_HDR	4u		// each frame in the pool: length (16 bits), kind, tries, then the frame
+#define QUEUE_HDR	4u		// each frame in the pool: length (16 bits), kind (a message of ours: its
+					// place in sent + 1 in the top half), tries, then the frame
 #define QUEUE_POOL	(2u * QUEUE_HDR + AX25_FRAME_MAX + 144u)	// the longest frame, then one of ours: a message
 					// with a 3-hop path is 121 B
+// aprs_state_t.sent[].state
+#define SENT_F_ACK	0x01u		// asked for an ack
+#define SENT_F_AIRED	0x02u		// a transmission of it was finished
+#define SENT_F_ACKED	0x04u
+#define SENT_F_REJECTED	0x08u
+#define SENT_F_REPLACED	0x10u
 #define TONES_BYTES	512		// one transmission: preamble, frames, tail (4096 symbols, 3.4 s)
 #if CONFIG_APRS_RX
 #define OUT_RING	512		// frames for the host: received frames, iGate lines
@@ -49,18 +57,20 @@ typedef struct {
 	uint16_t q_used;
 	uint8_t qn;
 	uint8_t taken;		// frames in the transmission under way
-	uint32_t rf_next_ms;	// no transmission before
+	bool rf_retry_wait;	// a busy or failed try is holding the queue
+	uint32_t rf_retry_ms;	// when that try ended
 	uint8_t tones[TONES_BYTES];
 	struct {
 		bool active;
-		char to[AX25_CALL_LEN + 4];
-		char text[APRS_MSG_TEXT_MAX + 1];
-		char msgno[APRS_MSGNO_MAX + 1];
 		uint8_t tries;
 		uint32_t next_ms;
 		bool acked;
 		bool want_ack;
-	} out;
+	} out;		// sending sent[sent_head]
+	// The messages we sent, a ring: the newest is the one out is about. Their state is SENT_F_* flags here (the
+	// state shown follows from them, out and the queue: sent_state). Without CONFIG_APRS_SENT the newest alone
+	aprs_msg_t sent[CONFIG_APRS_SENT ? APRS_SENT_MAX : 1];
+	uint8_t sent_head, sent_n;
 	uint16_t msg_seq;
 	uint8_t ring[OUT_RING];		// frames for the host, each a 16-bit length, the type byte and the data
 	uint16_t r_head, r_len;
@@ -121,6 +131,8 @@ void aprs_cfg_store_defaults(settings_t *s);
 void aprs_ax25_init(uint32_t now_ms);
 // Who we are, from the settings and the codeplug (reads storage: outside the lock)
 void aprs_ax25_identity(void);
+// The same from settings the caller has read: reload_cfg passes its copy, so the radio task's stack holds one settings_t
+void aprs_ax25_identity_from(const settings_t *st);
 // Every tick, outside the lock: the identity again when the codeplug changed, and now and then
 void aprs_ax25_poll(uint32_t now_ms);
 // Every tick, lock held, before the beacon triggers: the host's rate limit, old station positions, what blocks RF
@@ -141,6 +153,7 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms);
 #else
 static inline void aprs_ax25_init(uint32_t now_ms) { (void)now_ms; }
 static inline void aprs_ax25_identity(void) {}
+static inline void aprs_ax25_identity_from(const settings_t *st) { (void)st; }
 static inline void aprs_ax25_poll(uint32_t now_ms) { (void)now_ms; }
 static inline void aprs_ax25_tick(uint32_t now_ms) { (void)now_ms; }
 static inline bool aprs_ax25_beacon(const position_fix_t *f, bool rf) { (void)f; (void)rf; return false; }

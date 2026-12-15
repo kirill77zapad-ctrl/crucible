@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # The DM-1701's registry entry (tools/boards.py, docs/dev/adding-a-radio.md): everything the tools, CI, the docs and the
 # web site know about this radio. Build facts stay in board.mk and config.mk, the memory layout in boards/dm1701/memory.ld.
 
@@ -36,10 +37,12 @@ release = "stable"
 
 # The audio tap's probe build: without LTO it no longer fits, so ci keeps it building with LTO=1. The Chinese image is
 # built beside Spanish with the debug link on: the 720 KB app region has room for both (boards/dm1701/memory.ld)
+# Crucible's D-STAR transmit (about 4.8 KB) leaves no room for the Chinese glyph table, so that image goes without it, and without Mode search (about 2.8 KB)
+# Nor the large callsign of the call screens (about 1.2 KB), which draws no Chinese name large, nor the number keys (about 1.7 KB)
 [ci]
 extra = [
 	{ name = "audio-probe", make = ["CONFIG_AUDIO_PROBE=y", "CONFIG_APRS_RX=n", "LTO=1"] },
-	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n"] },
+	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_DSTAR_TX=n", "CONFIG_MODE_SEARCH=n", "CONFIG_CALLER_BIG=n", "CONFIG_HOME_KEYS=n", "CONFIG_MENU_GRID=n"] },
 	{ name = "debuglink-dmrip", make = ["CONFIG_DEBUGLINK_DMRIP=y"] },
 ]
 

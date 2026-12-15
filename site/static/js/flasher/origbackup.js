@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A backup before the install, through the DFU device of the radio's original firmware or of its bootloader (board.toml
 // [flash.original_backup], flash-boards.json original_backup; docs/dev/web-flasher.md "Backup before the install").
 // What a board's devices answer is in its hardware page (docs/spec/hardware-md9600.md 15.1, 15.2). No DOM here.
@@ -63,7 +64,7 @@ export class Guard {
 
 // Which device a fingerprint shows: "original", "bootloader" (backup.loader_interface), or null
 export function deviceKind(board, fingerprint) {
-	const ifs = fingerprint?.interfaces || [];
+	const ifs = [fingerprint?.primary];
 	if (runsOriginal(board.original_version, ifs)) return "original";
 	if (runsOriginal({ interface: board.original_backup?.loader_interface }, ifs)) return "bootloader";
 	return null;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Field encodings of the open-firmware codeplug (docs/spec/open-firmware-cps.md 7.3): BCD frequencies, DMR IDs and
 // tones, 0xFF-padded names, 24-bit locations. The C reference is core/codeplug/codeplug.c. Runs in browsers and Node.
 
@@ -36,6 +37,24 @@ export function putFreq(b, off, hz) {
 	b[off + 1] = (w >>> 8) & 0xFF;
 	b[off + 2] = (w >>> 16) & 0xFF;
 	b[off + 3] = (w >>> 24) & 0xFF;
+}
+
+// The bands an FM channel only listens on (docs/spec/airband-and-broadcast.md). The frequency decides how a
+// radio with the corresponding receiver plays it. The codeplug stores an FM channel.
+export const AIR_HZ = [108000000, 137000000], BCAST_HZ = [65000000, 108000000];
+export function listenBand(hz) {
+	if (hz >= AIR_HZ[0] && hz < AIR_HZ[1]) return "air";
+	if (hz >= BCAST_HZ[0] && hz < BCAST_HZ[1]) return "bcast";
+	return null;
+}
+
+// A listen-band RX uses RX for the native TX placeholder. A listen-band TX also makes the channel RX only.
+export function followListen(c) {
+	if (listenBand(c.rxHz)) {
+		c.rxOnly = true;
+		c.txHz = c.rxHz;
+	} else if (listenBand(c.txHz)) c.rxOnly = true;
+	return c;
 }
 
 // DMR ID or talkgroup: 8 BCD digits, bytes in reading order; 0 if malformed or above 24 bits

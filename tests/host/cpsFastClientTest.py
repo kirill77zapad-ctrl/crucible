@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """tools/cps_fast.py against cpsSim (the fast codeplug protocol on the debug link, beside the CPS shim, on a simulated
 DM-1701 flash): INFO, a read that matches the CPS's, delta reads from a cache, staged and direct writes of only the
-changed blocks, bytes outside the regions kept, the command line, and the bytes on the wire against the CPS's. Run by
-`make -C tests/host`."""
+changed blocks, bytes outside the regions kept, the command line, the bytes on the wire against the CPS's, and a voice
+pack loaded into the voice area (area 1). Run by `make -C tests/host`."""
 import os
 import shlex
 import sys
@@ -25,6 +26,64 @@ def check(cond, what):
     if not cond:
         print(f"FAIL {what}")
         failures += 1
+
+
+def voice_cases(sim):
+    """A pack built by the tool, loaded, then loaded again after a change: only the changed blocks move, the header
+    block last; the codeplug is not touched; the command line refuses a file that is not a pack"""
+    import voice_pack
+    with tempfile.TemporaryDirectory(prefix="rfoundry voice ") as d:
+        dump = os.path.join(d, "flash.bin")
+        subprocess.run([sim, "--populate", "--dump", dump], stdin=subprocess.DEVNULL, check=True)
+        voice_pack.fixture(d)
+        wavs = os.path.join(d, "wav")
+        pack = voice_pack.build_from_wavs(wavs, "en", "fixture", 202612031)
+        cmd = f"{shlex.quote(sim)} --image {shlex.quote(dump)} --dump {shlex.quote(dump)}"
+        link = cps_fast.open_link(exec_cmd=cmd)
+        check(link.info()["voice"] == 0xC0000, f"voice area {link.info()}")
+        before = link.read_image(cps_client.REGIONS["radio"])
+        n, sent = link.write_voice(pack)
+        blocks = (len(pack) + 4095) // 4096
+        check(blocks >= 2, f"the fixture spans {blocks} blocks")
+        check(n == blocks and sent > 0, f"first load: {n} of {blocks} blocks")
+        got = b"".join(link.read_block(a, cps_fast.AREA_VOICE) for a in range(0, blocks * 4096, 4096))
+        check(got[:len(pack)] == pack, "the pack reads back")
+        check(link.write_voice(pack) == (0, 0), "the same pack again: nothing moves")
+        check(link.read_image(cps_client.REGIONS["radio"]) == before, "the codeplug as it was")
+
+        # A new version of the same pack: the header block alone changes, which its CRC-32 can't show (the header
+        # ends with the CRC-32 of the bytes before it): the client compares that block's bytes
+        newer = voice_pack.build_from_wavs(wavs, "en", "fixture", 202612032)
+        check(cps_fast.crc32(newer[:4096]) == cps_fast.crc32(pack[:4096]), "the header blocks' CRC-32s are the same")
+        log = []
+        real = link.write_block
+        link.write_block = lambda a, data, tries=3: (log.append(a), real(a, data, tries))[1]
+        n, _ = link.write_voice(newer)
+        check(n == 1 and log == [0], f"version only: {n} {log}")
+
+        # A pack that does not fit, and a radio without a voice area
+        try:
+            link.write_voice(b"\xff" * (0xC0000 + 1))
+            check(False, "too big refused")
+        except cps_fast.FastError as e:
+            check("voice area" in str(e), f"too big: {e}")
+        link.close()
+        link = cps_fast.open_link(exec_cmd=cmd)
+        link.info()["voice"] = 0
+        try:
+            link.write_voice(pack)
+            check(False, "no area refused")
+        except cps_fast.FastError as e:
+            check("no voice area" in str(e), f"no area: {e}")
+        link.close()
+
+        path = os.path.join(d, "p.cvp")
+        with open(path, "wb") as f:
+            f.write(pack)
+        check(cps_fast.main(["--exec", cmd, "--quiet", "voice", path]) == 0, "cps_fast voice")
+        with open(path, "wb") as f:
+            f.write(b"not a pack")
+        check(cps_fast.main(["--exec", cmd, "--quiet", "voice", path]) == 2, "cps_fast voice refuses a non-pack")
 
 
 def main():
@@ -75,6 +134,51 @@ def main():
         check(cps_client.decode_channel(cps.read_image(regions), 3)["name"] == "Fast three", "the CPS sees the write")
         check(link.write_image(edit, regions) == (0, 0), "nothing to write the second time")
 
+        # DATA pipelined (cps-fast.md 3.6): a block that doesn't compress, its 68 pieces sent 8 at a time; a piece
+        # lost in a window sends the block again from BLOCK, one DATA at a time
+        import random
+        noise = bytearray(edit)
+        noise[0x30000:0x31000] = random.Random(7).randbytes(cps_fast.BLOCK)
+        write, sent_data = link.t.write, []
+
+        def lossy(f, drop=[3]):
+            if f[2] == cps_fast.CMD and f[6] == cps_fast.OP_DATA:
+                sent_data.append(f[3])
+                if len(sent_data) in drop:
+                    drop.clear()
+                    return              # lost on the way
+            write(f)
+        link.t.write = lossy
+        n, sent = link.write_image(noise, [(0x30000, 0x31000)])
+        link.t.write = write
+        pieces = -(-sent // link.info()["data_max"])
+        check(n == 1 and pieces >= 60 and len(sent_data) == cps_fast.WINDOW + pieces,
+              f"a lost piece: {len(sent_data)} DATA sent for {pieces} pieces (the window, then one at a time)")
+        check(link.read_block(0x30000) == bytes(noise[0x30000:0x31000]), "the block after a lost piece")
+
+        # Two tries lost, then the third's window fails: the block goes again one DATA at a time (the fallback costs
+        # no try) and is written, never reported written when it isn't
+        ok, data, calls = link.ok, link.data, {"block": 0, "data": 0}
+
+        def flaky_ok(op, *a, **kw):
+            if op == cps_fast.OP_BLOCK:
+                calls["block"] += 1
+                if calls["block"] <= 2:
+                    raise cps_fast.FastError("op 4: no answer")
+            return ok(op, *a, **kw)
+
+        def flaky_data(stream, window):
+            calls["data"] += 1
+            return False if calls["data"] == 1 else data(stream, window)
+        link.ok, link.data = flaky_ok, flaky_data
+        link.begin(cps_fast.MODE_DIRECT)
+        noise[0x30000:0x31000] = random.Random(8).randbytes(cps_fast.BLOCK)
+        got = link.write_block(0x30000, bytes(noise[0x30000:0x31000]))
+        link.ok, link.data = ok, data
+        link.commit()
+        check(got > 0 and calls == {"block": 4, "data": 2}, f"tries lost, then a window: returned {got}, {calls}")
+        check(link.read_block(0x30000) == bytes(noise[0x30000:0x31000]), "the block after tries lost and a window")
+
         # A block the regions cover only in part: the radio's bytes outside them stay
         edit2 = bytearray(edit)
         edit2[0x7400] = 0x00                                # outside the regions: not written
@@ -83,7 +187,39 @@ def main():
         back = link.read_image([(0x7000, 0x8000)])
         check(n == 1 and back[0x7400] == 0x5A and back[0x7540:0x7550] == b"Fast boot line 1", "partial block merged")
         check(not link.verify(edit2, regions), "verify")
+
+        # Patch blocks (3.7): with an image read earlier as the cache, a changed block goes as a patch of the radio's
+        check(link.info()["patch"], "INFO lists patch blocks")
+        edit3 = bytearray(edit2)
+        cps_client.set_channel_name(edit3, 3, "Plain three")
+        link.patched = 0
+        n, plain = link.write_image(edit3, regions)                 # no cache: the whole block
+        check(n == 1 and link.patched == 0, f"plain write {n} {link.patched}")
+        held = link.read_image(regions)
+        edit4 = bytearray(edit3)
+        cps_client.set_channel_name(edit4, 3, "Patch three")
+        n, patched = link.write_image(edit4, regions, cache=held)
+        print(f"# one channel renamed: {plain} stream bytes as a block, {patched} as a patch")
+        check(n == 1 and link.patched == 1 and patched * 5 < plain, f"patch write {n} {link.patched} {patched}")
+        check(not link.verify(edit4, regions), "verify after the patch")
+        # a cache that's stale for a block: that block goes whole (its CRC isn't the radio's)
+        edit5 = bytearray(edit4)
+        cps_client.set_channel_name(edit5, 3, "Stale three")
+        link.patched = 0
+        n, _ = link.write_image(edit5, regions, cache=held)
+        check(n == 1 and link.patched == 0 and not link.verify(edit5, regions), "stale cache: plain")
+        # a base the radio doesn't hold (a block changed behind the host's back): refused, sent whole
+        a = 0x7000
+        want = bytes(edit5[a:a + cps_fast.BLOCK])
+        wrong = bytearray(want)
+        wrong[100] ^= 1
+        link.begin(cps_fast.MODE_DIRECT)
+        link.patched = 0
+        sent = link.write_block(a, want, base=bytes(wrong))
+        link.commit()
+        check(link.patched == 0 and sent > 0 and not link.verify(edit5, regions), "wrong base: sent whole")
         link.close()
+        edit2 = edit5
 
         # The command line: verify, a write from a file, a read with a cache
         path = os.path.join(d, "img.bin")
@@ -120,6 +256,8 @@ def main():
         except cps_fast.FastError as e:
             check(e.reason == 1, f"refused as outside: {e}")
         link.close()
+
+    voice_cases(sim)
 
     # The settings area: written only when the file's is valid and the radio's isn't newer, as cps_client.py
     radio = cps_client.REGIONS["radio"]

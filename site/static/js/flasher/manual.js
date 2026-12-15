@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The manual install kit: when the page can't install (a browser without WebUSB or Web Serial, an install that keeps
 // failing), a zip with what the user needs to install from the command line: rfoundry from the site's own commit
 // (downloads/rfoundry-tool.zip, checked against site.json "tool"), the firmware built here with its manifest, the
@@ -21,10 +22,13 @@ export function kitRoute(radio) {
 // The browser API an install step needs that this browser lacks: "usb" or "serial", else null. step: the step about
 // to be drawn; stub: the install goes through the STM32F4 loader (serial) rather than the bootloader (USB)
 export function missingApi(radio, task, step, { usb, serial, stub = false }) {
-	if (task !== "install") return null;
 	const backend = radio?.flash?.backend;
+	// an AnyTone radio's update goes through its update mode, as its install does
+	if (backend === "anytone-update" && task === "update" && step === "connect") return serial ? null : "serial";
+	if (task !== "install") return null;
 	if (backend === "anyroad-dfu" && step === "write") return stub ? (serial ? null : "serial") : usb ? null : "usb";
 	if (backend === "c7000-stub" && step === "connect") return serial ? null : "serial";
+	if (backend === "anytone-update" && (step === "connect" || step === "at_channels")) return serial ? null : "serial";
 	return null;
 }
 
@@ -159,7 +163,17 @@ export function kitReadme(o) {
 	}
 	const stockArg = ` --stock ${q(stock || `stock/${files[0] || "STOCK.bin"}`)}`;
 	const port = route === "serial" ? " --port PORT" : "";
-	const cmd = `rfoundry.py flash ${q(img)}${stockArg}${port}`;
+	const power = o.radio.flash.build_options?.find((option) => option.name === "POWER");
+	const wattage = power?.values.find((v) => v.id === m.build_options?.POWER);
+	if (power) add(
+		wattage ? `Before installing, check that the connected radio's output label matches this ${wattage.title} image.`
+			: "Before installing, check the image's wattage against the output wattage printed on the connected radio.",
+		"A Plus marking alone does not establish wattage.", "");
+	if (wattage && route === "dfu") add(
+		"If the running image reports a different wattage from the radio label, use a supported stock file with",
+		"--stock and put the radio in update mode before running either command. See the key sequence below.", "");
+	const optionArg = wattage ? ` --option POWER=${wattage.id}` : "";
+	const cmd = `rfoundry.py flash ${q(img)}${stockArg}${port}${optionArg}`;
 
 	add(`${n++}. CHECK FIRST (WRITES NOTHING)`, "", ...both(`${cmd} --dry-run`), "",
 		"rfoundry checks the image against its manifest and prints exactly what it would erase and write.");

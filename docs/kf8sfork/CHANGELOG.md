@@ -5,9 +5,313 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.8.2.
+v0.14.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.14.0, December 13, 2026
+
+- **The radio rejects incomplete programming command headers.** If the connection stalls before a command header
+  arrives in full, the radio rejects it and drops the pending write sector when applicable. From RadioFoundry.
+  Not yet checked on a radio.
+- **No click each second on the APRS frequency.** On the DM-32UV and DM-36 with APRS receive on, a receive
+  start that failed (right after a digital channel, for example) switched the speaker route off and on again, once a
+  second while it kept failing. A failed start now leaves the speaker alone. From the DM32-nxdn-p25 fork. Not yet
+  checked on a radio.
+- **No click or low first word at key-up on P25 and YSF VW.** The microphone's switch-on burst in the first
+  20 ms of a transmission was encoded, and it also set the transmit leveling as if you had shouted. That block now goes
+  out as silence and the next one fades in. From the DM32-nxdn-p25 fork. Not yet checked on a radio.
+- **Digital monitor on DMR only when it is on.** With Quick > Monitor on an FM channel, a change to a DMR channel played
+  every talkgroup on any color code and slot while Digital monitor read Off. The FM monitor no longer counts as
+  digital monitor. From the DM32-nxdn-p25 fork. Not yet checked on a radio.
+- **Dual watch keeps an FM reply that starts as a look is due.** A reply that opened the squelch just before the radio's
+  short look at the other channel was cut off by the look; the radio now holds the reply. From the DM32-nxdn-p25 fork.
+  Not yet checked on a radio.
+- **SNMP does not answer over the air unless you turn it on.** On radios with the SNMP agent (the DM-32UV, DB25-D PRO
+  and DM-36 images), any station could send a DMR IP packet to the radio's ID, read its status with the community
+  `public` and make it transmit the answer. The agent now drops requests that arrive over the air until you allow them:
+  `tools/rfoundry_debug.py snmp set flags rf_on`, or set `rfoundryAgentRfAnswers.0` true over SNMP on the USB link with
+  the write community. This applies after the update to every radio, also one that answered the air before. SNMP over
+  USB works as before. Writes over the air still also need `rf_write` and a write community. Events you send to an RF
+  manager radio (`snmp set rf_manager`) are not affected. Not yet checked on a radio.
+- **Scan stops on a CTCSS repeater on every radio.** While an FM carrier is present, scan now waits up to 700 ms from
+  tuning the channel for its CTCSS tone, as the MD-9600 has since v0.9.2. Before, the other radios gave the tone 425 to
+  500 ms, and a slow match (a weak repeater) let the scan pass the channel. Empty channels are scanned
+  as fast as before. Not yet checked on a radio.
+- **DB25-D PRO: scan keeps its 150 ms listen per channel.** RadioFoundry's bench timing for this radio came in with the
+  upstream merge, but its 110 ms listen is not used: the v0.13.2 scan fix was confirmed on a PRO at 150 ms.
+- **AT-D578UV AES receive keeps voice frames in order.** The SCT driver aligns the first burst with the privacy
+  header and gives the modem time to deliver the matching voice frames. From RadioFoundry. Replayed in the host
+  harness on Crucible. Upstream checked it on a radio.
+
+## v0.13.3, December 12, 2026
+
+- **Battery percentage holds while you transmit.** On the MD-UV380, MD-UV390 (the Plus 10 W too) and DM-1701, the
+  percentage counted down while PTT was held, to 0 on a long transmission at high power, and climbed back slowly after.
+  The status line read the battery itself, under the transmitter's load. It now shows the radio's battery reading,
+  which is taken once a second but not while transmitting or for 3 s after, as the low battery warning already was.
+  The same holds on every radio. KF8S confirmed on an MD-UV380/390 that the percentage holds; no DM-1701 result yet.
+  Published first as a test release, then as the latest release the same day.
+
+## v0.13.2, December 12, 2026
+
+- DB25-D PRO: scan stops on a busy FM channel, simplex or repeater, with or without a tone. The PRO's BK4819
+  decides "carrier" a little after each retune, and since v0.8.0 the zone scan left every channel 25 ms after tuning,
+  before that decision came. Such a channel now keeps the full 150 ms listen. A DB25-D with the FD6818 chips is not
+  changed. A DB25-D PRO owner confirmed that scan now stops. Published first as a test release, then as the latest
+  release the same day.
+
+## v0.13.1, December 12, 2026
+
+- DB25-D PRO: the radio receives again. v0.13.0 read the RF chips too fast after a change in RadioFoundry, and a
+  radio with the FD6818 chips found none: it received nothing, and scan never stopped. Each read now waits as long
+  as before v0.13.0. Checked on a DB25-D with an FD6818: the chips are found again, and a zone scan stops on a
+  busy FM channel. A DB25-D with two BK4819 chips, and the DM-32UV and DM-36 (same bus code, reads now slower by
+  a few microseconds) were not tried.
+
+## v0.13.0, December 11, 2026
+
+Nothing in this release was checked on a radio before it went out.
+
+- **Dual watch: the channel in green or red.** During a call, the name row of the channel you hear is filled green
+  and a rounded green outline goes around it; while you transmit, the selected channel's row and outline are red.
+  Transmitting stays on the dual watch Home. Each theme keeps its text readable on the row; a display without color
+  shows the row inverse with an outline in its ink. Large text fills its line the same way. Not yet checked on a radio.
+- **Experimental squelch removed from releases; the DM-36 gets the DM-32UV's squelch fix** (Regula u111, Dave,
+  2026-12-11). The DM-32UV's FM squelch fix from v0.10.1 (u193: the squelch takes the signal strength over a learned
+  noise floor into account) now runs on the DM-36 too, with the DM-32UV's values. It is not yet checked on a DM-36.
+  Settings > Talk & listen > Experimental squelch is gone on every radio. The DM-32UV and DM-36 had it On-Auto by
+  default; a radio that had it On-Auto or On-Manual uses the normal FM squelch after the update: the RX tone no longer
+  holds the squelch through a fade, and the noise floor line no longer blocks opens. The choice and the manual floors
+  stay in the radio's settings, unused. The code stays in the tree (`CONFIG_SQL_TONE_HOLD=y` builds it). About 2 KB
+  of flash and 230 B of RAM go back.
+- **Messages > APRS sent** (Regula u216). The last four APRS messages you sent since power-on, with the recipient, the
+  whole text and what became of each: Waiting to send, Waiting for ACK, Acknowledged, No ACK, Rejected, Replaced, Sent
+  or Not sent. The radio hears the acknowledgment only on the APRS frequency in FM. Not yet checked on a radio.
+- **Try Crucible, MD-9600 photo** (Regula u214). The channel selector is the knob at the upper right, as on the radio.
+  It was on the volume knob at the lower left, which now does nothing.
+- **Number keys: a job for a long press, and Jump to channel** (Regula u105). With Settings > Keys > Number keys on
+  Shortcuts, Key 1 hold to Key 9 hold give each key a second job; they do nothing until you set one, and none makes the
+  radio transmit. Hold 0 for the list. The # menu gets 4 Jump to channel: type a number or name, OK goes there. Rooms,
+  in YSF, moves from 4 to 5. Not yet checked on a radio.
+- **Codeplug Editor: choose what to write** (Regula u215). Write to Radio shows the radio it is about to write and lets
+  you choose: channels, zones, contacts and other data; identity; radio settings; key mappings; DMR ID database. What you don't
+  select stays as it is on the radio. This replaces the "Keep this radio's name, DMR ID and boot text" box. To
+  program another person's radio, Identity takes their name, DMR ID and callsigns for that write only: your codeplug keeps
+  yours. The radio is read again before each write, so a key or setting changed on the radio isn't undone. Over a programming cable that
+  can take about 14 s longer. Not yet checked on a radio.
+- **Seven DMR fixes from RadioFoundry.** AT-D578UV: privacy and AES calls no longer lose every other voice burst.
+  DM-32UV, DM-36 and DB25-D PRO: a DMR transmission with USB traffic (CPS, the debug link) no longer resets the radio,
+  as the radio has more CPU headroom while it transmits. DB25-D PRO: DMR receive works from a transmitter up to about
+  1 kHz off frequency. Hotspot image on the DM-32UV, DM-36 and DB25-D PRO: single frequency repeat keeps the whole
+  call. All radios: Reply and Delete in an open DMR message act on that message when a new one arrives, and DMR data
+  with a wrong block coding rate is rejected. Not yet checked on a radio.
+
+## v0.12.0, December 11, 2026
+
+Nothing in this release was checked on a radio before it went out.
+
+- **Home and the call screens** (Regula u208, u211). A call shows its callsign twice as large, in a color of its own.
+  Home on a digital channel lists the last stations heard, each once. Home's details have colors, and the signal meter
+  rises like a hill. The newest station in the list has its talkgroup, and a private call is marked. On the MD-9600's
+  display the talkgroup is beside the callsign and the ID goes where there is no room. Not yet checked on a radio.
+- **Number keys as shortcuts** (Regula u209). Settings > Keys > Number keys: Search, the default, leaves the keys as
+  they were. Shortcuts gives each number key a job on Home: 1 Scan, 2 Power, 3 Talkgroup, 4 Zones, 5 Channels, 6
+  Contacts, 7 Dual watch, 8 Monitor, 9 Satellite, 0 the list, and # dialing, the last caller and recent calls. The rows
+  Key 1 to Key 9 change them. No shortcut transmits. Not yet checked on a radio.
+- **Satellite: how high the next pass gets** (Regula u212). Until the tracked satellite rises, its screen shows the
+  coming pass's maximum elevation, labeled Max. From rise to set it shows the elevation now, as before.
+- **The radio's web control page is on the MD-9600 only** (Regula u210). On the other radios the page shows the status
+  and the screen, without the keys, and programs that use the radio's `/ws` connection no longer work.
+
+- **Menus as icons, with the same keys on every radio** (Regula u210). On a color display the menu, Tools and Settings
+  are grids of icons; Settings > Display > Menu style: List brings the lists back. Each entry has one number key on
+  every radio and image, in grid and list, and **many of them moved**. Tools: 1 Scan, 2 Identify signal (Mode search
+  before), 3 Tone search, 4 APRS, 5 Position, 6 Satellite, 7 Roaming, 8 RSSI graph, 9 More. Settings: 1 Sound, 2
+  Display, 3 Talk & listen, 4 Keys, 5 Power saving, 6 Location, 7 Connections, 8 My radio, 9 More. The menu's key 8 is
+  the APRS stations heard. Quick settings are in color. Not yet checked on a radio.
+
+## v0.11.1, December 11, 2026
+
+Nothing in this release was checked on a radio before it went out.
+
+- **Mode search** (Regula u202). Tools > Mode search tries each digital mode on the VFO's frequency, receive only, and
+  shows the one it hears with its color code, DG-ID, RAN, NAC or CAN. **Use on VFO** keeps the mode. Not in the Hotspot
+  images or the GD32 version of the AT-D578UV.
+- **YSF caller positions** (Regula u201). A DN or V/D mode 1 caller's position shows as distance and direction, or as
+  coordinates when the radio has no position of its own. Settings > Location > Send in YSF calls sends this radio's
+  position. It is Off, also after every update, and turning it on warns that gateways may pass it on to APRS. Not sent
+  in VW calls, and not in the Hotspot images.
+- **YSF Rooms connects to current gateways** (Regula u200). A connect reply from a YSFGateway newer than May 2025 read
+  as not connected.
+- **Satellite elevation** (Regula u205). The tracked satellite's screen shows its degrees above the horizon.
+- **DMR data** (Regula u204, RadioFoundry #1678 and #1692, by schwartznet). A preamble goes ahead of each data
+  response, so a radio just back from transmitting hears it. The AT-D578UV's modem can finish a packet that lost a block.
+- **Codeplug Editor: the radio's name is written** (Regula u207, issue 237). The choice to keep a radio's name, DMR ID
+  and boot text is no longer remembered for good, and it no longer holds back changes to the codeplug's own radio. The
+  reporter has not confirmed it yet.
+
+## v0.11.0, December 10, 2026
+
+- **AnyTone AT-D578UV, Experimental** (Regula u198). From RadioFoundry's bring-up (#291, Spencer Fowler): two
+  images for one radio, `d578uv` for the GD32 version (radios built until mid-2022) and `d578uva` for the AT32 version.
+  The installer asks which version the radio shows (GD_Ver or AT_Ver) and installs through the radio's own update
+  mode. FM, DMR, P25 and NXDN, APRS, GPS and Bluetooth PTT come from upstream's bring-up; on the AT32 version, tones,
+  APRS and P25/NXDN transmit are not confirmed yet. No Hotspot image: the radio's DMR chip keeps the voice frames
+  (ADR 013 R7a). The GD32 version has 96 KB of RAM, and Crucible's core needs about 10 KB more than upstream's: it keeps
+  FM, DMR with roaming, YSF DN and VW, NXDN, P25, M17, dual watch, GPS and channel and zone editing, and leaves out
+  voice prompts, APRS, DMR data (SMS, positions, ARS), DMR call alert and radio check, DMR privacy, SQL tone hold, the
+  crash screen, support info and smaller extras (`boards/d578uv/config.mk`, KF8S 2026-12-10). The AT32 version keeps them all. The DMR chip's boot block is BSD-3-Clause-Attribution; its license and acknowledgment ship in the
+  release ZIP (`LICENSES/`, `CREDITS.md`). Not yet checked on a radio here.
+- **Upstream sync** (RadioFoundry main 9ffe1586, #435): the Split key (Talkaround/Rev, key function 36) beside the
+  Talkaround and Repeater reverse keys, upstream's AES replay and DMR slot fixes, Dual Watch labels, the temperature
+  sensors, and the flasher's variant and AnyTone update mode support.
+- **M17: the caller on the talk line** (Regula u132). With Large text, Home's talk line shows the caller and the
+  destination of an M17 call (`SRC→DST`), or the caller alone for a call to all or when both do not fit. While a call
+  is heard, the CAN on Home is the call's, in the receive color. From mjwgeek (WG5EEK)'s patch in DM32-nxdn-p25.
+- **More free flash on the DM-32UV, DM-36 and DB25-D** (Regula u136). Their firmware is now built with link time
+  optimization: the same features in about 49 KB less flash, room for what comes next. Untested on the radios.
+- **Voice prompts in every build** (Regula u80). Builds for radios with room for a voice pack now include voice
+  prompts. The radio stays silent until you load a pack on the site's Voice prompts page; then Voice prompts is set to 1.
+  Settings > Sound > Voice prompts sets how much it says.
+
+- **Voice prompts: settings and two key functions** (Regula u80, builds with voice prompts). Settings > Sound >
+  Voice prompts (Off, 1, 2, 3) and Callsigns (Letters, Phonetic). Say again and Say status are key functions; hold
+  SK3 for Say status. Both speak at every level, Off included. About shows the voice pack's language and version.
+  The radio speaks only with a voice pack loaded.
+- **Voice prompts: the radio speaks its own changes** (Regula u80, builds with voice prompts). Level 1 says the channel
+  number on a change and the mode; level 2 also the zone and channel names, the VFO frequency and the channel a scan
+  stops on, once the call is over; level 3 also the caller after a received call. Any key stops a prompt. On DMR the
+  call plays 12 dB quieter while a prompt plays.
+- **Voice prompts: menus speak** (Regula u80, builds with voice prompts). At every level but Off, a key in a menu says
+  the new screen's title, the row you move to and its value, or a changed value. A list of channels, contacts, zones,
+  messages or calls says the name only. A text the pack has no clip for is silent, never spelled. Voice packs now hold
+  each clip under its translation too, so a translated radio finds it.
+
+- **Voice prompts: typed text and the talk target** (Regula u80, builds with voice prompts). Each letter or digit you
+  type in a name, a message, Find or the VFO entry is said, and a deleted one; the text editor says its field and the
+  text in it when it opens. At levels 2 and 3, a new talk target is said ("Talking to TG 3100"). A row such as "Talk
+  to TG 91" says "Talk to", then the target.
+
+- **Voice prompts: loading a pack** (Regula u80, builds with voice prompts). `tools/cps_fast.py voice <file.cvp>`
+  loads a voice pack over USB while the radio runs; no restart. Only the changed 4 KB blocks move. A cut load leaves
+  no pack, never half of one: the radio plays beeps until a pack loads whole. With Voice prompts Off, a loaded pack
+  turns them to 1. VERSION lists `VOICE_PACK`.
+
+- **Voice prompts page on the site** (Regula u80). The site's Voice prompts page (in the menu as Voice) loads a
+  `.cvp` file into a radio over USB from the browser. It checks the pack first and shows its language, version and
+  size. Only the changed parts are written; the same pack again writes nothing.
+
+- **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
+  the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room
+  (256 KB at 0x750000, then from 0x7D8000) now ends at 0xE00000, not 0xF00000: 6.4 MiB, was 7.4 MiB. The Codeplug
+  Editor offers that room on every DM-32 build, voice prompts on or off, since it can't tell which build a radio runs.
+  A database stored past 0xE00000 is not used on a build with voice prompts: the radio shows no names from it, and
+  the debug link's `iddb.too_big=1` says why. Load a smaller database. Channels, zones, contacts and settings do not
+  move.
+- **Monitor (hold) key function** (Regula u104). A side key set to **Monitor (hold)** keeps digital monitor on only
+  while it is held, on DMR, NXDN, conventional P25 and M17 channels; on FM it opens the squelch while held, as
+  **Monitor**. A call heard at the release plays to its end. With digital monitor already on, the key does nothing.
+  Press only, side keys only; no key's default changes.
+- **Key function numbers** (forward merge of v0.10.0). Talkaround and Repeater reverse (v0.10.0) keep key functions
+  31 and 32. Say again, Say status and Monitor (hold) are now 33, 34 and 35, and debug link keys 57, 58 and 59. Keys
+  set on a 0.11.0 test build need setting again. No release is affected.
+- **Voice prompt settings moved** (forward merge of v0.10.0). Voice prompts and Callsigns are now kept in the FM
+  flags byte, since v0.9.1 uses their old byte for Scan display. Settings from a 0.11.0 test build read Off,
+  Letters. No release is affected.
+- **D-STAR stays off** (KF8S, 2026-12-09). D-STAR receive, transmit and the hotspot's D-STAR mode are not in the
+  0.11.0 images. Their code stays in the tree, switched off.
+
+## v0.10.1, December 10, 2026
+
+A fix release. Radio checks for these changes are still open.
+
+- **DMR repeaters.** The radio sends no more wake-up requests than configured. Digital monitor no longer lets
+  another repeater's burst skip the wake-up. A second repeater drop after a re-wake ends the transmission. Polite
+  access also waits for data on the channel's own color code and slot.
+- **DMR transmit.** The talk target and privacy setting stay fixed for the whole transmission. The transmit time-out
+  counts from the PTT press, and the transmission ends at the on-air boundary when the limit is reached. On
+  transmissions longer than about 90 seconds, the voice header again alternates with talker alias and GPS
+  data, so late-entry receivers still see the caller.
+- **DMR receive.** A voice gap longer than the call can account for ends the call. When a call's terminator and
+  the next call's header are both lost, the radio no longer shows the old caller on the next call.
+- **Hotspot image.** Split-duplex embedded data (talker alias, GPS) is assembled from one superframe only.
+- **Scan.** When scan leaves a stop, the DMR reply window ends.
+- **NXDN.** Scrambled voice continues through one SACCH error. 9600 EHR control slots give no voice when the LICH
+  is lost.
+- **APRS.** In Both mode, the DMR report goes out before the FM beacon retunes the radio.
+- **DM-32UV FM squelch.** The squelch value now includes an RSSI credit over a learned noise floor, from
+  RadioFoundry #1615, so weak stations should open the squelch. This change is not yet checked on a radio.
+  The DM-36 keeps the previous squelch.
+
+## v0.10.0, December 8, 2026
+
+- **Upstream sync.** The Codeplug Editor imports CSV channels without a usable TX frequency as receive-only.
+  FM busy-channel lockout uses the live squelch state. Battery saver waits for tone acquisition. On the FD6818 path,
+  releasing PTT on a split-frequency DMR channel restores the receive setup. Repeater Talkaround and Reverse are programmable keys.
+- **Microphone input.** The new Mic input 0 is the previous -4 for FM and digital voice. Updates preserve saved
+  hardware levels. FM Mic gain stays adjustable while DMR Mic AGC is on. Mic input auto remains disabled.
+- **Browser flasher.** WebUSB checks the model and mode before backup or write. MD-UV380 power confirmation follows
+  the selected image and write connection.
+- **DMR Emergency** is disabled in the release images. The [sync review](../crucible/upstream-sync-0.10.0.md)
+  records per-change outcomes and the remaining hardware checks.
+
+## v0.9.2, December 7, 2026
+
+- **FM scan with CTCSS.** At the default scan dwell, the MD-9600 gives its decoder up to 700 ms from retune
+  to recognize a receive tone while a carrier is present. The decoder starts from the ADC bias after each retune.
+
+## v0.9.1, December 7, 2026
+
+- **Digital transmit stability.** Microphone analysis and the live meter run in **Mic test**. Digital TX AGC
+  continues to feed the voice encoder. This change addresses a reboot reported during DMR transmit on the DM-36.
+- **GPS first-fix beep** (Regula u147). Turn on **Settings > Location > Fix beep** on a GPS-equipped radio to hear
+  one tone at the first valid fix after power-on. The tone waits until the radio is idle. The setting defaults to Off.
+- **Satellite position marker** (Regula u154). The MD-9600's monochrome satellite plot uses a larger diamond
+  with a clear edge so the current position stands out over the predicted track and grid.
+
+## v0.9.0, December 6, 2026
+
+- **DM-32UV and DM-36 power levels.** Both radios show **-L**, **L**, **M**, **H**, and **H+** on each band.
+  **L**, **M**, and **H** use the radio's own factory **Low**, **Mid**, and **High** drives. **-L** follows **L**
+  and **H+** follows **H** until tuned. The Codeplug Editor can tune all five power levels and all three
+  calibration rows at each frequency point. The radios store overrides separately from factory calibration.
+  **Guided calibration** uses a wattmeter and dummy load to set the five levels at an editable frequency, with
+  separate profiles for VHF and the lower and upper portions of 70 cm.
+
+- **Transmit microphone audio.** Mic test reads the handheld microphone on the DM-32UV and DM-36. **Mic input**
+  starts at 0 for new settings and for radios that used Mic input auto. Use **Up** or **Down** in **Mic test** to
+  adjust it. P25 and YSF VW filter low-frequency rumble before the vocoder with Digital AGC TX on.
+
+- **Experimental P25 receive smoothing.** **Settings > Talk & listen > P25 RX smooth (exp.)** changes how the
+  radio reconstructs received P25 speech. It defaults to On for the DM-32UV and DM-36 and Off for other radios.
+  A change applies to the next call.
+
+- **Last caller scan display** (Regula u148). Settings > Display > Scan display offers **Traditional** and
+  **Last caller**. Last caller keeps the most recent channel and digital caller visible while the zone scan
+  continues. In either display, **# > Go to last heard channel** stops the scan and selects that channel.
+
+- **Keys in the Codeplug Editor** (Regula u117). The Radio tab has a **Keys** section: Settings > Keys for each
+  key the radio lets you assign, a press and a long press. The rows are the keys of the radio connected, else of the
+  radio the codeplug is made for, else of the radio picked there. Each list offers only what that radio's firmware has.
+  **Write to Radio** lists the keys a write changes before it starts. Radios now report how many key functions their
+  firmware knows (debug link VERSION `keys=`); a radio with older firmware is offered the functions of v0.8.0.
+
+- **DMR talkgroups on a channel** (ADR 010, Regula u78). **Next talkgroup** and **Prev talkgroup** key functions,
+  and a fourth knob job, **Talkgroup** (also in **Selector toggle**'s cycle): each step talks for now to the next
+  talkgroup of the channel's list, the channel's talkgroup then its RX group list, round again. "No talkgroup list"
+  when the channel has none. A talk target chosen for now draws Home's arrow inverted; **Back** on Home or a channel
+  change ends it.
+- **A group call PTT doesn't answer is marked** (ADR 010 D3). The call screen inverts the talkgroup line of a group call
+  that isn't on your talk target (a listen list talkgroup, digital monitor, or "Other TG: not played"); an all call or a private call is never
+  inverted. With a key set to **Call back**, the hint reads "Call back: this TG".
+- **Call back goes back** (ADR 010 D4). During a call it takes the call playing. Pressed when the talk target is
+  already that call's, it returns to the channel's talkgroup ("Default: TG ...").
+- **The call screen's hint is shown again.** Since the receive meter took the hint row, "PTT replies" and "MON:
+  digital monitor" were hidden during a call. The hint now takes the free row above the meter; on a small screen
+  without one, the meter keeps its row.
+- **Fix: with Reply window 0, the call hint said "PTT replies"** though no reply window opens. It now names where PTT
+  goes, "PTT: TG 3100".
 
 ## v0.8.2, December 4, 2026
 
@@ -527,16 +831,16 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.8.2`](https://github.com/wc8mi/crucible/releases/tag/v0.8.2) (full release) |
-| Firmware source | `5d969938` |
-| Upstream main included | `72242ab0` |
-| ZIP | `crucible-v0.8.2.zip` |
-| ZIP SHA-256 | `a581a865e377f136051483a245986719866b755011e30faba563211deb09d14d` |
-| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental); each also as a Hotspot image |
+| Version | [`v0.11.0`](https://github.com/wc8mi/crucible/releases/tag/v0.11.0) (full release) |
+| Firmware source | `6eb0c374` |
+| Upstream main included | `9ffe1586` |
+| ZIP | `crucible-v0.11.0.zip` |
+| ZIP SHA-256 | `891dec4e0615ec72cf30677dcf9e9a263d9246bf2dd005dbec11912b283a570b` |
+| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental), each also as a Hotspot image; AT-D578UV GD32 and AT32 (experimental, no Hotspot image) |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
-The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.6.0).
+The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.11.0).
 Update a radio with the [Crucible flasher](https://tinker.wc8mi.net/crucible/).
 
 ## November 24, 2026

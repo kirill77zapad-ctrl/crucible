@@ -48,6 +48,12 @@ typedef struct {
 	uint8_t raw[(DSTAR_HDR_CODED / 2 + 7) / 8];
 } dstar_hdr_work_t;
 
+// The header encoder's memory, for a caller that keeps it off the stack
+typedef struct {
+	uint8_t in[(DSTAR_HDR_FCS_BYTES * 8 + 2 + 7) / 8];
+	uint8_t coded[DSTAR_HDR_AIR_BYTES], scr[DSTAR_HDR_AIR_BYTES];
+} dstar_hdr_enc_t;
+
 // --- Frames (dstar_frame.c) ---
 
 // The CRC of the header and of GPS-A lines: CCITT, reflected (0x8408), from 0xFFFF, inverted
@@ -58,6 +64,8 @@ void dstar_header_pack(const dstar_header_t *h, uint8_t raw[DSTAR_HDR_FCS_BYTES]
 bool dstar_header_unpack(const uint8_t raw[DSTAR_HDR_FCS_BYTES], dstar_header_t *h);
 // The coded header as sent after the frame sync: convolutional code, interleave, scramble
 void dstar_header_encode(const dstar_header_t *h, uint8_t air[DSTAR_HDR_AIR_BYTES]);
+// The same from the 41 bytes as sent (the FCS taken as it is, as an MMDVM modem does), in the caller's memory
+void dstar_header_encode_raw(const uint8_t raw[DSTAR_HDR_FCS_BYTES], uint8_t air[DSTAR_HDR_AIR_BYTES], dstar_hdr_enc_t *w);
 // soft: one value per coded bit in air order, positive a 1, negative a 0, 0 unknown. Returns the coded bits the
 // Viterbi decoder corrected, or -1 when the FCS fails
 int dstar_header_decode(const int8_t soft[DSTAR_HDR_CODED], dstar_hdr_work_t *w, dstar_header_t *h);
@@ -77,6 +85,8 @@ unsigned dstar_end_errs(const uint8_t frame[DSTAR_FRAME_BYTES]);
 void dstar_slow_header(const uint8_t raw[DSTAR_HDR_FCS_BYTES], unsigned seq, uint8_t slow[DSTAR_SLOW_BYTES]);
 
 extern const uint8_t dstar_end_pattern[6];
+// A voice frame of silence (the 2400 bit/s codec's, as D-STAR radios send it)
+extern const uint8_t dstar_silence[DSTAR_VOICE_BYTES];
 
 // --- A call's stream (dstar_stream.c) ---
 
