@@ -57,7 +57,7 @@ static void unkey(void)
 	if (tx_on) {
 		tx_on = false;
 		audio_mux_host_tx(false, false);
-		radio_req_ptt(false);
+		radio_req_ptt_host(false);
 	}
 }
 

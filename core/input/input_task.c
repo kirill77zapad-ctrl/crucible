@@ -133,10 +133,28 @@ static void switch_poll(uint32_t now)
 	}
 }
 
+#if CONFIG_PA_LEVEL_GUIDE
+static uint32_t ptt_key_mask(void)
+{
+	uint32_t mask = 0;
+	for (uint8_t i = 0; i < engine.keymap_len; i++) {
+		const keymap_entry_t *m = &keymap_live[i];
+		if (m->short_action == ACT_PTT && m->raw_edges && m->bit < 32)
+			mask |= 1u << m->bit;
+	}
+	return mask;
+}
+#endif
+
 static void input_task(void *arg)
 {
 	(void)arg;
 	TickType_t wake = xTaskGetTickCount();
+#if CONFIG_PA_LEVEL_GUIDE
+	uint32_t physical_ptt_mask = ptt_key_mask();
+	bool physical_ptt_prev = false;
+	bool physical_ptt_held = false;
+#endif
 	for (;;) {
 		uint32_t now = hal_millis();
 		int8_t ienc;
@@ -166,7 +184,22 @@ static void input_task(void *arg)
 			memcpy(keymap_live, keymap_next, sizeof(keymap_live));
 			keymap_pending = false;
 			taskEXIT_CRITICAL();
+#if CONFIG_PA_LEVEL_GUIDE
+			physical_ptt_mask = ptt_key_mask();
+#endif
 		}
+#if CONFIG_PA_LEVEL_GUIDE
+		// Debounce before merging injection so a host hold cannot hide a physical release.
+		bool physical_ptt = (keys & physical_ptt_mask) != 0;
+		if (!engine.started) {
+			physical_ptt_held = physical_ptt;
+		} else if (physical_ptt == physical_ptt_prev && physical_ptt != physical_ptt_held) {
+			physical_ptt_held = physical_ptt;
+			if (!physical_ptt || !ptt_blocked)
+				radio_req_ptt_cal_key(physical_ptt);
+		}
+		physical_ptt_prev = physical_ptt;
+#endif
 		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
 		vTaskDelayUntil(&wake, pdMS_TO_TICKS(INPUT_SCAN_MS));
 	}

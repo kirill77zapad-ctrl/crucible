@@ -53,7 +53,18 @@ Quick Power cycles through the lowest, factory default and highest levels. If th
 or highest and the radio has at least three levels, the second level serves as the middle stop. On a radio with
 one or two levels, Quick Power uses those levels. The channel editor still offers every level.
 
-Power levels use the radio's factory calibration. Use the lowest power that reaches the other station.
+Power levels use the radio's calibration. Use the lowest power that reaches the other station.
+
+### Guided power calibration
+
+With supported firmware, use **Power tuning** in the Codeplug Editor's **Radio** tab to adjust one power level
+or walk through all available levels. Connect a wattmeter and dummy load, then tune the radio to simplex FM
+without a transmit tone. Start with **Prepare for manual PTT**, key the radio and enter the watts shown on the
+meter. On supported radios you can also confirm the load and start a short timed transmission in the editor.
+Review the frequency and levels before you save.
+
+Each preset applies at its exact transmit frequency. The radio keeps up to three such presets. The original
+calibration stays in the radio and can be restored for the selected level in the editor.
 
 ## Backlight
 

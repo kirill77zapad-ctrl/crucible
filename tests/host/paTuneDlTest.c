@@ -14,6 +14,7 @@
 #include "hal_time.h"
 #include "fuzz.h"
 #include "radio/radio.h"
+#include "settings/settings.h"
 
 static int failures;
 
@@ -128,7 +129,75 @@ static hal_pa_tune_t tune = {	// row_used set by the test
 	.level_fixed = level_fixed,
 };
 
-const board_t board = { .name = "test", .pa_tune = &tune };
+#if CONFIG_PA_LEVEL_GUIDE
+static uint8_t keepalive, level_state;
+static bool claim_ok = true, claimed;
+static unsigned level_writes;
+static settings_pa_profile_t profile;
+
+bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
+{
+	CHECK(hz == guide_point.hz);
+	*drive = level == 0 ? 600 : 0;
+	*min = level == 0 ? 500 : 0;
+	*max = level == 0 ? 799 : 0;
+	return *drive != 0;
+}
+
+uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
+{
+	CHECK(hz == guide_point.hz);
+	return level == 1 ? 0 : level;
+}
+
+static bool drive_set(uint16_t drive) { return drive <= 799; }
+static uint16_t drive_level(uint32_t hz, uint8_t power) { return hz == guide_point.hz && power == 0 ? 600 : 0; }
+static const hal_radio_t rf = { .tx_drive = drive_set, .tx_drive_level = drive_level };
+static const char *const level_names[] = { "Low", "Low" };
+void radio_req_pa_keepalive(uint8_t token) { keepalive = token; }
+uint16_t radio_pa_trial_status(void) { return (11u << 8) | level_state; }
+bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
+{
+	CHECK(hz == guide_point.hz && level == 0 && token == 11);
+	CHECK((drive == 0 && !pulse) || (drive == 650 && pulse));
+	return true;
+}
+
+void settings_pa_profile(uint32_t hz, settings_pa_profile_t *out)
+{
+	CHECK(hz == guide_point.hz);
+	*out = profile;
+}
+
+bool radio_pa_store_begin(uint32_t hz)
+{
+	CHECK(hz == guide_point.hz && !claimed);
+	claimed = claim_ok;
+	return claimed;
+}
+
+void radio_pa_store_end(void)
+{
+	CHECK(claimed);
+	claimed = false;
+}
+
+bool settings_pa_store(const settings_pa_profile_t *want, const uint16_t *expected, uint32_t now)
+{
+	CHECK(claimed && now == 1234 && want->hz == guide_point.hz);
+	if (memcmp(expected, profile.drive, sizeof(profile.drive)) != 0)
+		return false;
+	profile = *want;
+	level_writes++;
+	return true;
+}
+#endif
+
+const board_t board = { .name = "test", .pa_tune = &tune,
+#if CONFIG_PA_LEVEL_GUIDE
+	.radio = &rf, .power_count = 2, .power_names = level_names,
+#endif
+};
 #else
 const board_t board = { .name = "test" };
 #endif
@@ -146,6 +215,47 @@ static bool has(const char *s)
 {
 	return strstr((const char *)out + 1, s) != NULL;
 }
+
+#if CONFIG_PA_LEVEL_GUIDE
+static void test_levels(void)
+{
+	const uint32_t hz = guide_point.hz;
+	const uint8_t info[] = { DL_PATUNE_OP_LEVEL_INFO, 11 };
+	channel = (channel_t){ .rx_hz = hz, .tx_hz = hz, .mode = RADIO_MODE_FM };
+	CHECK(cmd(info, 1) > 1 && out[0] == DL_ST_OK && keepalive == 0);
+	CHECK(has("level.0=600|500|799|0|Low\n") && has("alias.1=0\n"));
+	CHECK(cmd(info, 2) > 1 && out[0] == DL_ST_OK && keepalive == 11);
+	uint8_t invalid[] = { DL_PATUNE_OP_LEVEL_INFO, 0 };
+	CHECK(cmd(invalid, 2) == 1 && out[0] == DL_ST_BAD_ARG);
+
+	uint8_t trial[] = { DL_PATUNE_OP_LEVEL_TRIAL, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
+		(uint8_t)(hz >> 24), 0, 650u & 255u, 650u >> 8, 11, 1 };
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
+	trial[6] = trial[7] = trial[9] = 0;
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
+	trial[8] = 0;
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
+
+	uint8_t store[] = { DL_PATUNE_OP_LEVEL_STORE, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
+		(uint8_t)(hz >> 24), 650u & 255u, 650u >> 8, 0, 0, 0, 0, 0, 0 };
+	CHECK(cmd(store, sizeof(store) - 2u) == 1 && out[0] == DL_ST_BAD_ARG);
+	claim_ok = false;
+	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 0);
+	claim_ok = true;
+	level_state = RADIO_PA_KEYED;
+	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 0);
+	level_state = RADIO_PA_MEASURED;
+	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_OK && level_writes == 1 && profile.drive[0] == 650);
+	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 1);
+	store[9] = store[5];
+	store[10] = store[6];
+	store[7] = store[5];
+	store[8] = store[6];
+	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 1);
+	store[5] = store[6] = store[7] = store[8] = 0;
+	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_OK && level_writes == 2 && profile.drive[0] == 0);
+}
+#endif
 
 static uint16_t at(size_t i)
 {
@@ -267,6 +377,9 @@ int main(void)
 	tune.row_used = row_used;
 	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.0.unused=\n") && has("patune.1.unused=0\n"));
 	tune.row_used = NULL;
+#if CONFIG_PA_LEVEL_GUIDE
+	test_levels();
+#endif
 	// The levels the rows don't make: listed by number
 	fixed_on = true;
 	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.fixed=0|2\n"));

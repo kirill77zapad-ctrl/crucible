@@ -1172,6 +1172,198 @@ static void start(void)
 	radio_sm_init(&sm, now);
 }
 
+#if CONFIG_PA_LEVEL_GUIDE
+static uint16_t fake_trial_drive;
+
+static uint16_t pa_base(uint32_t hz, uint8_t power)
+{
+	return (hz > 400000000u ? 600u : 950u) + power * 200u;
+}
+
+static bool pa_override(uint16_t value)
+{
+	fake_trial_drive = value;
+	return true;
+}
+
+static void pa_try(uint32_t hz, uint16_t drive, uint8_t token, bool timed)
+{
+	const radio_req_t r = {
+		.type = RREQ_PA_TRIAL,
+		.arg = (int32_t)(drive | (uint32_t)timed << 20 | (uint32_t)token << 24),
+		.arg2 = hz,
+	};
+	radio_sm_request(&sm, &r, now);
+}
+
+static void pa_ptt(int edge, radio_ptt_source_t ptt_source)
+{
+	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = ptt_source };
+	radio_sm_request(&sm, &r, now);
+}
+
+static void test_pa_level_trials(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+
+	uint16_t base, min, max;
+	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600 && max == 799);
+	CHECK(radio_pa_drive_bounds(146520000u, 0, &base, &min, &max) && base == 950);
+	pa_try(uhf, 650, 1, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED && hw.tx_calls == 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && hw.tx_power == 0 && fake_trial_drive == 650);
+	req(RREQ_PTT, 0);
+	radio_sm_tick(&sm, ++now);
+	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
+	CHECK(settings_pa_drive(uhf, 0) == 0 && settings_pa_drive(uhf, 1) == 0);
+	pa_try(146520000u, 650, 2, true);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	pa_try(uhf, 800, 3, true);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	pa_try(uhf, 660, 4, true);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 660 && hw.tx_power == 0);
+	now += 700u;
+	req(RREQ_PA_KEEPALIVE, 4);
+	now += 700u;
+	req(RREQ_PA_KEEPALIVE, 4);
+	radio_sm_tick(&sm, now + RADIO_PA_PULSE_MS - 1401u);
+	CHECK(hw.keyed);
+	now += RADIO_PA_PULSE_MS - 1400u;
+	radio_sm_tick(&sm, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
+	pa_try(uhf, 670, 5, true);
+	CHECK(hw.keyed);
+	pa_try(uhf, 0, 4, false);
+	CHECK(hw.keyed);
+	pa_try(uhf, 0, 5, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	pa_try(uhf, 670, 6, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	pa_try(uhf, 0, 6, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+
+	pa_try(uhf, 675, 7, false);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
+	pa_try(uhf, 0, 7, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 1);
+	CHECK(!hw.keyed);
+	const radio_req_t host_up = { .type = RREQ_PTT, .arg2 = 1 };
+	radio_sm_request(&sm, &host_up, now);
+	req(RREQ_PTT, 1);
+	CHECK(!hw.keyed);
+	req(RREQ_PTT, 0);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+
+	pa_try(uhf, 675, 8, false);
+	now += 700u;
+	req(RREQ_PA_KEEPALIVE, 7);
+	now += RADIO_PA_LEASE_MS - 700u;
+	radio_sm_tick(&sm, now);
+	req(RREQ_PA_KEEPALIVE, 8);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	pa_try(uhf, 675, 9, false);
+	req(RREQ_PTT, 1);
+	now += RADIO_PA_LEASE_MS;
+	radio_sm_tick(&sm, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	req(RREQ_PTT, 1);
+	CHECK(!hw.keyed);
+	req(RREQ_PTT, 0);
+	pa_try(uhf, 675, 10, true);
+	CHECK(hw.keyed);
+	now += RADIO_PA_LEASE_MS;
+	radio_sm_tick(&sm, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, uhf);
+	req(RREQ_VFO_TX, uhf);
+	pa_try(uhf, 680, 11, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	req(RREQ_VFO_TX, uhf + 25000u);
+	req(RREQ_VFO_TX, uhf);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+
+	const radio_req_t hold = { .type = RREQ_PA_STORE_HOLD, .arg = 23, .arg2 = uhf };
+	radio_sm_request(&sm, &hold, now);
+	CHECK(sm.view.pa_store_held && sm.view.pa_store_ack == 23);
+	req(RREQ_PTT, 1);
+	req(RREQ_VFO_TX, uhf + 25000u);
+	CHECK(!hw.keyed && sm.view.ch.tx_hz == uhf);
+	req(RREQ_PA_STORE_HOLD, -23);
+	req(RREQ_PTT, 1);
+	CHECK(!hw.keyed);
+	req(RREQ_PTT, 0);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed);
+	radio_sm_request(&sm, &hold, now);
+	CHECK(!sm.view.pa_store_held);
+	req(RREQ_PTT, 0);
+
+	sm.view.tot_s = 1;
+	pa_ptt(1, RADIO_PTT_CAL_KEY);
+	CHECK(!hw.keyed);
+	pa_ptt(1, RADIO_PTT_REMOTE);
+	CHECK(hw.keyed && fake_trial_drive == 0);
+	pa_ptt(0, RADIO_PTT_REMOTE);
+	CHECK(!hw.keyed);
+	pa_try(uhf, 675, 12, false);
+	pa_ptt(1, RADIO_PTT_REMOTE);
+	pa_ptt(2, RADIO_PTT_REMOTE);
+	pa_ptt(0, RADIO_PTT_REMOTE);
+	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_ARMED);
+	pa_ptt(1, RADIO_PTT_CAL_KEY);
+	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_KEYED);
+	pa_ptt(1, RADIO_PTT_REMOTE);
+	pa_ptt(0, RADIO_PTT_REMOTE);
+	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_KEYED);
+	now += 700u;
+	req(RREQ_PA_KEEPALIVE, 12);
+	radio_sm_tick(&sm, now + 299u);
+	CHECK(hw.keyed);
+	now += 300u;
+	radio_sm_tick(&sm, now);
+	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_REFUSED);
+	pa_ptt(0, RADIO_PTT_REMOTE);
+	pa_ptt(1, RADIO_PTT_REMOTE);
+	CHECK(!hw.keyed);
+	pa_ptt(0, RADIO_PTT_CAL_KEY);
+
+	pa_try(uhf, 675, 13, true);
+	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_KEYED);
+	now += 700u;
+	req(RREQ_PA_KEEPALIVE, 13);
+	radio_sm_tick(&sm, now + 299u);
+	CHECK(hw.keyed);
+	now += 300u;
+	radio_sm_tick(&sm, now);
+	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_MEASURED);
+
+	pa_try(uhf, 675, 14, false);
+	pa_ptt(1, RADIO_PTT_CAL_KEY);
+	pa_ptt(1, RADIO_PTT_REMOTE);
+	pa_ptt(0, RADIO_PTT_CAL_KEY);
+	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_MEASURED);
+	pa_ptt(0, RADIO_PTT_REMOTE);
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+}
+#endif
+
 static void test_startup(void)
 {
 	setup_codeplug();
@@ -4283,6 +4475,46 @@ static void test_dmr_tx_end(void)
 	}
 	fake_radio.dmr_tx_end = NULL;
 }
+
+#if CONFIG_PA_LEVEL_GUIDE
+static void test_pa_settings_dmr_end(void)
+{
+	static const hal_flash_map_t map = {
+		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+		.openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+		.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+		.native_addr = 0x30000u, .native_size = 0x4000u,
+	};
+	sim_flash_create(0x40000u, &map);
+	CHECK(storage_init());
+	dmr_start(true);
+	fake_radio.dmr_tx_end = r_dmr_tx_end;
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	const uint16_t empty[SETTINGS_PA_LEVELS] = {0};
+	const settings_pa_profile_t preset = { .hz = 438500000u, .drive = { 0, 0, 975 } };
+	CHECK(settings_pa_store(&preset, empty, now));
+	tx_end_ok = true;
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && hw.tx_power == 2 && fake_trial_drive == 975);
+	run(600);
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(!hw.keyed && fake_trial_drive == 0);
+	req(RREQ_POWER, -1);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && hw.tx_power == 1 && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+	run(1000);
+	fake_radio.dmr_tx_end = NULL;
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+	sim_flash.map = NULL;
+	storage_init();
+	settings_init();
+	sim_flash_free();
+}
+#endif
 
 // The modem's driver reports its chip not answering: PTT is refused with the reason, nothing keys; once the chip is
 // back, PTT keys again
@@ -20759,6 +20991,9 @@ int main(void)
 	test_gps_fix_beep();
 #endif
 	test_tx_limit_op();
+#if CONFIG_PA_LEVEL_GUIDE
+	test_pa_level_trials();
+#endif
 	test_startup();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
@@ -20838,6 +21073,9 @@ int main(void)
 	test_repeater_operation_dmr();
 #endif
 	test_dmr_tx_end();
+#if CONFIG_PA_LEVEL_GUIDE
+	test_pa_settings_dmr_end();
+#endif
 #if CONFIG_DMR_TRUNK_TX
 	test_t3_at();
 	test_t3_talk();

@@ -472,6 +472,7 @@ export class Link {
 		const n = (k) => Number(kv[k] || 0);
 		return {
 			unit: kv["patune.unit"] || "",
+			levelGuide: kv["patune.level_guide"] === "1",
 			rows: Array.from({ length: n("patune.rows") }, (_, r) => kv[`patune.row.${r}.name`] || ""),
 			levels: n("patune.levels"),
 			fixed: (kv["patune.fixed"] || "").split("|").filter(Boolean).map(Number),
@@ -544,6 +545,46 @@ export class Link {
 
 	async patuneGuideSet(point, hz, steps) {
 		await this.patuneGuide(7, point, hz, steps);
+	}
+
+	async patuneLevelInfo(token) {
+		const reply = await this.request(CMD.PATUNE, new Uint8Array(token ? [8, token] : [8]));
+		const kv = parseKv(new TextDecoder().decode(reply));
+		const levels = Array.from({ length: Number(kv.levels) }, (_, id) => {
+			const [base, min, max, saved, name] = (kv[`level.${id}`] || "").split("|");
+			return { id, alias: Number(kv[`alias.${id}`] ?? id), base: Number(base), min: Number(min), max: Number(max), saved: Number(saved),
+				name, current: Number(saved) || Number(base) };
+		});
+		if (!levels.length || levels.some((l) => !l.name || !Number.isInteger(l.base) ||
+		    !Number.isInteger(l.min) || !Number.isInteger(l.max) || !Number.isInteger(l.saved))) {
+			throw new Error("Invalid power calibration reply");
+		}
+		return { hz: Number(kv.hz), ready: kv.ready === "1", token: Number(kv.token),
+			trial: Number(kv.trial), pulseMs: Number(kv.pulse_ms), levels };
+	}
+
+	async patuneLevelTrial(hz, level, drive, token, pulse) {
+		const p = new Uint8Array(10);
+		const v = new DataView(p.buffer);
+		p[0] = 9;
+		v.setUint32(1, hz, true);
+		p[5] = level;
+		v.setUint16(6, drive, true);
+		p[8] = token;
+		p[9] = Number(pulse);
+		await this.request(CMD.PATUNE, p);
+	}
+
+	async patuneLevelStore(hz, drives, expected) {
+		const p = new Uint8Array(5 + 4 * drives.length);
+		const v = new DataView(p.buffer);
+		p[0] = 10;
+		v.setUint32(1, hz, true);
+		drives.forEach((drive, i) => {
+			v.setUint16(5 + 2 * i, drive, true);
+			v.setUint16(5 + 2 * (i + drives.length), expected[i], true);
+		});
+		await this.request(CMD.PATUNE, p);
 	}
 
 	// PATUNE CLEAR: every own value removed, the factory values apply (status 7: transmitting, or not stored)

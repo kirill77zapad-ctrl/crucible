@@ -855,6 +855,11 @@ function openPowerTuning() {
 			diag.note("power tuning read", { bands: info.bands.map((b) => b.name) });
 			const probe = c.probe || S.conn?.probe;
 			patuneDialog({ info, data, t, reload: read,
+				levelGuide: info.levelGuide ? {
+					read: (token) => link.patuneLevelInfo(token),
+					trial: (...args) => link.patuneLevelTrial(...args),
+					store: (...args) => link.patuneLevelStore(...args),
+				} : null,
 				guide: {
 					read: (point, hz) => link.patuneGuideRead(point, hz, info.levels),
 					test: (point, hz, step, dmr) => link.patuneGuideTest(point, hz, step, dmr),
@@ -1038,7 +1043,8 @@ async function connect() {
 			patune ? (arg("guide") === "1" ? "Baofeng DM-36" : "MD-9600") : "DM-1701",
 			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
 			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [],
-				unused: arg("rows") === "unused" ? UNUSED_ROWS : [], guided: arg("guide") === "1" }) : null,
+				unused: arg("rows") === "unused" ? UNUSED_ROWS : [], guided: arg("guide") === "1",
+				levelGuide: arg("levels") === "1", levelTuneHz: arg("band") === "vhf" ? 146000000 : 446000000 }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js). #sim-nxdn: firmware with NXDN
 			// caller ID (with &release=v0.15.0, a release the editor adds NXDN callsigns for: nxdn-iddb.md 5.4)
 			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :

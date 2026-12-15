@@ -18,6 +18,7 @@
 import { h, button, download as saveFile } from "../flasher/dom.js";
 import { openModal } from "./modal.js";
 import { showCalibration } from "./pa_calibration.js";
+import { showLevelWizard } from "./pa_level_wizard.js";
 
 // The lowest value a row may hold: the band's min, and for the first row the radio's first_min where it tells one
 // (PATUNE INFO: the first row drives the lowest tuned level, which must drive over a fixed one under it)
@@ -161,7 +162,7 @@ export function fromFile(text, { info, data, board }) {
 // store(band, own) stores a band's own values; clear() removes them all; reload() reads every band again. Each returns
 // a promise and throws on a refusal: error(e) turns it into the text shown. radio: {board, name, firmware} for a saved
 // file; download(name, bytes) saves one
-export function patuneDialog({ info, data, t, store, clear, reload, guide, error = (e) => String(e?.message || e),
+export function patuneDialog({ info, data, t, store, clear, reload, guide, levelGuide, error = (e) => String(e?.message || e),
 	radio = { board: "", name: "", firmware: "" }, download = saveFile }) {
 	const dlg = h("dialog", { class: "confirm editor-dialog patune-dialog" });
 	const heading = h("h2", {}, t("editor.patune.title"));
@@ -179,9 +180,17 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 	const unordered = info.unordered || [];
 	const points = info.levels === 5 && guide ? info.guided || [] : [];
 	let point = 0;
-	let factoryPoint = referencePoint(info.bands[band]);
+	let factoryPoint = info.bands.length ? referencePoint(info.bands[band]) : 0;
 	let factoryRow = 0;
-	const guideView = points.length ? guided : guidedRows;
+	const legacyGuide = points.length ? guided : guidedRows;
+	const guideView = levelGuide ? levelWizard : legacyGuide;
+
+	function levelWizard() {
+		showLevelWizard({
+			dialog: dlg, heading, body, acts, liveRegion: live, radio: levelGuide, t, say,
+			advanced: info.bands.length ? () => { legacyGuide(); acts.firstElementChild?.focus(); } : null,
+		});
+	}
 
 	const say = (text, kind = "") => {
 		live.textContent = text || "";

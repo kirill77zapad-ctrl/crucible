@@ -200,13 +200,19 @@
 #define RADIO_SAVE_SLEEP_MS	200
 
 typedef enum {
+	RADIO_PTT_DIRECT,     // ordinary physical key edge
+	RADIO_PTT_REMOTE,     // host or combined input edge
+	RADIO_PTT_CAL_KEY,    // physical-only edge for calibration
+} radio_ptt_source_t;
+
+typedef enum {
 	RREQ_CH_STEP,		// arg: direction
 	RREQ_ZONE_POS,		// arg: position in the zone
 	RREQ_ZONE,		// arg: zone index
 	RREQ_VFO,		// arg: 1 on, 0 off
 	RREQ_VFO_STEP,		// arg: direction
 	RREQ_VFO_SET,		// arg: Hz
-	RREQ_PTT,		// arg: 1 down, 2 down with a host audio session's audio (radio_req_ptt_host), 0 up
+	RREQ_PTT,		// arg: 1 down, 2 host audio down, 0 up; arg2: radio_ptt_source_t
 	RREQ_MONITOR,		// arg: 1 down, 0 up
 	RREQ_POWER,		// arg: direction
 	RREQ_SQUELCH,		// arg: direction

@@ -9441,9 +9441,13 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 		return;
 	}
 #if CONFIG_PA_LEVEL_GUIDE
-	// A calibration carrier has no lead signaling. The release or Stop ends it directly.
-	if (sm->view.pa_trial == RADIO_PA_KEYED)
+	// A calibration carrier has no lead signaling. The trial guard also enforces the transmit time-out.
+	if (sm->view.pa_trial == RADIO_PA_KEYED) {
+		uint32_t limit_ms = (uint32_t)sm->view.tot_s * 1000u;
+		if (limit_ms != 0u && limit_ms < sm->pa_deadline - now_ms)
+			sm->pa_deadline = now_ms + limit_ms;
 		return;
+	}
 #endif
 #if CONFIG_NET_USRP
 	// The board ends the injection itself at tx_off() / rx()
@@ -13189,8 +13193,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		pa_store_hold(sm, req);
 		return;
 	}
+	bool physical_ptt = req->arg2 != RADIO_PTT_REMOTE;
 	if (sm->view.pa_store_held) {
-		if (req->type == RREQ_PTT && req->arg2 == 0)
+		if (req->type == RREQ_PTT && physical_ptt)
 			sm->pa_wait_release = req->arg != 0;
 		return;
 	}
@@ -13205,22 +13210,24 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	}
 	if (req->type == RREQ_PTT) {
 		if (sm->pa_wait_release) {
-			if (req->arg == 0 && req->arg2 == 0)
+			if (req->arg == 0 && physical_ptt)
 				sm->pa_wait_release = false;
 			return;
 		}
+		if (pa_trial_active(sm) && !physical_ptt)
+			return;
+		if (req->arg2 == RADIO_PTT_CAL_KEY && !pa_trial_active(sm))
+			return;
 		if (sm->view.pa_trial == RADIO_PA_KEYED) {
-			if (req->arg2 == 0 && req->arg == 0 && !sm->pa_pulse) {
+			if (req->arg == 0 && !sm->pa_pulse) {
 				sm->ptt = false;
 				pa_trial_stop(sm, true);
-			} else if (req->arg2 == 0 && req->arg == 1 && sm->pa_pulse) {
+			} else if (req->arg == 1 && sm->pa_pulse) {
 				sm->pa_wait_release = true;
 				pa_trial_stop(sm, false);
 			}
 			return;
 		}
-		if (req->arg == 2)
-			pa_trial_stop(sm, false);
 	} else if ((flags & RQ_ALERT) == 0 && req->type != RREQ_SAY && req->type != RREQ_PA_TRIAL) {
 		// Even a TX-only VFO edit that returns to the same frequency invalidates the trial.
 		pa_trial_stop(sm, false);

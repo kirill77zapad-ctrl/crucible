@@ -891,7 +891,7 @@ static void test_settings_pages(void)
 	settings_t s, pl;
 	settings_stats_t st;
 
-	CHECK(SETTINGS_PAGES == 3);
+	CHECK(SETTINGS_PAGES == 4);
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
 	settings_t *w = settings_begin();
@@ -1158,7 +1158,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, vfo_memory_stamp), 470 },
 		{ offsetof(settings_t, vfo_memory), 472 },
 	};
-	CHECK(sizeof(settings_t) == 512);
+	CHECK(offsetof(settings_t, pa_profile) == 512 && sizeof(settings_t) == 572);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -2714,8 +2714,59 @@ static void test_settings_aes_recovery_clear(void)
 	check_audio_record(&old, SETTINGS_LOADED, 4);
 }
 
+#if CONFIG_PA_LEVEL_GUIDE
+static void test_pa_presets(void)
+{
+	const uint32_t uhf = 446000000u, vhf = 146000000u;
+	settings_pa_profile_t a = { .hz = uhf, .drive = { 650 } };
+	settings_pa_profile_t b = { .hz = vhf, .drive = { 980 } };
+	settings_pa_profile_t c = { .hz = 433000000u, .drive = { 625 } };
+	settings_pa_profile_t d = { .hz = 435000000u, .drive = { 605 } };
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	const uint16_t empty[SETTINGS_PA_LEVELS] = {0};
+	settings_t *w = settings_begin();
+	w->vfo_memory[0] = (radio_vfo_memory_t){ .mode = RADIO_MODE_M17 + 1u, .air.m17 = { .can = 5 } };
+	w->vfo_memory[1] = (radio_vfo_memory_t){ .mode = RADIO_MODE_NXDN + 1u, .air.nxdn = { .settings.tx_ran = 8 } };
+	settings_end(1);
+	CHECK(settings_pa_store(&a, empty, 1));
+	CHECK(settings_pa_store(&b, empty, 2));
+	CHECK(settings_pa_store(&c, empty, 3));
+	CHECK(!settings_pa_store(&d, empty, 4));
+	CHECK(settings_pa_drive(uhf, 0) == 650 && settings_pa_drive(uhf, 1) == 0);
+	CHECK(settings_pa_drive(vhf, 0) == 980);
+	boot();
+	CHECK(settings_pa_drive(uhf, 0) == 650 && settings_pa_drive(uhf, 1) == 0);
+	CHECK(settings_pa_drive(vhf, 0) == 980 && settings_pa_drive(c.hz, 0) == 625);
+	settings_t restored;
+	settings_read(&restored);
+	CHECK(restored.vfo_memory[0].air.m17.can == 5 && restored.vfo_memory[1].air.nxdn.settings.tx_ran == 8);
+	settings_stats_t st;
+	settings_get_stats(&st);
+	const uint8_t *legacy = sim_flash_data + map.settings_addr + st.sector * STORAGE_SECTOR +
+		(st.slot - 2u) * STORAGE_SLOT_SIZE;
+	CHECK(st.slot >= 2 && legacy[9] >> 4 == 2 && legacy[10] == 40 && legacy[11] == 0);
+	settings_pa_profile_t clear = { .hz = uhf };
+	CHECK(!settings_pa_store(&clear, empty, 5));
+	sim_flash_cut_after(30);
+	CHECK(!settings_pa_store(&clear, a.drive, 5));
+	CHECK(settings_pa_drive(uhf, 0) == 650);
+	boot();
+	CHECK(settings_pa_drive(uhf, 0) == 650);
+	CHECK(settings_pa_store(&clear, a.drive, 6));
+	CHECK(settings_pa_store(&d, empty, 7));
+	boot();
+	CHECK(settings_pa_drive(uhf, 0) == 0 && settings_pa_drive(d.hz, 0) == 605);
+	CHECK(settings_pa_drive(vhf, 0) == 980);
+}
+#endif
+
 int main(void)
 {
+#if CONFIG_PA_LEVEL_GUIDE
+	test_pa_presets();
+#endif
 	test_p25_rx_smoothing_upgrade();
 	test_settings_scan_display();
 	test_journal_basic();

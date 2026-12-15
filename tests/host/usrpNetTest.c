@@ -107,11 +107,18 @@ bool ipGatewayUdpSend(uint32_t ip, uint16_t sport, uint16_t dport, const uint8_t
 // ---- the radio core ----
 
 static radio_view_t view;
-static int ptt_downs, ptt_ups, host_downs;
+static int ptt_ups, host_downs;
 static bool keyed;
 void radio_get_view(radio_view_t *v) { *v = view; }
-void radio_req_ptt(bool down) { if (down) { ptt_downs++; } else { ptt_ups++; } keyed = down; }
-void radio_req_ptt_host(bool down) { if (down) { host_downs++; } keyed = down; }
+void radio_req_ptt_host(bool down)
+{
+	if (down) {
+		host_downs++;
+	} else {
+		ptt_ups++;
+	}
+	keyed = down;
+}
 
 // ---- helpers ----
 
@@ -128,7 +135,7 @@ static void reset(void)
 	send_busy = false;
 	send_cost_ms = 0;
 	sends = 0;
-	ptt_downs = ptt_ups = host_downs = 0;
+	ptt_ups = host_downs = 0;
 	keyed = false;
 	prim_blocks = 0;
 	radio_audio = audio_mux_wrap(&fake_audio);

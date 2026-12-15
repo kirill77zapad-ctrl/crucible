@@ -175,11 +175,11 @@ static int set_ptt(int c, const char *arg)
 			ptt_ms = now;
 		}
 		ptt_owner = c;
-		radio_req_ptt(true);
+		radio_req_ptt_remote(true);
 	} else if (ptt_owner >= 0) {
 		ptt_owner = -1;
 		ptt_up_ms = now;
-		radio_req_ptt(false);
+		radio_req_ptt_remote(false);
 	}
 	return 0;
 }
@@ -189,7 +189,7 @@ static void release_ptt(int c)
 	if ((ptt_owner >= 0) && ((c < 0) || (ptt_owner == c))) {
 		ptt_owner = -1;
 		ptt_up_ms = hal_millis();
-		radio_req_ptt(false);
+		radio_req_ptt_remote(false);
 	}
 }
 

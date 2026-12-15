@@ -65,7 +65,7 @@
 // is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so
 static void power_off(bool knob)
 {
-	radio_req_ptt(false);		// stop any transmission first
+	radio_req_ptt_remote(false);		// stop any transmission first
 	radio_req_power_off();		// then what has to go out before the supply drops (ARS deregistration)
 	hal_delay_ms(POWER_OFF_TX_MS);
 	for (unsigned t = 0; t < POWER_OFF_DEREG_MS && radio_power_off_busy(); t += 50) {

@@ -6,7 +6,7 @@ back and removed, with the radio's own values put back as they were. Nothing tra
 thing written, and only the drive of a later transmission would change."""
 import pytest
 
-from rfoundry_debug import DebugLinkError
+from rfoundry_debug import DebugLinkError, PATUNE, parse_kv
 import rfoundry_hil
 
 
@@ -73,6 +73,28 @@ def test_pa_tune_guided_reads(radio):
             assert live["hz"] == slot["hz"]
         outside = radio.link.patune_guided_get(i, d["levels"], slot["high"] + 10)
         assert outside["max"] == 0 and not outside["saved"]
+
+
+@pytest.mark.feature("pa_level_guide")
+def test_pa_level_guide_reads(radio):
+    """Check advertised levels and aliases without arming a trial or writing settings."""
+    try:
+        _, data = radio.link.request(PATUNE, b"\x08")
+    except DebugLinkError as e:
+        if e.status in (1, 4):
+            rfoundry_hil.skip("not_built", "no exact-frequency power calibration on this radio")
+        raise
+    values = parse_kv(data.decode("ascii", "replace"))
+    count = int(values["levels"])
+    assert 0 < count <= 8 and int(values["pulse_ms"]) == 2000
+    for index in range(count):
+        base, low, high, saved, name = values[f"level.{index}"].split("|")
+        alias = int(values.get(f"alias.{index}", index))
+        assert name and 0 <= alias <= index
+        if alias != index:
+            assert int(saved) == 0
+        elif int(base):
+            assert 0 < int(low) <= int(base) <= int(high)
 
 
 @pytest.mark.feature("pa_tune")

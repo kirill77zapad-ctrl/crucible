@@ -503,7 +503,7 @@ static bool req_ptt;
 static int ptt_downs;
 void radio_req_vfo(bool on) { req_vfo_on += on; req_vfo_off += !on; }
 void radio_req_vfo_set(uint32_t hz) { req_vfo_set++; req_hz = hz; }
-void radio_req_ptt(bool down) { ptt_downs += down && !req_ptt; req_ptt = down; }
+void radio_req_ptt_remote(bool down) { ptt_downs += down && !req_ptt; req_ptt = down; }
 void radio_req_bandwidth(radio_bw_t bw) { req_bw = bw; }
 void radio_req_mode(uint8_t mode) { req_mode = mode; }
 

@@ -26,6 +26,7 @@ class El {
 	}
 	append(...cs) { for (const c of cs) this.children.push(c instanceof El ? c : { text: String(c) }); }
 	prepend(...cs) { this.children.unshift(...cs); }
+	insertBefore(child, next) { this.children.splice(this.children.indexOf(next), 0, child); }
 	replaceChildren(...cs) { this.children = []; this.append(...cs.filter((c) => c != null)); }
 	setAttribute(k, v) {
 		this.attrs[k] = v;
@@ -196,6 +197,11 @@ async function open(before = async () => {}, { radio: who = RADIO, fake = {}, fa
 			test: (point, hz, step, dmr) => link.patuneGuideTest(point, hz, step, dmr),
 			store: (point, hz, steps) => link.patuneGuideSet(point, hz, steps),
 		},
+		levelGuide: info.levelGuide ? {
+			read: (token) => link.patuneLevelInfo(token),
+			trial: (...args) => link.patuneLevelTrial(...args),
+			store: (...args) => link.patuneLevelStore(...args),
+		} : null,
 		download: (name, bytes, type) => files.push({ name, type, text: new TextDecoder().decode(bytes) }),
 		store: (b, own) => (calls.push(["store", b, own.map((r) => [...r])]), link.patuneSet(b, own)),
 		clear: () => (calls.push(["clear"]), link.patuneClear()),
@@ -896,4 +902,85 @@ test("a loaded value on an unused row is named, its box stays open to clear it, 
 	c.value = "";
 	c.dispatch("input");
 	assert.ok(!dlg.textContent.includes("editor.patune.why_unused"));
+});
+
+test("exact-frequency calibration uses manual PTT by default and stores only the reviewed level", async () => {
+	const { pt, link, dlg } = await open(undefined, { fake: { levelGuide: true } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
+	accept(dlg, false);
+	await tick();
+	input("scope").value = "0";
+	btn("start").click();
+	assert.match(dlg.textContent, /"level":"−L","mhz":"446.0"/);
+	assert.ok(btn("transmit_now").disabled);
+	assert.ok(input("watts").disabled);
+	input("drive").value = "650";
+	input("drive").dispatch("input");
+	assert.match(dlg.textContent, /"current":608,"step":"650"/);
+	btn("arm_manual").click();
+	await tick();
+	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 650, pulse: false }]);
+	pt.levelTrial.end = Date.now() - 1;
+	await new Promise((resolve) => setTimeout(resolve, 250));
+	input("watts").value = "1,5";
+	btn("record").click();
+	btn("review").click();
+	assert.match(dlg.textContent, /"current":608,"step":650,"watts":1.5/);
+	assert.equal(pt.levelProfiles.size, 0);
+	btn("save").click();
+	await tick();
+	assert.deepEqual((await link.patuneLevelInfo()).levels.map((l) => l.saved), [650, 0, 0, 0, 0]);
+	btn("undo").click();
+	assert.deepEqual(pt.levelProfiles.get(446000000), [650, 0, 0, 0, 0]);
+	btn("save").click();
+	await tick();
+	assert.equal(pt.levelProfiles.has(446000000), false);
+	pt.levelTuneHz = 146000000;
+	assert.deepEqual((await link.patuneLevelInfo()).levels.map((l) => l.current), [965, 1088, 1380, 1692, 2066]);
+	dlg.close();
+});
+
+test("a change to an untouched level invalidates the review and the radio rejects an outdated save", async () => {
+	const { pt, link, dlg } = await open(undefined, { fake: { levelGuide: true } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	accept(dlg, false);
+	await tick();
+	pt.levelProfiles.set(446000000, [650, 0, 0, 0, 0]);
+	btn("read_radio").click();
+	await tick();
+	btn("restore").click();
+	pt.levelProfiles.set(446000000, [650, 1150, 0, 0, 0]);
+	btn("save").click();
+	await tick();
+	assert.match(dlg.textContent, /editor.patune.level_profile_changed/);
+	assert.deepEqual(pt.levelProfiles.get(446000000), [650, 1150, 0, 0, 0]);
+	await assert.rejects(link.patuneLevelStore(446000000, [0, 0, 0, 0, 0], [650, 0, 0, 0, 0]), { status: 7 });
+	dlg.close();
+});
+
+test("timed calibration requires separate confirmation and Stop cancels a single test", async () => {
+	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	accept(dlg, false);
+	await tick();
+	find(dlg, (e) => e.id === "pa-level-scope").value = "0";
+	btn("start").click();
+	btn("transmit_now").click();
+	assert.equal(pt.levelRequests.length, 0);
+	const load = find(dlg, (e) => e.id === "pa-level-load");
+	load.checked = true;
+	load.dispatch("change");
+	assert.equal(pt.levelRequests.length, 0);
+	const go = btn("transmit_now");
+	go.click();
+	go.click();
+	await tick();
+	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 608, pulse: true }]);
+	btn("stop_test").click();
+	await tick();
+	assert.deepEqual(pt.levelRequests[1], { level: 0, step: 0, pulse: false });
+	assert.equal(pt.levelTrial.state, 4);
+	assert.equal(pt.levelProfiles.size, 0);
+	dlg.close();
 });

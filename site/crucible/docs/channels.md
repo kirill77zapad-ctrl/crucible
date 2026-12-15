@@ -253,6 +253,27 @@ start, for example the manufacturer's CPS or a debug tool.
 
 The editor opens **Guided calibration** after the warnings. The radio determines the available controls.
 
+### Exact-frequency calibration
+<!-- requires: PA_LEVEL_GUIDE -->
+
+With supported firmware, use **Guided power calibration** for one power level or all available levels.
+An adjustment applies only at the frequency shown. For example, a {{boards/md9600}} adjustment at 446.000 MHz on
+**−L** leaves **L** and all VHF frequencies as they were. The radio can keep up to three exact frequencies.
+To free a slot, tune to a saved frequency, select **All available levels**, and review and save a restore.
+
+1. Connect the wattmeter and dummy load. Set the radio to simplex FM without a transmit tone.
+2. Select the power level and select **Start calibration**.
+3. Select **Prepare for manual PTT**, then press and release PTT on the radio. Where **Timed transmission**
+   is available, you can open it, confirm the load is connected, and select **Start timed transmission**.
+   Use **Stop test** to end either test. The radio also stops if the editor loses contact.
+4. Enter the watts shown on the meter. Open **Drive and target** to enter a target for a drive suggestion.
+   You can prepare a new manual test with the suggested drive.
+5. Review the frequency and levels, then select **Save to radio**. Select **Cancel** to leave the stored values
+   as they are. **Undo last save** reviews the previous setting while this wizard is open. **Restore selected level**
+   returns this frequency and level to the radio’s normal calibration.
+   A zero indication can be below the meter's range.
+   Enter a value above zero to save a measurement.
+
 #### Radios with one-transmission tests
 
 On the {{boards/dm32}} and {{boards/dm36}}, each range has its own profile.

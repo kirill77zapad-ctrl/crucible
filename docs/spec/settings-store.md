@@ -77,14 +77,14 @@ so with two pages a sector is erased once every 64 saves.
 ### 2.1 Pages
 
 `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
-`SETTINGS_PAGES` is the number its size needs (3 now, 512 bytes). The page field allows 16 (3776 bytes). Each page is
+`SETTINGS_PAGES` is the number its size needs (3 now, 572 bytes). The page field allows 16 (3776 bytes). Each page is
 a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
 
 | Rule | Why |
 |---|---|
-| A save writes pages in descending order, each with the next sequence number. It writes page 2 only when a VFO has a copied profile | Page 0's commit makes the set the one in force. A cut before it leaves the previous set |
+| A save writes pages in descending order, each with the next sequence number. It writes the 40-byte page 2 when there is a copied VFO or an exact-frequency power profile, and page 3 only for power profiles | Page 0's commit makes the set the one in force. A cut before it leaves the previous set |
 | Load: the newest page 0, then for each other page k the newest page k older than that page 0 | A page newer than page 0 belongs to a save that was cut |
-| `loaded` requires exact, full records for pages 0 and 1 and for page 2 when the stamp asks for it | An older one-page firmware can reuse page 1 from a prior set. A missing or invalid optional page falls back to empty profiles |
+| `loaded` requires exact, full records for pages 0 and 1 and the matching page 2 when the stamp asks for it | An older one-page firmware can reuse page 1 from a prior set. A missing or invalid optional page leaves that page at its defaults |
 | The next save numbers past the newest record of any page | Sequence numbers stay unique |
 | No save erases a sector holding a page of the set in force (up to 32 sectors are tracked) | A page that an older firmware left behind stays readable until the next full save |
 
@@ -94,6 +94,10 @@ never sees it as newest: page 0 is always written last.
 For page 2, page 1 must be part of the same save. Its stamp has bit 15 set and the low 15 bits of the committing page
 0's sequence number. Page 2 must have the full profile payload and a sequence exactly two before page 0. Older
 firmware writes zero in the stamp field. These checks reject an orphaned page 2 left by a cut or an older writer.
+Page 3 additionally requires its own sequence at page 0 minus 3 and a marker in page 0's former DMR ID word, ignored by
+older readers. That marker has bit 31 set and the low 31 bits of the page 0 sequence XORed with `0x50414C56`.
+The copied VFO page stays byte-compatible with older releases. Firmware without power profiles uses its underlying
+calibration and can save its settings without page 3.
 
 **When**: `settings_begin()` returns the live copy under a short RAM-only lock (`storage_quick_lock`) and
 `settings_end(now)` releases it. If anything changed, it notes the time. No flash operation happens inside, so the
@@ -199,6 +203,7 @@ callsign. The own DMR ID is always the codeplug's.
 | Squelch floors (Crucible) | Page 1, offsets 468-469 (`radio-features.md` 3.5). `sql_floor` at 468 (VHF) and 469 (UHF) is the Experimental squelch's On-Manual floor as minus dBm (60 to 130). A short record or a value out of range reads 0 (unset) |
 | Copied VFO stamp (Crucible) | Page 1, offsets 470-471, as described in 2.1. The on-disk stamp is cleared in the live settings |
 | Copied VFO profiles (Crucible) | Optional page 2, offsets 472-511. Two 20-byte `radio_vfo_memory_t` records carry their mode, receive-only flag and applicable mode settings or key references. See [Copy to VFO](dmr-voice.md#22-copy-to-vfo) |
+| Exact-frequency power profiles (Crucible) | Optional page 3, bytes 0–59 of that record. Three 20-byte records hold a little-endian transmit frequency in Hz followed by eight little-endian 16-bit drive values in radio power-level order. Frequency zero marks a free slot. Drive zero keeps the board's ordinary calibration for that level. Page 2 always holds just the 40 copied VFO bytes |
 | DMR AES recovery state | Page 1, offsets 416-419 hold `aes_migration`, a u32 marker. Factory reset preserves it. See [Receive audio preferences](#receive-audio-preferences). |
 | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
 

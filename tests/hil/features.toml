@@ -676,6 +676,10 @@ spec = "docs/spec/support-info.md"
 switch = "PA_TUNE"
 spec = "docs/spec/debuglink.md"
 
+[feature.pa_level_guide]
+switch = "PA_LEVEL_GUIDE"
+spec = "docs/spec/debuglink.md"
+
 [feature.fault_trace]
 switch = "FAULT_TRACE"
 spec = "docs/spec/crash-log.md"

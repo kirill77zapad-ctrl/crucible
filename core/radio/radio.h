@@ -913,9 +913,14 @@ bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t
 #endif
 void radio_req_ptt(bool down);
 // PTT for a host audio session (USRP, docs/spec/usb-audio.md): the host's samples go on air instead of the microphone
-// (FM: through the board's audio tap, refused without one; DMR: into the encoder, core/usbaudio/audio_mux.c). Up is
-// radio_req_ptt(false)
+// (FM: through the board's audio tap, refused without one; DMR: into the encoder, core/usbaudio/audio_mux.c).
 void radio_req_ptt_host(bool down);
+// A host or combined input edge with the ordinary microphone audio path.
+void radio_req_ptt_remote(bool down);
+#if CONFIG_PA_LEVEL_GUIDE
+// Physical input edges that combine with no host-injected state.
+void radio_req_ptt_cal_key(bool down);
+#endif
 void radio_req_monitor(bool down);
 // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle
 void radio_req_monitor_held_up(void);

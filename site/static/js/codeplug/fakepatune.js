@@ -35,7 +35,7 @@ const GUIDE_POINTS = [
 const GUIDE_BASE = [59, 59, 98, 154, 154];
 
 export class FakePaTune {
-	constructor({ ignored = [], fixed = [], factory = [], unused = [], rows = ROWS, unordered = [], guided = false, benchMax = 0 } = {}) {
+	constructor({ ignored = [], fixed = [], factory = [], unused = [], rows = ROWS, unordered = [], guided = false, benchMax = 0, levelGuide = false, levelTuneHz = 446000000 } = {}) {
 		if (guided) {
 			rows = ["Low", "Mid", "High", "-L", "L", "M", "H", "H+"];
 			unordered = [3, 4, 5, 6, 7];
@@ -48,6 +48,11 @@ export class FakePaTune {
 		this.points = guided ? GUIDE_POINTS : [];
 		this.benchMax = guided ? benchMax : 0;
 		this.profiles = new Map();
+		this.levelGuide = levelGuide;
+		this.levelTuneHz = levelTuneHz;
+		this.levelProfiles = new Map();
+		this.levelTrial = { token: 0, state: 0, end: 0 };
+		this.levelRequests = [];
 		this.trial = null;
 		this.tested = 0;
 		this.bands = BANDS.map((b, i) => {
@@ -81,11 +86,13 @@ export class FakePaTune {
 		}
 		if (op === 4 && p.length === 2) return this.commit(p[1]);
 		if (op >= 5 && op <= 7) return this.guide(p);
+		if (this.levelGuide && op >= 8 && op <= 10) return this.levelPractice(p);
 		return [2];
 	}
 
 	info() {
-		let s = `patune.unit=drive step\npatune.rows=${this.rows.length}\npatune.levels=${this.levels}\npatune.bands=${this.bands.length}\n` +
+		let s = this.levelGuide ? "patune.level_guide=1\n" : "";
+		s += `patune.unit=drive step\npatune.rows=${this.rows.length}\npatune.levels=${this.levels}\npatune.bands=${this.bands.length}\n` +
 			`patune.fixed=${this.fixed.join("|")}\n`;
 		if (this.unordered.length) s += `patune.unordered=${this.unordered.join("|")}\n`;
 		if (this.points.length) s += `patune.guided=${this.points.map((p) => p.hz).join("|")}\n`;
@@ -98,6 +105,48 @@ export class FakePaTune {
 				`patune.${i}.first_min=${b.first_min}\n` + (b.unused ? `patune.${i}.unused=${b.unused.join("|")}\n` : "");
 		});
 		return s;
+	}
+
+	// Simulated keying stays inside this fake peer. With a real radio the firmware waits for physical PTT.
+	levelPractice(p) {
+		const op = p[0], tunedHz = this.levelTuneHz;
+		const trial = this.levelTrial;
+		const base = tunedHz < 280e6 ? [965, 1088, 1380, 1692, 2066] : [608, 1088, 1380, 1692, 2066];
+		const levels = ["−L", "L", "M", "H", "H+"];
+		const previous = this.levelProfiles.get(tunedHz) || base.map(() => 0);
+		if (op === 8 && (p.length === 1 || (p.length === 2 && p[1]))) {
+			if (trial.end && Date.now() >= trial.end) {
+				trial.state = 3;
+				trial.end = 0;
+			}
+			let s = `hz=${tunedHz}\nready=1\nlevels=5\ntrial=${trial.state}\ntoken=${trial.token}\npulse_ms=2000\n`;
+			base.forEach((step, i) => {
+				s += `level.${i}=${step}|${base[i - 1] || 1}|${base[i + 1] ? base[i + 1] - 1 : step}|${previous[i]}|${levels[i]}\n`;
+			});
+			return [0, ...new TextEncoder().encode(s)];
+		}
+		if (p.length < 5) return [2];
+		const v = new DataView(Uint8Array.from(p).buffer);
+		if (v.getUint32(1, true) !== tunedHz) return [7];
+		const valid = (step, i) => step === 0 || (step >= (base[i - 1] || 1) && step <= (base[i + 1] ? base[i + 1] - 1 : base[i]));
+		if (op === 9 && p.length === 10 && p[5] < levels.length && p[8] && p[9] <= 1) {
+			const step = v.getUint16(6, true);
+			if (!valid(step, p[5])) return [2];
+			this.levelRequests.push({ step, level: p[5], pulse: Boolean(p[9]) });
+			if (!step && trial.token === p[8]) this.levelTrial = { token: p[8], state: 4, end: 0 };
+			if (step && !trial.end) this.levelTrial = { token: p[8], state: p[9] ? 2 : 1, end: Date.now() + (p[9] ? 2000 : 900) };
+			return [0];
+		}
+		if (op === 10 && p.length === 5 + 4 * base.length) {
+			if (trial.end || previous.some((value, i) => value !== v.getUint16(5 + 2 * (i + base.length), true))) return [7];
+			const values = base.map((_, i) => v.getUint16(5 + 2 * i, true));
+			if (values.some((value, i) => !valid(value, i))) return [2];
+			if (values.every((value) => !value)) this.levelProfiles.delete(tunedHz);
+			else if (this.levelProfiles.size >= 3 && !this.levelProfiles.has(tunedHz)) return [7];
+			else this.levelProfiles.set(tunedHz, values);
+			return [0];
+		}
+		return [2];
 	}
 
 	// A test calls this in place of the operator pressing PTT.

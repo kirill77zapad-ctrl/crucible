@@ -889,12 +889,18 @@ uint16_t radio_pa_trial_status(void)
 }
 #endif
 
-void radio_req_ptt_host(bool down)
+static void post_ptt(int32_t edge, radio_ptt_source_t source)
 {
-	const radio_req_t r = { .type = RREQ_PTT, .arg = down ? 2 : 0, .arg2 = 1 };
+	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
 	if (requests != NULL)
 		(void)send(&r, pdMS_TO_TICKS(50));
 }
+
+void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
+void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
+#if CONFIG_PA_LEVEL_GUIDE
+void radio_req_ptt_cal_key(bool down) { post_ptt(down, RADIO_PTT_CAL_KEY); }
+#endif
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }
 void radio_req_power(int8_t dir) { post(RREQ_POWER, dir, 0); }

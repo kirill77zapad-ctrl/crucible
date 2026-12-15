@@ -815,10 +815,31 @@ dialog.patune-dialog { width: min(56rem, calc(100vw - 2rem)); max-width: none; p
 .patune-guide-readings { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-3); }
 .patune-guide-readings dt { font-weight: 600; }
 .patune-guide-readings dd { margin: 0; font-variant-numeric: tabular-nums; }
+.pa-level-setup, .pa-level-entry {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+	gap: var(--space-3);
+	align-items: start;
+	margin: var(--space-3) 0;
+}
+.pa-level-entry { align-items: end; }
+.pa-level-setup label, .pa-level-entry label { display: block; margin-bottom: var(--space-1); font-weight: 600; }
+.pa-level-setup select, .pa-level-setup input, .pa-level-entry input { width: 100%; }
+.pa-level-frequency { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pa-level-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-3); }
+.pa-level-options { padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+.pa-level-options summary { cursor: pointer; }
+.pa-level-load { margin-block: var(--space-2); }
+.pa-level-feedback, .pa-level-review { padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius-sm); }
+.pa-level-review > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.pa-level-review > div + div { margin-top: var(--space-2); }
+.pa-level-review dt { font-weight: 600; }
+.pa-level-review dd { margin: 0; }
 .patune-live:empty { display: none; }
 .patune-live { margin: var(--space-2) 0 0; }
 dialog.patune-dialog .patune-actions { position: sticky; bottom: 0; z-index: 1; align-items: center; margin: var(--space-3) calc(-1 * var(--space-4)) 0;
 	padding: var(--space-3) var(--space-4); background: var(--surface); border-top: 1px solid var(--border); }
+dialog.patune-dialog:has(.pa-level-wizard) .patune-actions { position: static; }
 .patune-gap { flex: 1 1 auto; }
 /* a channel's power on each radio: the form's full width, one small cell per radio */
 .power-across { grid-column: 1 / -1; }
