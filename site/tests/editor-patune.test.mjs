@@ -1063,6 +1063,26 @@ test("slot firmware verifies frequency, confirms an atomic replacement and can r
 	dlg.close();
 });
 
+test("saved adjustments use names only when they apply to that frequency and are unique", async () => {
+	const { link, dlg } = await open(undefined, { fake: { levelGuide: true, levelSlots: "full" } });
+	const read = link.patuneLevelInfo.bind(link);
+	link.patuneLevelInfo = async () => {
+		const info = await read();
+		info.levels[0].name = "45W";
+		info.levels[2].name = "45W";
+		return info;
+	};
+	accept(dlg, false);
+	await tick();
+	const pick = (i) => find(dlg, (e) => e.attrs.name === "pa-slot" && String(e.value) === String(i)).dispatch("change");
+	const names = () => dlg.all((e) => e.tagName === "DT").map((e) => e.textContent);
+	pick(0);
+	assert.deepEqual(names(), ['editor.patune.level_level_number {"level":1}']);
+	pick(2);
+	assert.deepEqual(names(), ['editor.patune.level_level_number {"level":1}', "L"]);
+	dlg.close();
+});
+
 test("an empty slot proposes a free frequency and stops offering Save when verification is lost", async () => {
 	const { pt, link, dlg } = await open(undefined, { fake: { levelGuide: true, levelSlots: "1" } });
 	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);

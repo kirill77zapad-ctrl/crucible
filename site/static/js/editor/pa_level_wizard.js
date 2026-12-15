@@ -142,10 +142,13 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 						selected = slot;
 						next.disabled = false;
 						savedInfo.hidden = !slot.hz;
-						savedList.replaceChildren(...slot.drives.flatMap((drive, i) => drive ? [
-							h("div", {}, h("dt", {}, live.levels[i]?.name || tr("level_number", { level: i + 1 })),
-								h("dd", {}, tr("saved_drive", { step: drive }))),
-						] : []));
+						savedList.replaceChildren(...slot.drives.flatMap((drive, i) => {
+							if (!drive) return [];
+							const name = live.levels[i]?.name;
+							const unique = name && live.levels.filter((level) => level.name === name).length === 1;
+							const label = slot.hz === live.hz && unique ? name : tr("level_number", { level: i + 1 });
+							return [h("div", {}, h("dt", {}, label), h("dd", {}, tr("saved_drive", { step: drive })))];
+						}));
 					} });
 				choice.append(h("label", { class: "pa-level-slot" }, input,
 					h("span", {}, slotName(slot)), h("strong", {}, slot.hz ? formatted(slot.hz) : tr("empty_slot"))));
