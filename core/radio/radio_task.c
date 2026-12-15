@@ -834,6 +834,25 @@ void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
 void radio_req_ptt(bool down) { post(RREQ_PTT, down, pdMS_TO_TICKS(50)); }
+#if CONFIG_PA_LEVEL_GUIDE
+bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
+{
+	uint32_t packed = drive | (uint32_t)level << 16 | (uint32_t)pulse << 20 | (uint32_t)token << 24;
+	radio_req_t req = { .type = RREQ_PA_TRIAL, .arg = (int32_t)packed, .arg2 = hz };
+	return requests != NULL && send(&req, pdMS_TO_TICKS(50));
+}
+
+uint16_t radio_pa_trial_status(void)
+{
+	if (view_lock == NULL)
+		return 0;
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	uint16_t status = (uint16_t)((shared_view.pa_token << 8) | shared_view.pa_trial);
+	xSemaphoreGive(view_lock);
+	return status;
+}
+#endif
+
 void radio_req_ptt_host(bool down) { post(RREQ_PTT, down ? 2 : 0, pdMS_TO_TICKS(50)); }
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }

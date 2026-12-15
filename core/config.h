@@ -355,6 +355,9 @@
 #ifndef CONFIG_PA_TUNE
 #define CONFIG_PA_TUNE			1
 #endif
+#ifndef CONFIG_PA_LEVEL_GUIDE
+#define CONFIG_PA_LEVEL_GUIDE		0
+#endif
 #ifndef CONFIG_FAULT_TRACE
 #define CONFIG_FAULT_TRACE		1
 #endif

@@ -590,6 +590,9 @@ typedef struct {
 	char zone_name[CODEPLUG_NAME_LEN + 1];
 	channel_t ch;		// what the radio is set to now (VFO: the VFO settings, with ch.name "VFO")
 	uint8_t power;		// effective board power level index
+#if CONFIG_PA_LEVEL_GUIDE
+	uint8_t pa_trial, pa_token;
+#endif
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are eligible to be saved as temporary changes: RADIO_TEMP_* bits
 #if CONFIG_REPEATER_OPERATION
@@ -891,6 +894,17 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void);
 // The VFO's step (Up / Down, VFO scan), kept in the settings: 1 kHz .. 1 MHz; RADIO_AM_STEP_833 (8333) is the exact
 // 8.33 kHz air band grid (radio/radio_am.h); 0 = auto, the width's: 12.5 kHz, 25 kHz wide or in the air band
 void radio_req_vfo_step_size(uint32_t hz);
+#if CONFIG_PA_LEVEL_GUIDE
+typedef enum {
+	RADIO_PA_NONE, RADIO_PA_ARMED, RADIO_PA_KEYED, RADIO_PA_MEASURED, RADIO_PA_REFUSED,
+} radio_pa_trial_t;
+#define RADIO_PA_PULSE_MS 2000u
+#define RADIO_PA_ARM_MS 30000u
+bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse);
+uint16_t radio_pa_trial_status(void); // token in the high byte, radio_pa_trial_t in the low byte
+// Factory/current bounds for this frequency. No hardware state is changed.
+bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max);
+#endif
 void radio_req_ptt(bool down);
 // PTT for a host audio session (USRP, docs/spec/usb-audio.md): the host's samples go on air instead of the microphone
 // (FM: through the board's audio tap, refused without one; DMR: into the encoder, core/usbaudio/audio_mux.c). Up is

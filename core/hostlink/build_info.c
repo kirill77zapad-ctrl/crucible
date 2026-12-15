@@ -262,7 +262,7 @@ static const char features[] =
 #if CONFIG_CPS_FAST && CONFIG_VOICE_PROMPTS
 	"VOICE_PACK,"	// a voice pack loads over CPS-fast's area 1 (voice-prompts.md 7.1)
 #endif
-#if CONFIG_PA_TUNE
+#if CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE
 	"PA_TUNE,"	// the Codeplug Editor offers power tuning (debuglink.md 3.31)
 #endif
 #if CONFIG_USB

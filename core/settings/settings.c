@@ -64,7 +64,8 @@ _Static_assert(offsetof(settings_t, vfo_memory) == 472, "copied VFO settings sta
 _Static_assert(sizeof(radio_nxdn_memory_t) == 16 && sizeof(radio_p25_settings_t) == 16 &&
 	       sizeof(radio_ysf_settings_t) == 10 && sizeof(radio_m17_settings_t) == 12 &&
 	       sizeof(radio_vfo_memory_t) == 20, "copied VFO settings must have the same size in every build");
-_Static_assert(sizeof(settings_t) == 512, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(offsetof(settings_t, pa_profile) == 512 && sizeof(settings_t) == 572,
+               "power profiles on the settings journal's optional page");
 
 enum { VFO_MEMORY_PAGE = 2 };
 
@@ -551,9 +552,13 @@ settings_load_t settings_init(void)
 			}
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
-				if (k == VFO_MEMORY_PAGE && (qk != seq0 - k || nk != page_len(k))) {
+				if (k == VFO_MEMORY_PAGE && (qk != seq0 - k || nk < sizeof(live.vfo_memory))) {
 					whole = false;
 					continue;
+				}
+				// Keep copied VFOs written before the PA fields. Only a complete new page carries calibration.
+				if (k == VFO_MEMORY_PAGE && nk < page_len(k)) {
+					nk = sizeof(live.vfo_memory);
 				}
 				memcpy((uint8_t *)&live + k * SETTINGS_PAGE_BYTES, &r[HDR], nk < page_len(k) ? nk : page_len(k));
 				if (k == 1) {
@@ -561,7 +566,8 @@ settings_load_t settings_init(void)
 					same_save_stamp = qk == seq0 - 1u && nk == page_len(k) &&
 							  live.vfo_memory_stamp == vfo_memory_stamp(seq0);
 				}
-				whole = whole && nk == page_len(k) && qk == seq0 - k;
+				bool complete = nk == page_len(k) || (k == VFO_MEMORY_PAGE && nk == sizeof(live.vfo_memory));
+			whole = whole && complete && qk == seq0 - k;
 				valid_mask |= 1u << sk;	// part of the set in force: saves must not erase it either
 			} else {
 				whole = false;
@@ -796,14 +802,19 @@ static bool put_record(uint16_t page, const uint8_t *payload, uint16_t n)
 static bool save(settings_t *s)
 {
 	bool ok = true;
-	// Ordinary VFO settings fit in the first two pages. Write the extra page only while it holds a copied channel.
-	unsigned pages = s->vfo_memory[0].mode || s->vfo_memory[1].mode ? SETTINGS_PAGES : VFO_MEMORY_PAGE;
+	bool profiles = false;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		profiles = profiles || s->pa_profile[i].hz != 0u;
+	}
+	bool extra = profiles || s->vfo_memory[0].mode || s->vfo_memory[1].mode;
+	unsigned pages = extra ? SETTINGS_PAGES : VFO_MEMORY_PAGE;
 
 	storage_lock();
 	save_mask = 0;
 	s->vfo_memory_stamp = pages == SETTINGS_PAGES ? vfo_memory_stamp(next_seq + pages - 1u) : 0;
 	for (unsigned k = pages; ok && k-- > 0;) {
-		ok = put_record((uint16_t)k, (const uint8_t *)s + k * SETTINGS_PAGE_BYTES, page_len(k));
+		size_t len = k == VFO_MEMORY_PAGE && !profiles ? sizeof(s->vfo_memory) : page_len(k);
+		ok = put_record((uint16_t)k, (const uint8_t *)s + k * SETTINGS_PAGE_BYTES, len);
 	}
 	if (ok) {
 		valid_mask = save_mask;
@@ -820,7 +831,7 @@ static bool save(settings_t *s)
 	return ok;
 }
 
-static bool save_now(void)
+static bool save_pending(void)
 {
 	settings_t copy;
 
@@ -842,6 +853,14 @@ static bool save_now(void)
 	dirty = memcmp(&live, &saved, sizeof(live)) != 0;	// changed again meanwhile: saved later
 	storage_quick_unlock();
 	return true;
+}
+
+static bool save_now(void)
+{
+	storage_lock();
+	bool ok = save_pending();
+	storage_unlock();
+	return ok;
 }
 
 // After a claim (storage.h): the settings area is ours and blank now; what the radio runs with is saved there
@@ -927,6 +946,78 @@ void settings_release(bool discard)
 bool settings_held(void)
 {
 	return held;
+}
+#endif
+
+#if CONFIG_PA_LEVEL_GUIDE
+uint16_t settings_pa_drive(uint32_t hz, uint8_t level)
+{
+	if (hz == 0u || level >= SETTINGS_PA_LEVELS)
+		return 0u;
+	uint16_t drive = 0u;
+	storage_quick_lock();
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (saved.pa_profile[i].hz == hz) {
+			drive = saved.pa_profile[i].drive[level];
+			break;
+		}
+	}
+	storage_quick_unlock();
+	return drive;
+}
+
+void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile)
+{
+	*profile = (settings_pa_profile_t){ .hz = hz };
+	if (hz == 0u)
+		return;
+	storage_quick_lock();
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (saved.pa_profile[i].hz == hz) {
+			*profile = saved.pa_profile[i];
+			break;
+		}
+	}
+	storage_quick_unlock();
+}
+
+bool settings_pa_store(const settings_pa_profile_t *profile, uint32_t now_ms)
+{
+	storage_lock();
+	if (profile->hz == 0u || held || !have_flash) {
+		storage_unlock();
+		return false;
+	}
+	bool remove = true;
+	for (unsigned i = 0; i < SETTINGS_PA_LEVELS; i++)
+		remove = remove && profile->drive[i] == 0u;
+
+	settings_t *s = settings_begin();
+	unsigned slot = SETTINGS_PA_PROFILES;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (s->pa_profile[i].hz == profile->hz) {
+			slot = i;
+			break;
+		}
+		if (slot == SETTINGS_PA_PROFILES && s->pa_profile[i].hz == 0u && !remove)
+			slot = i;
+	}
+	if (slot == SETTINGS_PA_PROFILES) {
+		settings_end(0);
+		storage_unlock();
+		return remove;
+	}
+	settings_pa_profile_t previous = s->pa_profile[slot];
+	s->pa_profile[slot] = remove ? (settings_pa_profile_t){0} : *profile;
+	settings_end(now_ms);
+	bool ok = save_pending();
+	if (!ok) {
+		s = settings_begin();
+		s->pa_profile[slot] = previous;
+		settings_end(now_ms);
+	}
+	storage_unlock();
+	return ok;
 }
 #endif
 

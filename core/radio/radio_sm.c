@@ -1531,8 +1531,15 @@ static void vfo_bind_air_memory(radio_sm_t *sm);
 #endif
 static void vfo_memory_fields(channel_t *v, const radio_vfo_memory_t *m);
 
+#if CONFIG_PA_LEVEL_GUIDE
+static void pa_trial_stop(radio_sm_t *sm, bool finished);
+#endif
+
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_PA_LEVEL_GUIDE
+	pa_trial_stop(sm, false);
+#endif
 #if CONFIG_TONE_SEARCH
 	tone_search_stop(sm);	// the receiver goes elsewhere (or gets another RX tone): the search and its result end
 #endif
@@ -2447,7 +2454,39 @@ static bool tx_held(const radio_sm_t *sm)
 	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
 }
 
-static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
+#if CONFIG_PA_LEVEL_GUIDE
+bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
+{
+	const hal_radio_t *rf = board.radio;
+	if (rf == NULL || rf->tx_drive_level == NULL || rf->tx_drive == NULL || level >= board.power_count ||
+	    level >= SETTINGS_PA_LEVELS || !board_in_band(hz, true))
+		return false;
+	*drive = rf->tx_drive_level(hz, level);
+	if (*drive == 0u)
+		return false;
+	*min = 1u;
+	*max = *drive;
+	if (level > 0u) {
+		uint16_t lower = rf->tx_drive_level(hz, level - 1u);
+		if (lower > 0u && lower <= *drive)
+			*min = lower;
+	}
+	if (level + 1u < board.power_count) {
+		uint16_t upper = rf->tx_drive_level(hz, level + 1u);
+		if (upper > *drive)
+			*max = upper - 1u;
+	}
+	return true;
+}
+
+static bool pa_drive_valid(uint32_t hz, uint8_t level, uint16_t step)
+{
+	uint16_t normal, min, max;
+	return radio_pa_drive_bounds(hz, level, &normal, &min, &max) && step >= min && step <= max;
+}
+#endif
+
+static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 			 const subtone_t *tone, bool ptt)
 {
 	if (tx_held(sm)) {
@@ -2458,6 +2497,39 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 		return false;
 	}
 	radio_ref_trim_tune(hz, false);		// the transmit band's trim: a split may cross to the other band
+#if CONFIG_PA_LEVEL_GUIDE
+	bool trial = sm->view.pa_trial == RADIO_PA_ARMED && sm->pa_hz == hz &&
+		     (ptt || sm->pa_pulse) && sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == hz &&
+		     tone->type == TONE_NONE &&
+		     (int32_t)(sm->led_now - sm->pa_deadline) < 0;
+	if (trial) {
+		uint8_t level = sm->pa_level;
+		bool keyed = pa_drive_valid(hz, level, sm->pa_step) && board.radio->tx_drive(sm->pa_step) &&
+			     board.radio->tx(hz, bw, level, tone);
+		if (!keyed)
+			(void)board.radio->tx_drive(0);
+		sm->view.pa_trial = keyed ? RADIO_PA_KEYED : RADIO_PA_REFUSED;
+		changed(sm);
+		return keyed;
+	}
+	if (sm->view.pa_trial == RADIO_PA_ARMED)
+		pa_trial_stop(sm, false);
+	uint16_t drive = settings_pa_drive(hz, power);
+	if (drive != 0u && pa_drive_valid(hz, power, drive) && board.radio->tx_drive(drive)) {
+		bool keyed;
+#if CONFIG_PA_TUNE
+		if (ptt && board.radio->tx_ptt != NULL) {
+			keyed = board.radio->tx_ptt(hz, bw, power, tone);
+		} else
+#endif
+		{
+			keyed = board.radio->tx(hz, bw, power, tone);
+		}
+		if (!keyed)
+			(void)board.radio->tx_drive(0);
+		return keyed;
+	}
+#endif
 #if CONFIG_PA_TUNE
 	if (ptt && board.radio->tx_ptt != NULL) {
 		return board.radio->tx_ptt(hz, bw, power, tone);
@@ -2543,6 +2615,82 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	}
 	return TXDENY_NONE;
 }
+
+#if CONFIG_PA_LEVEL_GUIDE
+static void pa_trial_stop(radio_sm_t *sm, bool finished)
+{
+	if (sm->view.pa_trial != RADIO_PA_ARMED && sm->view.pa_trial != RADIO_PA_KEYED)
+		return;
+	if (sm->pa_pulse && sm->view.pa_trial == RADIO_PA_KEYED) {
+		hw_tx_off();
+		sm->view.state = RS_IDLE;
+		sm->view.tx_auto = false;
+		reset_tone(sm);
+		outputs(sm);
+	}
+	sm->pa_pulse = false;
+	sm->view.pa_trial = finished ? RADIO_PA_MEASURED : RADIO_PA_REFUSED;
+	changed(sm);
+}
+
+static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	uint32_t packed = (uint32_t)req->arg;
+	uint16_t step = (uint16_t)packed;
+	uint8_t token = (uint8_t)(packed >> 24);
+	if (step == 0u) {
+		if (sm->view.pa_token == token)
+			pa_trial_stop(sm, false);
+		return;
+	}
+	if (sm->view.pa_trial == RADIO_PA_KEYED)
+		return;
+
+	uint8_t level = (uint8_t)((packed >> 16) & 15u);
+	uint32_t hz = req->arg2;
+	const channel_t *ch = &sm->view.ch;
+	sm->view.pa_token = token;
+	sm->view.pa_trial = RADIO_PA_REFUSED;
+	sm->pa_pulse = false;
+	changed(sm);
+	if (sm->view.state != RS_IDLE || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->power_off_req ||
+	    sm->board_mode != RADIO_MODE_FM || ch->mode != RADIO_MODE_FM || ch->rx_hz != hz || ch->tx_hz != hz ||
+	    ch->tx_tone.type != TONE_NONE || tx_check(sm) != TXDENY_NONE ||
+	    !pa_drive_valid(hz, level, step))
+		return;
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan))
+		return;
+#endif
+#if CONFIG_SATELLITE_TLE
+	if (sm->satellite_session)
+		return;
+#endif
+	sm->pa_hz = hz;
+	sm->pa_level = level;
+	sm->pa_step = step;
+	sm->pa_deadline = now_ms + RADIO_PA_ARM_MS;
+	sm->view.pa_trial = RADIO_PA_ARMED;
+	if ((packed & (1u << 20)) == 0u)
+		return;
+
+	sm->pa_pulse = true;
+	if (!key_tx(sm, hz, (radio_bw_t)ch->bw, level, &ch->tx_tone, false)) {
+		pa_trial_stop(sm, false);
+		sm->pa_pulse = false;
+		return;
+	}
+	sm->pa_deadline = now_ms + RADIO_PA_PULSE_MS;
+	if (sm->view.tot_s == 1u)
+		sm->pa_deadline = now_ms + 1000u;
+	sm->view.state = RS_TX;
+	sm->view.tx_auto = true;
+	sm->view.tx_elapsed_ms = 0;
+	sm->view.last_tx_ms = now_ms != 0u ? now_ms : 1u;
+	sm->tx_start_ms = now_ms;
+	outputs(sm);
+}
+#endif
 
 // The power level has no drive at hz while another level has one, so another level would transmit
 static bool level_uncalibrated(uint32_t hz, uint8_t power)
@@ -12967,6 +13115,16 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
+#if CONFIG_PA_LEVEL_GUIDE
+	if (sm->pa_pulse && sm->view.pa_trial == RADIO_PA_KEYED) {
+		bool expired = (int32_t)(now_ms - sm->pa_deadline) >= 0;
+		if (expired || req->type != RREQ_PA_TRIAL) {
+			pa_trial_stop(sm, expired && !tx_held(sm) && !sm->power_off_req);
+			if (req->type == RREQ_PTT)
+				return;
+		}
+	}
+#endif
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {
 		switch (req->type) {
@@ -13111,6 +13269,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_MIC_TEST
 	case RREQ_MIC_TEST: mic_test_request(sm, req, now_ms); break;
+#endif
+#if CONFIG_PA_LEVEL_GUIDE
+	case RREQ_PA_TRIAL: pa_trial_request(sm, req, now_ms); break;
 #endif
 	case RREQ_PTT: ptt_request(sm, req, now_ms); break;
 	case RREQ_MONITOR: monitor_request(sm, req, now_ms); break;
@@ -13952,6 +14113,12 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
 	}
+#if CONFIG_PA_LEVEL_GUIDE
+	if (sm->pa_pulse && sm->view.pa_trial == RADIO_PA_KEYED) {
+		battery_poll(sm, now_ms);
+		return;
+	}
+#endif
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
 	if ((sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
 	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX) {
@@ -14445,6 +14612,18 @@ static void fm_mic_auto(radio_sm_t *sm, uint32_t now_ms)
 
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_PA_LEVEL_GUIDE
+	if (sm->view.pa_trial == RADIO_PA_KEYED && sm->pa_pulse) {
+		bool expired = (int32_t)(now_ms - sm->pa_deadline) >= 0;
+		if (expired || tx_held(sm) || sm->power_off_req)
+			pa_trial_stop(sm, expired && !tx_held(sm) && !sm->power_off_req);
+		return;
+	}
+	if (sm->view.pa_trial == RADIO_PA_KEYED && sm->view.state != RS_TX)
+		pa_trial_stop(sm, sm->view.state == RS_IDLE);
+	if (sm->view.pa_trial == RADIO_PA_ARMED && (int32_t)(now_ms - sm->pa_deadline) >= 0)
+		pa_trial_stop(sm, false);
+#endif
 #if CONFIG_POSITION && (CONFIG_GPS || CONFIG_POSITION_HOST)
 	position_tick(now_ms);
 #endif

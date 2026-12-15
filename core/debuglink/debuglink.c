@@ -918,7 +918,7 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 		return debuglink_cmd_chip_reg(req, len, out, cap);
 	case DL_CMD_HWOPT:
 		return debuglink_cmd_hwopt(req, len, out, cap);
-#if CONFIG_PA_TUNE
+#if CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE
 	case DL_CMD_PATUNE:
 		return debuglink_cmd_patune(req, len, out, cap);
 #endif

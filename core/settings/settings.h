@@ -29,6 +29,14 @@
 #define SETTINGS_AES_BLOCKED	0x4B4C4241u	// "ABLK" on flash
 #define SETTINGS_AES_REKEY	0x594B5241u	// "ARKY" on flash: incomplete reservation, rekey required
 
+#define SETTINGS_PA_PROFILES 3u
+#define SETTINGS_PA_LEVELS 8u
+
+typedef struct {
+	uint32_t hz;
+	uint16_t drive[SETTINGS_PA_LEVELS]; // 0 leaves the board's normal drive in use
+} settings_pa_profile_t;
+
 // Fields are only ever appended (docs/spec/settings-store.md 3); a record written by an older firmware fills the
 // fields it knows, the rest keep their defaults. Fixed-width members, ordered so there is no padding
 // A zone share import: which sender's zone it was, and the zone it became
@@ -367,6 +375,7 @@ typedef struct {
 	uint16_t vfo_memory_stamp;	// on flash only: binds page 2 to a save that includes it
 	// Page 2 starts here. A VFO without a copied memory uses the radio defaults.
 	radio_vfo_memory_t vfo_memory[2];
+	settings_pa_profile_t pa_profile[SETTINGS_PA_PROFILES]; // committed exact-frequency PA presets
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -821,6 +830,12 @@ void settings_poll(uint32_t now_ms);
 // Save now if anything changed; true when nothing is left unsaved. False while held (settings_hold): nothing is saved,
 // so a caller that needs the change stored (a factory reset, a zone add or delete) doesn't go on
 bool settings_flush(void);
+
+#if CONFIG_PA_LEVEL_GUIDE
+uint16_t settings_pa_drive(uint32_t hz, uint8_t level);
+void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile);
+bool settings_pa_store(const settings_pa_profile_t *profile, uint32_t now_ms);
+#endif
 
 #if CONFIG_RADIO_DETOUR
 // The detour's hold (docs/spec/debuglink.md 7.4): from settings_hold to settings_release nothing is saved, neither by

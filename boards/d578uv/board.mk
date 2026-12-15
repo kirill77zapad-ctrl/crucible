@@ -11,6 +11,7 @@ APP_BASE   := 0x08006000
 # Bench knobs, e.g. D578UV_DEFS="-DD578UV_LEVEL_IC=0" to keep SWD on
 # board_t .name, the Artery build (boards/d578uva) has its own
 BOARD_T_NAME := AT-D578UV
+BOARD_PA_LEVEL_GUIDE := y
 D578UV_DEFS ?=
 MCU_DEFS   += $(D578UV_DEFS)
 # Task stacks sized to their deepest chains (make stack-check, the default and maximal builds alike), not the core's

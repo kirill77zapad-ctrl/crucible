@@ -11,6 +11,7 @@
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dl_fmt.h"
 #include "radio/radio.h"
+#include "settings/settings.h"
 #include "hal_time.h"
 
 static size_t status(uint8_t *out, uint8_t st)
@@ -219,9 +220,93 @@ static size_t guided(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, 
 	return status(out, DL_ST_BAD_ARG);
 }
 
+#if CONFIG_PA_LEVEL_GUIDE
+static bool level_supported(void)
+{
+	return CONFIG_FM && board.radio != NULL && board.radio->tx_drive_level != NULL && board.radio->tx_drive != NULL &&
+	       board.power_count > 0u && board.power_count <= SETTINGS_PA_LEVELS;
+}
+
+static size_t level_info(uint8_t *out, size_t cap)
+{
+	channel_t ch;
+	radio_get_channel_profile(&ch);
+	settings_pa_profile_t profile;
+	settings_pa_profile(ch.tx_hz, &profile);
+	uint16_t trial = radio_pa_trial_status();
+	dl_text_t t;
+	dl_text_init(&t, (char *)out + 1, cap - 1);
+	dl_text(&t, "hz=%lu\nready=%u\nlevels=%u\ntrial=%u\ntoken=%u\npulse_ms=%u\n",
+		(unsigned long)ch.tx_hz, ch.mode == RADIO_MODE_FM && ch.rx_hz == ch.tx_hz && !ch.rx_only &&
+		ch.tx_hz != 0u && ch.tx_tone.type == TONE_NONE, board.power_count, trial & 255u, trial >> 8, RADIO_PA_PULSE_MS);
+	for (uint8_t l = 0; l < board.power_count; l++) {
+		uint16_t drive = 0, min = 0, max = 0;
+		(void)radio_pa_drive_bounds(ch.tx_hz, l, &drive, &min, &max);
+		dl_text(&t, "level.%u=%u|%u|%u|%u|%s\n", l, drive, min, max, profile.drive[l],
+			board_power_name(l, ch.tx_hz));
+	}
+	out[0] = DL_ST_OK;
+	return 1 + t.len;
+}
+
+static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	if (!level_supported())
+		return status(out, DL_ST_UNAVAILABLE);
+	if (req[0] == DL_PATUNE_OP_LEVEL_INFO && len == 1u)
+		return level_info(out, cap);
+	if (len < 5u)
+		return status(out, DL_ST_BAD_ARG);
+	uint32_t hz = get16(req + 1) | ((uint32_t)get16(req + 3) << 16);
+	if (req[0] == DL_PATUNE_OP_LEVEL_TRIAL && len == 10u && req[5] < board.power_count &&
+	    req[8] != 0u && req[9] <= 1u) {
+		bool queued = radio_req_pa_trial(hz, req[5], get16(req + 6), req[8], req[9] != 0u);
+		return status(out, queued ? DL_ST_OK : DL_ST_REFUSED);
+	}
+	if (req[0] != DL_PATUNE_OP_LEVEL_STORE || len != 5u + 2u * board.power_count)
+		return status(out, DL_ST_BAD_ARG);
+	channel_t ch;
+	radio_get_channel_profile(&ch);
+	uint8_t trial = (uint8_t)radio_pa_trial_status();
+	if (hz == 0u || ch.rx_hz != hz || ch.tx_hz != hz || ch.mode != RADIO_MODE_FM || ch.rx_only ||
+	    ch.tx_tone.type != TONE_NONE || radio_get_state() != RS_IDLE || trial == RADIO_PA_ARMED || trial == RADIO_PA_KEYED)
+		return status(out, DL_ST_REFUSED);
+
+	settings_pa_profile_t profile = { .hz = hz };
+	uint16_t previous = 0, previous_base = 0;
+	for (uint8_t l = 0; l < board.power_count; l++) {
+		uint16_t step = get16(req + 5u + 2u * l);
+		uint16_t base = 0, min = 0, max = 0;
+		bool valid = radio_pa_drive_bounds(hz, l, &base, &min, &max);
+		if (step != 0u && (!valid || step < min || step > max))
+			return status(out, DL_ST_BAD_ARG);
+		uint16_t effective = step != 0u ? step : base;
+		if (l != 0u && base >= previous_base && effective < previous)
+			return status(out, DL_ST_BAD_ARG);
+		profile.drive[l] = step;
+		previous = effective;
+		previous_base = base;
+	}
+	return status(out, settings_pa_store(&profile, hal_millis()) ? DL_ST_OK : DL_ST_REFUSED);
+}
+#endif
+
 size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	const hal_pa_tune_t *pt = board.pa_tune;
+#if CONFIG_PA_LEVEL_GUIDE
+	if (len != 0u && req[0] >= DL_PATUNE_OP_LEVEL_INFO)
+		return level_request(req, len, out, cap);
+	if (len == 1u && req[0] == DL_PATUNE_OP_INFO && level_supported()) {
+		dl_text_t t;
+		out[0] = DL_ST_OK;
+		dl_text_init(&t, (char *)out + 1, cap - 1);
+		dl_text(&t, "patune.level_guide=1\n");
+		if (pt != NULL)
+			info(pt, &t);
+		return 1 + t.len;
+	}
+#endif
 	if (pt == NULL) {
 		return status(out, DL_ST_UNAVAILABLE);
 	}
