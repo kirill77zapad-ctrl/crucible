@@ -23,9 +23,7 @@ static const uint32_t uhf_hz[UHF_POINTS] = {
 };
 static const uint32_t vhf_hz[VHF_POINTS] = { 136000000u, 145500000u, 155000000u, 164500000u, 174000000u };
 
-// The ranges md9600_cal_pa_range gives (one step over the zero point 440 / 870, APC max 3500 / 16), here as constants
-// for the description; md9600PaTuneTest checks they agree. first_min: L stands on row 0 and must drive over -L's fixed
-// 456 / 880 (rfcal_md9600.c apc), so row 0 needs 456 / 16 = 28.5 -> 29 and 880 / 16 = 55 -> 56
+// The editor keeps its existing calibration bounds. The factory rows can still be used for TX below them.
 static const pa_tune_band_t bands[2] = {
 	[MD9600_UHF] = { "UHF", UHF_POINTS, uhf_hz, 28, 218, 29 },
 	[MD9600_VHF] = { "VHF", VHF_POINTS, vhf_hz, 55, 218, 56 },

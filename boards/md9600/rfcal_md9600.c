@@ -9,26 +9,27 @@
 // point elsewhere in the band, or rows that don't fit the measured shape, once refused every level on the whole band
 // (hardware-md9600.md 5.6).
 #include "md9600.h"
+#include "radio/pa_level.h"
 
 // The factory PA rows, lowest first
 static const md9600_cal_row_t pa_row[MD9600_FACTORY_PA_ROWS] = {
 	MD9600_CAL_POWER_LOW, MD9600_CAL_POWER_MID_LOW, MD9600_CAL_POWER_MID, MD9600_CAL_POWER_HIGH,
 };
 
-// The power levels -L, L, M, H, H+ follow the factory rows (hardware-md9600.md 5.6, 11.2): L is the 5 W row, M the
-// 10 W row, H the 25 W row, H+ a fixed step over the 40 W row. The rows' labels are the factory's: on one radio the
-// 25 W row gave 20 W on UHF and 15 W on VHF, so the levels carry no watts. -L is the hotspot minimum, a fixed drive
-// at least 20 counts over the drive where the power loop loses control (the PA jumps to about 10 W there): nothing is
-// calibrated that low, and the margin matters more
+// Keep the tested -L drives where they fit. Otherwise use their shares of the bench rows (456/816, 880/992).
+// The ramp floor is 5% over the highest measured turn-on share (UHF 0.44, VHF 0.79).
+#define LOW_FLOOR_STEP	16u		// one stored count over the ramp floor
 typedef struct {
-	uint16_t low;				// -L: about 100 mW (UHF) or 250 mW (VHF)
+	uint16_t low;				// nominal -L drive
+	uint16_t low_part;			// -L as a part of the lowest row, per mille
 	uint16_t top_step;			// H+ over the top row
-	uint16_t floor;				// the drive where the output reaches zero
+	uint16_t floor_part;			// PA turn-on as a part of the lowest row, per mille
+	uint8_t tune_min;			// minimum editable row byte in the power tuning interface
 } pa_band_t;
 
 static const pa_band_t pa_band[2] = {
-	[MD9600_UHF] = { 456, 337, 440 },
-	[MD9600_VHF] = { 880, 45, 870 },
+	[MD9600_UHF] = { 456, 559, 337, 470, 28 },
+	[MD9600_VHF] = { 880, 887, 45, 830, 55 },
 };
 
 // The levels' places in md9600_cal_apc's table
@@ -139,11 +140,22 @@ static bool apc(uint32_t hz, const uint8_t *own, uint8_t power, uint16_t *dac)
 	    !pa_row_at(hz, own, 0, &row[0])) {
 		return false;
 	}
-	if (power == LV_MIN) {
-		*dac = b->low;
-		return true;
+	uint16_t floor = pa_level_part(row[0], b->floor_part);
+	uint16_t min = (uint16_t)(floor + LOW_FLOOR_STEP);
+	uint16_t row0 = row[0] > MD9600_APC_MAX ? MD9600_APC_MAX : row[0];
+	uint16_t low = b->low;
+	if (low < min || low >= row0) {
+		low = pa_level_part(row[0], b->low_part);
+		if (low < min) {
+			low = min;
+		}
 	}
-	uint16_t below = b->low;	// the highest drive under this level that transmits
+	bool low_ok = low < row0;
+	if (power == LV_MIN) {
+		*dac = low_ok ? low : 0u;
+		return low_ok;
+	}
+	uint16_t below = low_ok ? low : floor;	// start with the highest usable drive below L
 	bool have = true;		// the row under this one holds a value here
 	for (uint8_t l = LV_L; l <= power; l++) {
 		uint8_t r = (uint8_t)(l - LV_L);
@@ -177,9 +189,8 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 
 void md9600_cal_pa_range(uint8_t band, uint8_t *min, uint8_t *max)
 {
-	// From one step over the band's zero point (no row may sit where the PA gives nothing) to the most drive a level
-	// gets. md9600_cal_pa_check then asks for every level to transmit, which a low row 0 can still fail
-	*min = band < 2u ? (uint8_t)(pa_band[band].floor / 16u + 1u) : 0xFFu;
+	// Keep the power tuning editor's range. The drive checks use the rows in force at each frequency.
+	*min = band < 2u ? pa_band[band].tune_min : 0xFFu;
 	*max = (uint8_t)(MD9600_APC_MAX / 16u);
 }
 
@@ -200,6 +211,11 @@ bool md9600_cal_pa_check(uint8_t band, const uint8_t *own)
 	}
 	// Every level transmits at every point with these rows: the rows rise, and the levels they give rise too
 	for (uint8_t i = 0; i < md9600_cal_points(band); i++) {
+		int32_t row0;
+		// Preserve the power tuning editor's first-row minimum for the effective table.
+		if (!pa_point(band, own, 0, i, &row0) || row0 <= min) {
+			return false;
+		}
 		for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
 			uint16_t d;
 			if (!apc(md9600_cal_point_hz(band, i), own, l, &d)) {
@@ -230,9 +246,14 @@ uint16_t md9600_cal_apc_level(uint8_t band, uint8_t point, uint8_t power)
 	return d;
 }
 
-uint16_t md9600_cal_apc_floor(uint8_t band)
+uint16_t md9600_cal_apc_floor(uint32_t hz, uint16_t apc)
 {
-	return band < 2u ? pa_band[band].floor : 0u;
+	uint16_t row0;
+	if (!md9600_cal_pa_row(hz, 0, &row0)) {
+		return 0u;
+	}
+	uint16_t floor = pa_level_part(row0, pa_band[band_of_hz(hz)].floor_part);
+	return floor < apc ? floor : 0u;
 }
 
 bool md9600_cal_squelch(uint32_t hz, uint16_t *l1_open, uint16_t *l9_open)

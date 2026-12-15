@@ -375,23 +375,26 @@ carrier, procedure in [power-calibration.md](../testing/power-calibration.md)):
   had to be fitted to each radio's low curve, and fell between radios by up to 12 dB. It is dropped: a channel on 1 W
   moves down to -L (below).
 - **H+** is the 40 W row plus a fixed step, so it moves with frequency as the rows do.
-- **-L.** The hotspot minimum. A fixed drive: the margin above the cliff matters more than following row 0, and
-  nothing is calibrated that low. The margin is 20 counts (hot shift 5). UHF: about 100 mW (456), the lowest power that
-  fits ±2 dB at both frequencies. VHF: the curve is steeper, and about 250 mW (880) is the lowest that keeps the margin.
+- **-L.** The hotspot minimum. It uses the nominal bench drive (456 UHF, 880 VHF) when it fits at the selected
+  frequency. Otherwise it uses that drive's share of the bench radio's lowest row (0.559 UHF, 0.887 VHF).
+  Its drive must stay at least one stored step (16 DAC counts) above the ramp floor and below row 0.
+- **Ramp floor.** The PA ramps start and end at a share of row 0 at the transmit frequency, UHF 0.47 and VHF 0.83.
+  These shares sit 5% above the highest turn-on share measured in the upstream sweep. The radio uses the row in
+  force, including any accepted power tuning. A debug drive at or below the floor ramps from zero.
 
 The levels are named by step, not watts: the factory rows' output differs between radios and bands (on Dave's radio
 the 25 W row gave 20 W on UHF and 15 W on VHF). The names are the same on both bands.
 
 | Level | Name | UHF drive | VHF drive | Target |
 |---|---|---|---|---|
-| 0 | -L | 456 | 880 | hotspot minimum: about 100 mW UHF, 250 mW VHF |
+| 0 | -L | nominal 456, otherwise follows row 0 | nominal 880, otherwise follows row 0 | hotspot minimum |
 | 1 | L | row 0 (5 W row) | row 0 | the factory's 5 W |
 | 2 | M | row 1 (10 W row) | row 1 | the factory's 10 W |
 | 3 | H | row 2 (25 W row) | row 2 | the factory's 25 W |
 | 4 | H+ | top row + 337 (at most 3500) | top row + 45 (at most 3500) | the most: 40 W and over |
 
-The default level is L. A level is refused where its rows don't fit at the frequency (below): rows not rising, or
-row 0 not over -L's drive (UHF row 0 at 456 or under, VHF at 880 or under).
+The default level is L. A level is refused when its calibration cannot provide an ordered drive at the frequency.
+For example, with a VHF row 0 of 816 at 145.2875 MHz, the ramp floor is 677, -L uses 724, and L uses 816.
 
 The radio stores a channel's power as the portable ten-step byte (0x19 in
 [open-firmware-cps.md](open-firmware-cps.md)). The board sets `board_t.power_bytes` to {1, 5, 6, 8, 10}: the bytes
@@ -415,8 +418,7 @@ watts):
 
 On VHF the low levels' output rises toward the bottom of the band at a fixed drive: level 0 (880) read 0.37 W at
 144.010, 0.25 W at 146.000 and 147.990, and 0.14 W at 151.5125 (−2.5 dB: outside ±2 dB). Drive 882 read 0.45 W
-at 144.100 and 0.20 W at 151.5125. One fixed drive can't hold 250 mW from 144 to 152 MHz, so the VHF low levels are
-calibrated at 146 MHz, the middle of 2 m, and hold ±2 dB across it. The HIL wattmeter check keys at 445 and 146 MHz
+at 144.100 and 0.20 W at 151.5125. These measurements characterize the nominal drives on the bench radio. The HIL wattmeter check keys at 445 and 146 MHz
 for that reason.
 
 The top level follows each radio's own top row. The factory rows differ between radios, so its bound sits well past any
@@ -428,8 +430,9 @@ The rows in force (the factory's, or own values from power tuning) are judged wh
 
 | Level | Refused when |
 |---|---|
-| -L (fixed drive) | the band has no front-end tuning row, or row 0 (5 W) has no value at the points the frequency is read from (the factory set up no transmit there) |
-| L, M, H (rows 0-2) | -L is refused, the level's row has no value at the points the frequency is read from, it is not above the row below it (where that row has a value), or it comes out at or under the highest level below it that transmits |
+| All levels | the band has no front-end tuning row, or row 0 (5 W) has no value at the transmit frequency |
+| -L | there is no room between the ramp floor plus one drive step and row 0 |
+| L, M, H (rows 0-2) | the level's row has no value at the points the frequency is read from, it is not above the row below it (where that row has a value), or it comes out at or under the highest level below it that transmits |
 | H+ (row 3 + step) | the same, on the top row with its step added and held at 3500 |
 
 A refused level leaves the levels above it to their own rows: on a radio whose 10 W row is missing at a frequency, M
@@ -448,8 +451,8 @@ are then derived from the rows in force, the same way. The factory rows in the s
 | What | Value |
 |---|---|
 | Unit | the row byte, a "drive step": the DAC drive is the byte × 16 |
-| Range | UHF 28-218, VHF 55-218: one step over the band's zero point (440, 870) to the top level's bound (3500 / 16) |
-| Check at set | every value in range, and with them every level transmits at every point (the rows rise; row 0 over -L). Else the radio stores nothing |
+| Range | UHF 28–218 and VHF 55–218. For row 0 the editor requires at least 29 UHF and 56 VHF |
+| Check at set | all entered values are in range, the effective row 0 meets the editor minimum, and every level has a usable drive at every point. Otherwise the radio stores nothing |
 | Storage | the power tuning sector at 0x01E000 (19.5): 64-byte records, `M9P1`, the 56 bytes (0 = the factory value), CRC-32. Appended; the newest valid one counts |
 | Check at start-up | a band whose stored values fail the check at set is ignored, and its factory rows apply. The view key `patune` says `ignored` |
 | Without factory rows | no level transmits, own values or not: an own value only stands in for a factory one |
