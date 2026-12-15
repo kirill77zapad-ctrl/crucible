@@ -326,7 +326,7 @@ CONFIG_SUPPORT_INFO ?= y
 # on the others it isn't written (below). Needs nothing else
 CONFIG_PA_TUNE ?= $(if $(filter y,$(BOARD_PA_TUNE)),y,n)
 # Wattmeter wizard for boards with power-level drive readback and a one-transmission drive override.
-CONFIG_PA_LEVEL_GUIDE ?= $(if $(filter y,$(BOARD_PA_TUNE) $(BOARD_PA_LEVEL_GUIDE)),y,n)
+CONFIG_PA_LEVEL_GUIDE ?= $(if $(and $(filter y,$(CONFIG_FM)),$(filter y,$(BOARD_PA_TUNE) $(BOARD_PA_LEVEL_GUIDE))),y,n)
 # the fault trace: a CPU fault prints its registers on the host UART, three framed lines a second apart, before the
 # restart (core/crash/crash_trace.c, tools/rfoundry_fault_trace.py; docs/spec/crash-log.md 2.3). Only where the host port is
 # a UART the fault handler can drive polled: the HR_C7000 radios (the STM32 radios' config.mk turn it off: USB only).
@@ -545,7 +545,7 @@ ifneq ($(BOARD_PA_TUNE),y)
 BOARD_NOT_WRITTEN += PA_TUNE	# no power tuning for this radio's amplifier yet
 endif
 ifeq ($(filter y,$(BOARD_PA_TUNE) $(BOARD_PA_LEVEL_GUIDE)),)
-BOARD_NOT_WRITTEN += PA_LEVEL_GUIDE
+BOARD_NOT_WRITTEN += PA_LEVEL_GUIDE	# exact-frequency calibration has not been enabled on this board
 endif
 # MDC-1200 decode borrows the APRS demodulator, so a board without APRS receive has none (tools/boards.py reads
 # this reason too)
@@ -756,7 +756,7 @@ ifneq ($(call feature_on,VOICE_PROMPTS),)
     $(error CONFIG_VOICE_PROMPTS=y needs CONFIG_BEEP=y)
   endif
 endif
-$(foreach f,FM_TX_TONES DTMF VOX BATTERY_SAVE AM_RX APRS_AFSK,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,FM),,x)),$(error CONFIG_$(f)=y needs CONFIG_FM=y)))
+$(foreach f,FM_TX_TONES DTMF VOX BATTERY_SAVE AM_RX APRS_AFSK PA_LEVEL_GUIDE,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,FM),,x)),$(error CONFIG_$(f)=y needs CONFIG_FM=y)))
 ifneq ($(call feature_on,AUDIO_PROBE),)
   ifeq ($(call feature_on,DEBUGLINK)$(call feature_on,DMR),yy)
   else

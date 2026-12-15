@@ -285,6 +285,8 @@ typedef enum {
 	RREQ_SAY,		// voice prompts (CONFIG_VOICE_PROMPTS): arg radio_say_t, arg2 RADIO_SAY_KEY's key hash or
 				// RADIO_SAY_TEXT's slot seq (voice_text.h)
 	RREQ_PA_TRIAL, // exact Hz in arg2, token, pulse flag, level and drive in arg
+	RREQ_PA_KEEPALIVE,
+	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -391,10 +393,10 @@ typedef struct {
 typedef struct {
 	radio_view_t view;
 #if CONFIG_PA_LEVEL_GUIDE
-	uint32_t pa_deadline, pa_hz;
+	uint32_t pa_deadline, pa_lease_deadline, pa_hz;
 	uint16_t pa_step;
 	uint8_t pa_level;
-	bool pa_pulse;
+	bool pa_pulse, pa_wait_release;
 #endif
 	uint32_t serial;		// bumped on every visible change
 

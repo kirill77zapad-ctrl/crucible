@@ -842,6 +842,42 @@ bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t toke
 	return requests != NULL && send(&req, pdMS_TO_TICKS(50));
 }
 
+// The debug link owns this short reservation while it validates and commits the settings record.
+static uint8_t pa_store_seq;
+
+void radio_pa_store_end(void)
+{
+	const radio_req_t req = { .type = RREQ_PA_STORE_HOLD, .arg = -(int32_t)pa_store_seq };
+	(void)send(&req, portMAX_DELAY);
+}
+
+bool radio_pa_store_begin(uint32_t hz)
+{
+	if (requests == NULL || view_lock == NULL)
+		return false;
+	if (++pa_store_seq == 0u)
+		pa_store_seq++;
+	const radio_req_t req = { .type = RREQ_PA_STORE_HOLD, .arg = pa_store_seq, .arg2 = hz };
+	if (!send(&req, pdMS_TO_TICKS(50)))
+		return false;
+	for (unsigned i = 0; i < 50; i++) {
+		xSemaphoreTake(view_lock, portMAX_DELAY);
+		bool ack = shared_view.pa_store_ack == pa_store_seq;
+		bool held = shared_view.pa_store_held;
+		xSemaphoreGive(view_lock);
+		if (ack)
+			return held;
+		vTaskDelay(pdMS_TO_TICKS(2));
+	}
+	radio_pa_store_end();
+	return false;
+}
+
+void radio_req_pa_keepalive(uint8_t token)
+{
+	post(RREQ_PA_KEEPALIVE, token, 0);
+}
+
 uint16_t radio_pa_trial_status(void)
 {
 	if (view_lock == NULL)
@@ -853,7 +889,12 @@ uint16_t radio_pa_trial_status(void)
 }
 #endif
 
-void radio_req_ptt_host(bool down) { post(RREQ_PTT, down ? 2 : 0, pdMS_TO_TICKS(50)); }
+void radio_req_ptt_host(bool down)
+{
+	const radio_req_t r = { .type = RREQ_PTT, .arg = down ? 2 : 0, .arg2 = 1 };
+	if (requests != NULL)
+		(void)send(&r, pdMS_TO_TICKS(50));
+}
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }
 void radio_req_power(int8_t dir) { post(RREQ_POWER, dir, 0); }

@@ -3256,6 +3256,7 @@ const hal_radio_t d578uv_radio = {
 	.ref_trim = ref_trim,
 #endif
 	.tx_drive_level = tx_drive_level,
+	.tx_drive_alias = band_level,
 	.tx_drive = tx_drive,
 	.tx_drive_top = tx_drive_top,
 	.tx_drive_now = tx_drive_now,

@@ -138,17 +138,28 @@ static bool hw_rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)
 	return board.radio->rx(hz, bw, tone);
 }
 
+static void pa_drive_clear(void)
+{
+#if CONFIG_PA_LEVEL_GUIDE
+	if (board.radio->tx_drive != NULL)
+		(void)board.radio->tx_drive(0);
+#endif
+}
+
 static void hw_tx_off(void)
 {
 	radio_ref_trim_rx();
 	board.radio->tx_off();
+	pa_drive_clear();
 }
 
 #if CONFIG_DMR
 static bool hw_dmr_tx_end(void)
 {
 	radio_ref_trim_rx();
-	return board.radio->dmr_tx_end();
+	bool ended = board.radio->dmr_tx_end();
+	pa_drive_clear();
+	return ended;
 }
 #endif
 
@@ -2455,11 +2466,16 @@ static bool tx_held(const radio_sm_t *sm)
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
+uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
+{
+	return board.radio->tx_drive_alias != NULL ? board.radio->tx_drive_alias(hz, level) : level;
+}
+
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
 {
 	const hal_radio_t *rf = board.radio;
 	if (rf == NULL || rf->tx_drive_level == NULL || rf->tx_drive == NULL || level >= board.power_count ||
-	    level >= SETTINGS_PA_LEVELS || !board_in_band(hz, true))
+	    level >= SETTINGS_PA_LEVELS || !board_in_band(hz, true) || radio_pa_drive_alias(hz, level) != level)
 		return false;
 	*drive = rf->tx_drive_level(hz, level);
 	if (*drive == 0u)
@@ -2489,6 +2505,10 @@ static bool pa_drive_valid(uint32_t hz, uint8_t level, uint16_t step)
 static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 			 const subtone_t *tone, bool ptt)
 {
+#if CONFIG_PA_LEVEL_GUIDE
+	if (sm->pa_wait_release || sm->view.pa_store_held)
+		return false;
+#endif
 	if (tx_held(sm)) {
 		return false;
 	}
@@ -2514,8 +2534,9 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 	}
 	if (sm->view.pa_trial == RADIO_PA_ARMED)
 		pa_trial_stop(sm, false);
-	uint16_t drive = settings_pa_drive(hz, power);
-	if (drive != 0u && pa_drive_valid(hz, power, drive) && board.radio->tx_drive(drive)) {
+	uint8_t physical_level = radio_pa_drive_alias(hz, power);
+	uint16_t drive = settings_pa_drive(hz, physical_level);
+	if (drive != 0u && pa_drive_valid(hz, physical_level, drive) && board.radio->tx_drive(drive)) {
 		bool keyed;
 #if CONFIG_PA_TUNE
 		if (ptt && board.radio->tx_ptt != NULL) {
@@ -2621,8 +2642,10 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished)
 {
 	if (sm->view.pa_trial != RADIO_PA_ARMED && sm->view.pa_trial != RADIO_PA_KEYED)
 		return;
-	if (sm->pa_pulse && sm->view.pa_trial == RADIO_PA_KEYED) {
+	if (sm->view.pa_trial == RADIO_PA_KEYED && sm->view.state == RS_TX) {
 		hw_tx_off();
+		sm->pa_wait_release = sm->pa_wait_release || sm->ptt;
+		sm->ptt = false;
 		sm->view.state = RS_IDLE;
 		sm->view.tx_auto = false;
 		reset_tone(sm);
@@ -2630,6 +2653,39 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished)
 	}
 	sm->pa_pulse = false;
 	sm->view.pa_trial = finished ? RADIO_PA_MEASURED : RADIO_PA_REFUSED;
+	changed(sm);
+}
+
+static bool pa_trial_active(const radio_sm_t *sm)
+{
+	return sm->view.pa_trial == RADIO_PA_ARMED || sm->view.pa_trial == RADIO_PA_KEYED;
+}
+
+static void pa_trial_guard(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!pa_trial_active(sm))
+		return;
+	if (tx_held(sm) || sm->power_off_req || (int32_t)(now_ms - sm->pa_lease_deadline) >= 0)
+		pa_trial_stop(sm, false);
+	else if ((int32_t)(now_ms - sm->pa_deadline) >= 0)
+		pa_trial_stop(sm, sm->pa_pulse && sm->view.state == RS_TX);
+	else if (sm->view.pa_trial == RADIO_PA_KEYED && sm->view.state != RS_TX)
+		pa_trial_stop(sm, false);
+}
+
+static void pa_store_hold(radio_sm_t *sm, const radio_req_t *req)
+{
+	if (req->arg < 0) {
+		if (-req->arg == sm->view.pa_store_ack)
+			sm->view.pa_store_held = false;
+	} else if (!sm->view.pa_store_held) {
+		const channel_t *ch = &sm->view.ch;
+		sm->view.pa_store_ack = (uint8_t)req->arg;
+		sm->view.pa_store_held = sm->view.state == RS_IDLE && !sm->ptt && !sm->pa_wait_release &&
+			!sm->hotspot && !BENCH_HELD(sm) && !sm->power_off_req && !pa_trial_active(sm) &&
+			req->arg2 != 0u && ch->rx_hz == req->arg2 && ch->tx_hz == req->arg2 &&
+			ch->mode == RADIO_MODE_FM && !ch->rx_only && ch->tx_tone.type == TONE_NONE;
+	}
 	changed(sm);
 }
 
@@ -2653,7 +2709,8 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	sm->view.pa_trial = RADIO_PA_REFUSED;
 	sm->pa_pulse = false;
 	changed(sm);
-	if (sm->view.state != RS_IDLE || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->power_off_req ||
+	if (sm->view.state != RS_IDLE || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->pa_wait_release ||
+	    sm->power_off_req ||
 	    sm->board_mode != RADIO_MODE_FM || ch->mode != RADIO_MODE_FM || ch->rx_hz != hz || ch->tx_hz != hz ||
 	    ch->tx_tone.type != TONE_NONE || tx_check(sm) != TXDENY_NONE ||
 	    !pa_drive_valid(hz, level, step))
@@ -2670,6 +2727,7 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	sm->pa_level = level;
 	sm->pa_step = step;
 	sm->pa_deadline = now_ms + RADIO_PA_ARM_MS;
+	sm->pa_lease_deadline = now_ms + RADIO_PA_LEASE_MS;
 	sm->view.pa_trial = RADIO_PA_ARMED;
 	if ((packed & (1u << 20)) == 0u)
 		return;
@@ -9382,6 +9440,11 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 		deny(sm, board_refusal(sm, ch->tx_hz));
 		return;
 	}
+#if CONFIG_PA_LEVEL_GUIDE
+	// A calibration carrier has no lead signaling. The release or Stop ends it directly.
+	if (sm->view.pa_trial == RADIO_PA_KEYED)
+		return;
+#endif
 #if CONFIG_NET_USRP
 	// The board ends the injection itself at tx_off() / rx()
 	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull, AUDIO_TAP_VOICE)) {
@@ -11577,6 +11640,10 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	bool was_tx = sm->view.state == RS_TX && !sm->view.tx_auto;	// the radio's own transmission is not the user's key-up
 #endif
 	ptt_down(sm, now_ms, !sm->host_audio);
+#if CONFIG_PA_LEVEL_GUIDE
+	if (sm->view.pa_trial == RADIO_PA_KEYED)
+		return;
+#endif
 #if CONFIG_FM_TX_TONES
 	if (!was_tx) {
 		channel_burst(sm, now_ms);
@@ -13115,14 +13182,48 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
+	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 #if CONFIG_PA_LEVEL_GUIDE
-	if (sm->pa_pulse && sm->view.pa_trial == RADIO_PA_KEYED) {
-		bool expired = (int32_t)(now_ms - sm->pa_deadline) >= 0;
-		if (expired || req->type != RREQ_PA_TRIAL) {
-			pa_trial_stop(sm, expired && !tx_held(sm) && !sm->power_off_req);
-			if (req->type == RREQ_PTT)
-				return;
+	pa_trial_guard(sm, now_ms);
+	if (req->type == RREQ_PA_STORE_HOLD) {
+		pa_store_hold(sm, req);
+		return;
+	}
+	if (sm->view.pa_store_held) {
+		if (req->type == RREQ_PTT && req->arg2 == 0)
+			sm->pa_wait_release = req->arg != 0;
+		return;
+	}
+	if (req->type == RREQ_PA_KEEPALIVE) {
+		if (pa_trial_active(sm) && req->arg == sm->view.pa_token)
+			sm->pa_lease_deadline = now_ms + RADIO_PA_LEASE_MS;
+		return;
+	}
+	if (req->type == RREQ_PA_TRIAL && (uint16_t)req->arg == 0u) {
+		pa_trial_request(sm, req, now_ms);
+		return;
+	}
+	if (req->type == RREQ_PTT) {
+		if (sm->pa_wait_release) {
+			if (req->arg == 0 && req->arg2 == 0)
+				sm->pa_wait_release = false;
+			return;
 		}
+		if (sm->view.pa_trial == RADIO_PA_KEYED) {
+			if (req->arg2 == 0 && req->arg == 0 && !sm->pa_pulse) {
+				sm->ptt = false;
+				pa_trial_stop(sm, true);
+			} else if (req->arg2 == 0 && req->arg == 1 && sm->pa_pulse) {
+				sm->pa_wait_release = true;
+				pa_trial_stop(sm, false);
+			}
+			return;
+		}
+		if (req->arg == 2)
+			pa_trial_stop(sm, false);
+	} else if ((flags & RQ_ALERT) == 0 && req->type != RREQ_SAY && req->type != RREQ_PA_TRIAL) {
+		// Even a TX-only VFO edit that returns to the same frequency invalidates the trial.
+		pa_trial_stop(sm, false);
 	}
 #endif
 #if CONFIG_P25_PARROT
@@ -13167,7 +13268,6 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		}
 	}
 #endif
-	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 #if CONFIG_MODE_SEARCH
 	if (sm->mode_search.phase != MODE_SEARCH_IDLE) {
 		// PTT (the key, VOX, a host) ends a search, or takes its result off the screen, and never transmits: the next
@@ -14114,7 +14214,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
 	}
 #if CONFIG_PA_LEVEL_GUIDE
-	if (sm->pa_pulse && sm->view.pa_trial == RADIO_PA_KEYED) {
+	pa_trial_guard(sm, now_ms);
+	if (sm->view.pa_store_held)
+		return;
+	if (sm->view.pa_trial == RADIO_PA_KEYED) {
 		battery_poll(sm, now_ms);
 		return;
 	}
@@ -14613,16 +14716,9 @@ static void fm_mic_auto(radio_sm_t *sm, uint32_t now_ms)
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 #if CONFIG_PA_LEVEL_GUIDE
-	if (sm->view.pa_trial == RADIO_PA_KEYED && sm->pa_pulse) {
-		bool expired = (int32_t)(now_ms - sm->pa_deadline) >= 0;
-		if (expired || tx_held(sm) || sm->power_off_req)
-			pa_trial_stop(sm, expired && !tx_held(sm) && !sm->power_off_req);
+	pa_trial_guard(sm, now_ms);
+	if (sm->view.pa_store_held || sm->view.pa_trial == RADIO_PA_KEYED)
 		return;
-	}
-	if (sm->view.pa_trial == RADIO_PA_KEYED && sm->view.state != RS_TX)
-		pa_trial_stop(sm, sm->view.state == RS_IDLE);
-	if (sm->view.pa_trial == RADIO_PA_ARMED && (int32_t)(now_ms - sm->pa_deadline) >= 0)
-		pa_trial_stop(sm, false);
 #endif
 #if CONFIG_POSITION && (CONFIG_GPS || CONFIG_POSITION_HOST)
 	position_tick(now_ms);

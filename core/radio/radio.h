@@ -591,7 +591,8 @@ typedef struct {
 	channel_t ch;		// what the radio is set to now (VFO: the VFO settings, with ch.name "VFO")
 	uint8_t power;		// effective board power level index
 #if CONFIG_PA_LEVEL_GUIDE
-	uint8_t pa_trial, pa_token;
+	uint8_t pa_trial, pa_token, pa_store_ack;
+	bool pa_store_held;
 #endif
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are eligible to be saved as temporary changes: RADIO_TEMP_* bits
@@ -900,8 +901,13 @@ typedef enum {
 } radio_pa_trial_t;
 #define RADIO_PA_PULSE_MS 2000u
 #define RADIO_PA_ARM_MS 30000u
+#define RADIO_PA_LEASE_MS 1000u
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse);
+uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level);
+void radio_req_pa_keepalive(uint8_t token);
 uint16_t radio_pa_trial_status(void); // token in the high byte, radio_pa_trial_t in the low byte
+bool radio_pa_store_begin(uint32_t hz);
+void radio_pa_store_end(void);
 // Factory/current bounds for this frequency. No hardware state is changed.
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max);
 #endif

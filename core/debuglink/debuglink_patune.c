@@ -244,6 +244,9 @@ static size_t level_info(uint8_t *out, size_t cap)
 		(void)radio_pa_drive_bounds(ch.tx_hz, l, &drive, &min, &max);
 		dl_text(&t, "level.%u=%u|%u|%u|%u|%s\n", l, drive, min, max, profile.drive[l],
 			board_power_name(l, ch.tx_hz));
+		uint8_t alias = radio_pa_drive_alias(ch.tx_hz, l);
+		if (alias != l)
+			dl_text(&t, "alias.%u=%u\n", l, alias);
 	}
 	out[0] = DL_ST_OK;
 	return 1 + t.len;
@@ -253,8 +256,13 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 {
 	if (!level_supported())
 		return status(out, DL_ST_UNAVAILABLE);
-	if (req[0] == DL_PATUNE_OP_LEVEL_INFO && len == 1u)
+	if (req[0] == DL_PATUNE_OP_LEVEL_INFO) {
+		if (len == 2u && req[1] != 0u)
+			radio_req_pa_keepalive(req[1]);
+		else if (len != 1u)
+			return status(out, DL_ST_BAD_ARG);
 		return level_info(out, cap);
+	}
 	if (len < 5u)
 		return status(out, DL_ST_BAD_ARG);
 	uint32_t hz = get16(req + 1) | ((uint32_t)get16(req + 3) << 16);
@@ -263,7 +271,7 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 		bool queued = radio_req_pa_trial(hz, req[5], get16(req + 6), req[8], req[9] != 0u);
 		return status(out, queued ? DL_ST_OK : DL_ST_REFUSED);
 	}
-	if (req[0] != DL_PATUNE_OP_LEVEL_STORE || len != 5u + 2u * board.power_count)
+	if (req[0] != DL_PATUNE_OP_LEVEL_STORE || len != 5u + 4u * board.power_count)
 		return status(out, DL_ST_BAD_ARG);
 	channel_t ch;
 	radio_get_channel_profile(&ch);
@@ -273,6 +281,7 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 		return status(out, DL_ST_REFUSED);
 
 	settings_pa_profile_t profile = { .hz = hz };
+	uint16_t expected[SETTINGS_PA_LEVELS] = {0};
 	uint16_t previous = 0, previous_base = 0;
 	for (uint8_t l = 0; l < board.power_count; l++) {
 		uint16_t step = get16(req + 5u + 2u * l);
@@ -280,14 +289,21 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 		bool valid = radio_pa_drive_bounds(hz, l, &base, &min, &max);
 		if (step != 0u && (!valid || step < min || step > max))
 			return status(out, DL_ST_BAD_ARG);
+		if (radio_pa_drive_alias(hz, l) != l)
+			continue;
 		uint16_t effective = step != 0u ? step : base;
 		if (l != 0u && base >= previous_base && effective < previous)
 			return status(out, DL_ST_BAD_ARG);
 		profile.drive[l] = step;
+		expected[l] = get16(req + 5u + 2u * (l + board.power_count));
 		previous = effective;
 		previous_base = base;
 	}
-	return status(out, settings_pa_store(&profile, hal_millis()) ? DL_ST_OK : DL_ST_REFUSED);
+	if (!radio_pa_store_begin(hz))
+		return status(out, DL_ST_REFUSED);
+	bool stored = settings_pa_store(&profile, expected, hal_millis());
+	radio_pa_store_end();
+	return status(out, stored ? DL_ST_OK : DL_ST_REFUSED);
 }
 #endif
 

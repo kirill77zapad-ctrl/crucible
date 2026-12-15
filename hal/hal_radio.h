@@ -223,6 +223,8 @@ typedef struct {
 	// for a power level at a transmit frequency, 0 when it has none (no calibration, out of band). tx_drive: the drive
 	// for the next transmission instead of its level's, from the next tx() until tx_off() (one transmission); 0 = the
 	// level's again. False: over the board's hardware limit. Any task may call it
+	// Optional mapping to the physical PA level when several selections share its setting.
+	uint8_t (*tx_drive_alias)(uint32_t hz, uint8_t level);
 	uint16_t (*tx_drive_level)(uint32_t hz, uint8_t level);
 	bool (*tx_drive)(uint16_t drive);
 	// Optional: the radio core gives the board, once at start, a question to ask as it keys each DMR burst: does an SFR
