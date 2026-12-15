@@ -43,6 +43,23 @@ document.querySelector(".theme-toggle").addEventListener("click", () => {
 	try { localStorage.setItem(THEME, root.dataset.theme); } catch (e) { /* private mode: not remembered */ }
 });
 
+// The explainer video: the card is a link to YouTube. With JavaScript a click swaps it for the player (youtube-nocookie);
+// nothing is requested from YouTube before then.
+const play = document.getElementById("video-play");
+play?.addEventListener("click", (e) => {
+	if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;	// a new tab or window keeps the plain link
+	e.preventDefault();
+	const frame = document.createElement("iframe");
+	frame.className = "video-frame";
+	frame.src = play.dataset.embed;
+	frame.title = play.querySelector("b").textContent;
+	frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+	frame.allowFullscreen = true;
+	frame.referrerPolicy = "strict-origin-when-cross-origin";
+	play.replaceWith(frame);
+	frame.focus();
+});
+
 // More: the next posts from the feed, read once; the button goes after the last post. Focus moves to the first new post
 const list = document.getElementById("news-list");
 const more = document.getElementById("news-more");
