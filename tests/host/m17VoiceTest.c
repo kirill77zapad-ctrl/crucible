@@ -717,7 +717,7 @@ static void testTxStage(void)
 	int16_t spk[M17_VOICE_SAMPLES];
 	uint8_t bits[M17_VOICE_BYTES], sent[M17_VOICE_BYTES];
 	dc_block_t dc;
-	tx_agc2_t ag;
+	tx_agc2_t ag = {0};
 #if CONFIG_TX_DEESS
 	tx_deess_t ds;
 #endif
