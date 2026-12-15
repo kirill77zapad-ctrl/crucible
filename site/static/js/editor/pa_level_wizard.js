@@ -127,6 +127,9 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		undoSlot = undefined;
 		selected = undefined;
 		const choice = h("fieldset", { class: "pa-level-slots" }, h("legend", {}, tr("choose_slot")));
+		const savedList = h("dl", { class: "pa-level-review" });
+		const savedInfo = h("details", { class: "pa-level-options", hidden: true },
+			h("summary", {}, tr("saved_adjustments")), savedList);
 		const next = button(tr("choose_frequency"), () => {
 			wanted = selected?.hz || [live.hz, ...presets].find((hz) => hz &&
 				!slots?.some((slot) => slot.hz === hz)) || live.hz;
@@ -135,7 +138,15 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		if (slots) {
 			for (const slot of slots) {
 				const input = h("input", { type: "radio", name: "pa-slot", value: slot.id,
-					onchange: () => { selected = slot; next.disabled = false; } });
+					onchange: () => {
+						selected = slot;
+						next.disabled = false;
+						savedInfo.hidden = !slot.hz;
+						savedList.replaceChildren(...slot.drives.flatMap((drive, i) => drive ? [
+							h("div", {}, h("dt", {}, live.levels[i]?.name || tr("level_number", { level: i + 1 })),
+								h("dd", {}, tr("saved_drive", { step: drive }))),
+						] : []));
+					} });
 				choice.append(h("label", { class: "pa-level-slot" }, input,
 					h("span", {}, slotName(slot)), h("strong", {}, slot.hz ? formatted(slot.hz) : tr("empty_slot"))));
 			}
@@ -154,7 +165,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		return display("title", [
 			h("p", {}, tr("welcome")),
 			h("p", { class: "pa-level-frequency" }, tr("radio_now", { frequency: live.hz ? formatted(live.hz) : tr("unknown") })),
-			slots ? choice : note(tr("tuned_only")),
+			...(slots ? [choice, savedInfo] : [note(tr("tuned_only"))]),
 		], controls);
 	}
 
@@ -241,8 +252,6 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		const one = h("input", { type: "radio", name: "pa-level-count", checked: true });
 		const all = h("input", { type: "radio", name: "pa-level-count" });
 		const picker = h("div", {}, h("label", { for: scope.id }, tr("scope")), scope);
-		one.addEventListener("change", () => { picker.hidden = false; });
-		all.addEventListener("change", () => { picker.hidden = true; });
 		const start = button(tr("start"), () => {
 			flow = all.checked ? choices : choices.filter((level) => level.id === Number(scope.value));
 			index = 0;
@@ -266,6 +275,12 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 				.map((l) => [l.id, { step: 0 }]));
 			review().focus();
 		}, { quiet: true, disabled: !live.ready || !choices.some((level) => level.saved) });
+		function scopeChanged() {
+			picker.hidden = all.checked;
+			clear.textContent = tr(all.checked ? "restore_all" : "restore");
+		}
+		one.addEventListener("change", scopeChanged);
+		all.addEventListener("change", scopeChanged);
 		return display("levels_title", [
 			h("p", { class: "pa-level-frequency" }, selected ?
 				tr("slot_review", { slot: slotName(selected), frequency: formatted(live.hz) }) : formatted(live.hz)),
@@ -340,6 +355,8 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			frame(reading.step, reading).focus();
 		}, { disabled: true, primary: true });
 		const arm = button(tr("arm_manual"), () => run(() => startTrial(false)), { primary: !reading });
+		const repeat = button(tr("repeat_reading"), () => frame(confirmedStep, reading, false, true).focus());
+		repeat.hidden = true;
 		const loadCheck = h("input", { id: "pa-level-load", type: "checkbox" });
 		const pulse = button(tr("transmit_now"), () => {
 			if (loadCheck.checked && !active) run(() => startTrial(true));
@@ -375,17 +392,21 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		}
 		updateUse();
 		const suggestion = h("div");
-		const different = button(tr("try_different"), () => frame(Number(drive.value), reading, false, true).focus(), { quiet: true });
+		const desired = h("p", { class: "small muted" });
+		const different = button(tr("try_different"), () => frame(Number(drive.value), reading, false, true).focus());
 		function updateSuggestion() {
-			const proposed = validTarget() ? nextDrive(samples, wattReading(target), level.min, level.max) : null;
+			const goalWatts = validTarget() ? wattReading(target) : null;
+			desired.hidden = !goalWatts;
+			desired.textContent = goalWatts ? tr("desired_readback", { target }) : "";
+			const proposed = validTarget() ? nextDrive(samples, goalWatts, level.min, level.max) : null;
 			suggestion.replaceChildren(...(proposed == null ? [] : [
-				button(tr("try", { step: proposed }), () => frame(proposed, reading, true).focus(), { quiet: true }),
+				button(tr("try", { step: proposed }), () => frame(proposed, reading, true).focus()),
 			]));
 		}
 		updateSuggestion();
 		goal.addEventListener("input", updateSuggestion);
 		const feedback = reading && h("div", { class: "pa-level-feedback" },
-			h("strong", {}, tr("result", reading)),
+			h("strong", {}, tr("result", reading)), desired,
 			reading.watts === 0 ? note(tr("zero")) : null, suggestion, different);
 
 		async function startTrial(timed) {
@@ -435,6 +456,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 					active = undefined;
 					confirmedStep = trial.step;
 					stopTest.hidden = true;
+					repeat.hidden = false;
 					watts.disabled = record.disabled = false;
 					watts.focus();
 					say(tr("enter_watts"));
@@ -471,7 +493,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 				h("label", { for: loadCheck.id, class: "patune-ack pa-level-load" }, loadCheck, tr("load_check")),
 				pulse)] : []),
 			h("div", { class: "pa-level-entry" },
-				h("div", {}, h("label", { for: watts.id }, tr("watts")), watts), record));
+				h("div", {}, h("label", { for: watts.id }, tr("watts")), watts), record, repeat));
 		acts.replaceChildren(cancel, use);
 		if (armSuggested) run(() => startTrial(false));
 		return showDrive ? drive : reading?.watts ? use : reading ? arm : goal;

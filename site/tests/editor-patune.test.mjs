@@ -1011,6 +1011,8 @@ test("slot firmware verifies frequency, confirms an atomic replacement and can r
 	assert.ok(btn("choose_frequency").disabled);
 	const slot = find(dlg, (e) => e.attrs.name === "pa-slot" && String(e.value) === "2");
 	slot.dispatch("change");
+	assert.match(dlg.textContent, /editor.patune.level_saved_adjustments/);
+	assert.match(dlg.textContent, /editor.patune.level_saved_drive .*1120/);
 	btn("choose_frequency").click();
 	input("frequency").value = "custom";
 	input("frequency").dispatch("change");
@@ -1152,8 +1154,59 @@ test("undo reviews and confirms that the last adjustment empties its slot", asyn
 	btn("save").click();
 	await tick();
 	assert.match(dlg.textContent, /editor.patune.level_slot_emptied/);
-	assert.doesNotMatch(dlg.textContent, /editor.patune.level_saved/);
+	assert.doesNotMatch(dlg.textContent, /editor.patune.level_saved /);
 	assert.equal(pt.levelSlotWrites, 2);
 	assert.deepEqual(await link.patuneLevelSlots(), before);
+	dlg.close();
+});
+
+test("a missed reading can be repeated without a transmission request or losing earlier levels", async () => {
+	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true, levelSlots: "1" } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
+	const completeTrial = async () => {
+		btn("arm_manual").click();
+		await tick();
+		pt.levelTrial.end = Date.now() - 1;
+		await new Promise((resolve) => setTimeout(resolve, 250));
+	};
+	accept(dlg, false);
+	await tick();
+	find(dlg, (e) => e.attrs.name === "pa-slot" && String(e.value) === "2").dispatch("change");
+	btn("choose_frequency").click();
+	btn("verify_frequency").click();
+	await tick();
+	const [, count] = dlg.all((e) => e.attrs.name === "pa-level-count");
+	count.checked = true;
+	count.dispatch("change");
+	assert.ok(btn("restore_all"));
+	btn("start").click();
+	await completeTrial();
+	input("watts").value = "1.5";
+	btn("record").click();
+	btn("next").click();
+	input("goal").value = "5";
+	input("goal").dispatch("input");
+	await completeTrial();
+	const drive = input("drive").value;
+	const requests = pt.levelRequests.length;
+	btn("repeat_reading").click();
+	assert.equal(pt.levelRequests.length, requests);
+	assert.equal(input("drive").value, drive);
+	assert.equal(input("goal").value, "5");
+	assert.ok(input("watts").disabled);
+	await completeTrial();
+	input("watts").value = "4";
+	btn("record").click();
+	btn("next").click();
+	for (let i = 2; i < 5; i++) {
+		await completeTrial();
+		input("watts").value = String(i + 5);
+		btn("record").click();
+		btn(i === 4 ? "review" : "next").click();
+	}
+	assert.match(dlg.textContent, /editor.patune.level_change .*1.5/);
+	assert.match(dlg.textContent, /editor.patune.level_desired_readback .*5/);
+	assert.equal(pt.levelSlotWrites, 0);
 	dlg.close();
 });

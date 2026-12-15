@@ -57,14 +57,21 @@ Power levels use the radio's calibration. Use the lowest power that reaches the 
 
 ### Guided power calibration
 
-With supported firmware, use **Power tuning** in the Codeplug Editor's **Radio** tab to adjust one power level
-or walk through all available levels. Connect a wattmeter and dummy load, then tune the radio to simplex FM
-without a transmit tone. Start with **Prepare for manual PTT**, key the radio and enter the watts shown on the
-meter. On supported radios you can also confirm the load and start a short timed transmission in the editor.
-Review the frequency and levels before you save.
+With supported firmware, open **Power tuning** in the Codeplug Editor's **Radio** tab. When the editor lists
+the three slots, choose a saved frequency to adjust it or choose an empty slot. You can replace an occupied slot
+by choosing a different frequency. Older firmware uses the slot for the tuned frequency or the first empty slot.
 
-Each preset applies at its exact transmit frequency. The radio keeps up to three such presets. The original
-calibration stays in the radio and can be restored for the selected level in the editor.
+Connect a wattmeter and dummy load. On the radio, select the test frequency in simplex FM without a transmit
+tone. Select **Verify radio frequency** in the editor. Choose **One level** or **All available levels**.
+Enter the desired watts if you want the editor to suggest a different drive after a reading. Choose **Prepare for
+manual PTT**, key the radio, and enter the watts on the meter. If you miss the reading, choose **Repeat missed
+reading** and prepare another test. On supported radios you can also confirm the load and start a short timed
+transmission in the editor.
+
+Review the frequency and levels before you save. To replace a slot, confirm that the editor will remove its
+old settings and save the new frequency. The other slots stay as they were. Use **Undo last save** to review and
+restore the previous slot. Each preset applies at its exact transmit frequency. You can restore the radio's
+original calibration for one level or all levels at that frequency.
 
 ## Backlight
 

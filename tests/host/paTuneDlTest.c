@@ -370,16 +370,18 @@ static void test_guided(void)
 }
 static void fuzz_guided(void)
 {
-	static const uint8_t seed[][12] = {
+	static const uint8_t seed[][42] = {
 		{ DL_PATUNE_OP_GUIDED_GET, 0 },
 		{ DL_PATUNE_OP_GUIDED_TEST, 0, 0x80, 0x6b, 0x95, 0x1a, 12 },
 		{ DL_PATUNE_OP_GUIDED_SET, 0, 0x80, 0x6b, 0x95, 0x1a, 12, 0, 50, 0, 154 },
+		{ DL_PATUNE_OP_SLOT_LIST },
+		{ DL_PATUNE_OP_SLOT_STORE, 0, 0x80, 0x6b, 0x95, 0x1a, 0, 0, 0, 0, 0x10, 0x02 },
 	};
-	static const uint8_t lengths[] = { 6, 9, 12 };
+	static const uint8_t lengths[] = { 6, 9, 12, 1, sizeof seed[0] };
 	fuzz_t f;
 	fuzz_init(&f, 0x50415455);
 	for (long i = 0; i < fuzz_iters(2000); i++) {
-		unsigned op = fuzz_below(&f, 3);
+		unsigned op = fuzz_below(&f, sizeof lengths / sizeof lengths[0]);
 		uint8_t frame[DL_REQ_MAX];
 		memcpy(frame, seed[op], lengths[op]);
 		int len = fuzz_mutate(&f, frame, lengths[op], sizeof frame);
@@ -388,7 +390,8 @@ static void fuzz_guided(void)
 		}
 		uint8_t *req = fuzz_exact(frame, len);
 		size_t n = cmd(req, (uint16_t)len);
-		CHECK(n == 1 || n == 14);
+		CHECK(n == 1 || (frame[0] == DL_PATUNE_OP_GUIDED_GET && n == 14) ||
+		      (frame[0] == DL_PATUNE_OP_SLOT_LIST && n == 61));
 		free(req);
 	}
 }

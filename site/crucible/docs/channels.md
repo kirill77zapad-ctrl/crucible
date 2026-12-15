@@ -257,28 +257,29 @@ The editor opens **Guided calibration** after the warnings. The radio determines
 <!-- requires: PA_LEVEL_GUIDE -->
 
 With supported firmware, use **Guided power calibration** for one power level or all available levels.
-An adjustment applies only at the frequency shown. For example, a {{boards/md9600}} adjustment at 446.000 MHz on
-**−L** leaves **L** and all VHF frequencies as they were when you keep the same slot and frequency.
+An adjustment applies only at the frequency shown. At 446.000 MHz on a {{boards/md9600}}, you can adjust
+**−L** without a change to **L**. To keep the other adjustments, use the same slot and frequency.
 The radio can keep up to three exact frequencies.
 
 1. Connect the wattmeter and dummy load. Set the radio to simplex FM without a transmit tone.
 2. If the wizard shows three slots, select an empty slot or the saved frequency you want to change.
+   Open **Saved adjustments** to see the levels and their saved drive values.
    Choose the test frequency, tune the radio to it, and select **Verify radio frequency**.
 3. Choose one power level or **All available levels**. Select **Start calibration**.
-   Enter the desired watts if you want the editor to suggest a drive after your first reading.
+   Enter the desired watts if you want the editor to suggest a new drive after the first test.
 4. Select **Prepare for manual PTT**, then press and release PTT on the radio. Where **Timed transmission**
    is available, you can open it, confirm the load is connected, and select **Start timed transmission**.
    Use **Stop test** to end either test. The radio also stops if the editor loses contact.
-5. Enter the watts shown on the meter. Accept the reading or select **Try a different value**. A zero reading
-   can be below the meter's range. Repeat the test before you accept a reading for that level.
+5. Enter the watts shown on the meter. Use that value or select **Try a different value**. A zero can be
+   below the meter's range. If you miss the watts, select **Repeat missed reading** to set up another test.
 6. Review the frequency and levels. If you change a slot's frequency, confirm which saved values the radio will
    remove. Select **Save to radio**. **Cancel** leaves the saved values in place.
 
 **Undo last save** is available while the wizard is open. After a frequency change, tune back to the previous
-frequency before you verify and save the undo. **Restore selected level** removes the adjustment for this
-frequency. The radio then uses its normal calibration.
+frequency before you verify and save the undo. **Restore selected level** and **Restore all levels** remove
+adjustments for this frequency. The radio then uses its normal calibration for the restored levels.
 
-On v0.15.6, the wizard shows the tuned frequency. The radio uses its existing slot or the first empty slot.
+When the wizard does not show slots, the radio uses the slot for the tuned frequency or the first empty slot.
 To make room when all slots are in use, tune to a saved frequency, select **All available levels**, then
 review and save a restore.
 

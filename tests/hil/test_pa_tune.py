@@ -4,9 +4,11 @@
 values read back whole, the factory rows rising at every point, the view key agreeing; then one own value stored, read
 back and removed, with the radio's own values put back as they were. Nothing transmits: the tuning sector is the only
 thing written, and only the drive of a later transmission would change."""
+import struct
+
 import pytest
 
-from rfoundry_debug import DebugLinkError, PATUNE, parse_kv
+from rfoundry_debug import DebugLinkError, PATUNE, PATUNE_OP_INFO, PATUNE_OP_LEVEL_INFO, PATUNE_OP_SLOT_LIST, parse_kv
 import rfoundry_hil
 
 
@@ -79,7 +81,7 @@ def test_pa_tune_guided_reads(radio):
 def test_pa_level_guide_reads(radio):
     """Check advertised levels and aliases without arming a trial or writing settings."""
     try:
-        _, data = radio.link.request(PATUNE, b"\x08")
+        _, data = radio.link.request(PATUNE, bytes([PATUNE_OP_LEVEL_INFO]))
     except DebugLinkError as e:
         if e.status in (1, 4):
             rfoundry_hil.skip("not_built", "no exact-frequency power calibration on this radio")
@@ -95,6 +97,35 @@ def test_pa_level_guide_reads(radio):
             assert int(saved) == 0
         elif int(base):
             assert 0 < int(low) <= int(base) <= int(high)
+
+
+@pytest.mark.feature("pa_level_guide")
+def test_pa_slots_read(radio):
+    """Read the advertised slots and compare the tuned preset with the level view. Nothing is written."""
+    try:
+        _, data = radio.link.request(PATUNE, bytes([PATUNE_OP_INFO]))
+    except DebugLinkError as e:
+        if e.status in (1, 4):
+            rfoundry_hil.skip("not_built", "no power tuning on this radio")
+        raise
+    info_values = parse_kv(data.decode("ascii", "replace"))
+    if info_values.get("patune.level_slots") != "1":
+        rfoundry_hil.skip("not_built", "this firmware does not list the exact-frequency slots")
+    _, data = radio.link.request(PATUNE, bytes([PATUNE_OP_SLOT_LIST]))
+    assert len(data) == 60
+    slots = list(struct.iter_unpack("<I8H", data))
+    occupied = [hz for hz, *drives in slots if hz]
+    assert len(occupied) == len(set(occupied))
+    assert all(bool(hz) == any(drives) for hz, *drives in slots)
+
+    _, data = radio.link.request(PATUNE, bytes([PATUNE_OP_LEVEL_INFO]))
+    values = parse_kv(data.decode("ascii", "replace"))
+    count = int(values["levels"])
+    hz = int(values["hz"])
+    expected = next((steps for freq, *steps in slots if freq and freq == hz), [0] * 8)
+    for index in range(count):
+        saved = int(values[f"level.{index}"].split("|")[3])
+        assert saved == expected[index]
 
 
 @pytest.mark.feature("pa_tune")
