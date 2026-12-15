@@ -374,3 +374,19 @@ p { text-wrap: pretty; }
 	.room-what { display: block; }
 	.room-what svg { vertical-align: middle; margin-left: .3rem; }
 }
+
+/* The explainer video: a small card, no player until the visitor clicks. Nothing loads from YouTube before that */
+.video { margin-top: 2rem; max-width: 40rem; }
+.video-play { display: flex; align-items: center; gap: 1rem; padding: .6rem; background: var(--plate); border: 1px solid var(--line);
+	border-radius: 3px; color: var(--text); text-decoration: none; }
+.video-play:hover { border-color: var(--hot); }
+.video-thumb { position: relative; flex: none; width: 9.5rem; aspect-ratio: 16 / 9; border-radius: 2px; overflow: hidden; background: var(--iron); }
+.video-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.video-btn { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 2.4rem; height: 2.4rem;
+	border-radius: 50%; background: var(--hot); color: var(--iron); box-shadow: 0 0 0 2px rgb(26 18 12 / 55%); }
+.video-btn svg { width: 1.3rem; height: 1.3rem; }
+.video-play:hover .video-btn { background: var(--hot-lift); }
+.video-text b { display: block; line-height: 1.3; }
+.video-text small { display: block; margin-top: .2rem; color: var(--muted); font-size: .875rem; }
+.video-frame { aspect-ratio: 16 / 9; width: 100%; border: 1px solid var(--line); border-radius: 3px; background: var(--iron); }
+@media (max-width: 40rem) { .video-thumb { width: 7rem; } }

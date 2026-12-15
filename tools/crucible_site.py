@@ -436,10 +436,11 @@ def card_texts(card):
 RF_FLASH = 'https://radiofoundry.org/flash/index.html'
 
 # Crucible sends nothing to RadioFoundry or any other service: the browser allows requests and scripts from this
-# site only (inline scripts: the theme and terms lines in the head), whatever a shared module tries
+# site only (inline scripts: the theme and terms lines in the head), whatever a shared module tries. The one frame
+# allowed is the explainer video's player, which the visitor opens with a click (youtube-nocookie.com)
 CSP = ('<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; connect-src \'self\'; '
        'script-src \'self\' \'unsafe-inline\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data:; '
-       'font-src \'self\'; object-src \'none\'; base-uri \'self\'; form-action \'none\'">')
+       'font-src \'self\'; frame-src https://www.youtube-nocookie.com; object-src \'none\'; base-uri \'self\'; form-action \'none\'">')
 # The shared flasher's build service; the copy Crucible serves has none (no_upstream_api)
 UPSTREAM_API = 'const API = "https://api.radiofoundry.org/v1/";'
 
