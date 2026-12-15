@@ -1005,7 +1005,7 @@ bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES])
 }
 
 static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
-		     const settings_pa_profile_t *expected, uint32_t now_ms)
+		     uint32_t expected_hz, const uint16_t *expected, uint32_t now_ms)
 {
 	storage_lock();
 	if (profile->hz == 0u || held || !have_flash) {
@@ -1031,30 +1031,24 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 		if (slot == SETTINGS_PA_PROFILES && s->pa_profile[i].hz == 0u && !remove)
 			slot = i;
 	}
-	const settings_pa_profile_t empty = {0};
+	static const settings_pa_profile_t empty = {0};
 	const settings_pa_profile_t *current = slot < SETTINGS_PA_PROFILES ? &s->pa_profile[slot] : &empty;
-	bool same_drives = memcmp(current->drive, expected->drive, sizeof(empty.drive)) == 0;
-	bool same_hz = current->hz == expected->hz;
-	if (!same_drives || (selected && (!same_hz || (remove && profile->hz != current->hz))) ||
+	uint32_t prior_hz = current->hz;
+	bool same_drives = memcmp(current->drive, expected, sizeof(empty.drive)) == 0;
+	if (!same_drives || (selected && (prior_hz != expected_hz || (remove && profile->hz != prior_hz))) ||
 	    slot == SETTINGS_PA_PROFILES) {
 		bool unchanged = !selected && remove && same_drives;
 		settings_end(0);
 		storage_unlock();
 		return unchanged;
 	}
-	if (!remove && current->hz == profile->hz &&
-	    memcmp(current->drive, profile->drive, sizeof(empty.drive)) == 0) {
-		settings_end(0);
-		storage_unlock();
-		return true;
-	}
-	settings_pa_profile_t previous = s->pa_profile[slot];
 	s->pa_profile[slot] = remove ? (settings_pa_profile_t){0} : *profile;
 	settings_end(now_ms);
 	bool ok = save_pending();
 	if (!ok) {
 		s = settings_begin();
-		s->pa_profile[slot] = previous;
+		s->pa_profile[slot].hz = prior_hz;
+		memcpy(s->pa_profile[slot].drive, expected, sizeof(empty.drive));
 		settings_end(now_ms);
 	}
 	storage_unlock();
@@ -1063,15 +1057,13 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 
 bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *expected, uint32_t now_ms)
 {
-	settings_pa_profile_t prior = {0};
-	memcpy(prior.drive, expected, sizeof(prior.drive));
-	return pa_store(SETTINGS_PA_PROFILES, profile, &prior, now_ms);
+	return pa_store(SETTINGS_PA_PROFILES, profile, 0u, expected, now_ms);
 }
 
 bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
 			    const settings_pa_profile_t *expected, uint32_t now_ms)
 {
-	return slot < SETTINGS_PA_PROFILES && pa_store(slot, profile, expected, now_ms);
+	return slot < SETTINGS_PA_PROFILES && pa_store(slot, profile, expected->hz, expected->drive, now_ms);
 }
 #endif
 

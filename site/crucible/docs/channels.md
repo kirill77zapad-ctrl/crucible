@@ -271,7 +271,7 @@ The radio can keep up to three exact frequencies.
    is available, you can open it, confirm the load is connected, and select **Start timed transmission**.
    Use **Stop test** to end either test. The radio also stops if the editor loses contact.
 5. Enter the watts shown on the meter. Use that value or select **Try a different value**. A zero can be
-   below the meter's range. If you miss the watts, select **Repeat missed reading** to set up another test.
+   below the meter's range. If you miss the watts, select **Repeat missed reading** to prepare another test.
 6. Review the frequency and levels. If you change a slot's frequency, confirm which saved values the radio will
    remove. Select **Save to radio**. **Cancel** leaves the saved values in place.
 
