@@ -1623,6 +1623,7 @@ static void fusion_rx_returns(void)
 }
 
 static void fusion_receive_for_watchdog_interval(void);
+static void next_call_is_clean(void);
 
 static void test_fusion_ptt_contention(void)
 {
@@ -1763,6 +1764,8 @@ static void test_fusion_ptt_refusal(void)
 	CHECK(hrc6000_air_open(AIR, profile, on_event, NULL));
 	CHECK(!hrc6000_air_tx_finish(AIR, fusion_restore));
 	CHECK(fusion.restores == 4 && AIR->copy && !AIR->rx_paused && rf_on == 0 && got.n_done == 0);
+	// The next transmission after all those refusals starts and ends on its own data
+	next_call_is_clean();
 	hrc6000_air_close(AIR, true);
 }
 
@@ -1777,6 +1780,77 @@ static void fusion_receive_for_watchdog_interval(void)
 			vApplicationIdleHook();
 		}
 	}
+}
+
+// A refused start leaves nothing behind: the next call sends its own data only, and does not end on the refused one's
+// last chunk
+static void next_call_is_clean(void)
+{
+	air_tx_chunk_t a = chunk(0x22, 144, 0), b = chunk(0x33, 144, AIR_TX_LAST);
+	int started = got.n_started, done = got.n_done;
+
+	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ);
+	CHECK(hrc6000_air_tx_queue(AIR, &a) && hrc6000_air_tx_queue(AIR, &b));
+	CHECK(hrc6000_air_tx_begin(AIR));
+	tick();	// interrupt 1: the idle slot
+	tick();	// interrupt 2: the first chunk's slot
+	CHECK(half_is(half_of_slot(2), 0x22) && got.n_started == started + 1 && got.n_done == done);
+	tick();
+	CHECK(half_is(half_of_slot(3), 0x33) && got.n_done == done);
+	for (int i = 0; i < 4 && got.n_done == done; i++) {
+		tick();
+	}
+	CHECK(got.n_done == done + 1 && got.done_arg == 0 && got.n_underrun == 0 && !hrc6000_air_tx_active(AIR));
+}
+
+static void test_refused_start(void)
+{
+	// Each entry point, refusing because the session is suspended. The refused call's chunk is its last one
+	for (int prepare = 0; prepare < 2; prepare++) {
+		air_profile_t p;
+		open_p25(&p);
+		air_tx_chunk_t old = chunk(0x11, 144, AIR_TX_LAST);
+		CHECK(hrc6000_air_tx_queue(AIR, &old));
+		hrc6000_air_suspend(AIR);
+		CHECK(!(prepare ? hrc6000_air_tx_prepare(AIR) : hrc6000_air_tx_begin(AIR)));
+		CHECK(!AIR->end_req && rf_on == 0);
+		nx = 0;
+		hrc6000_air_rx_restart(AIR);
+		CHECK(last_write(4, 0x10) >= 0 && !AIR->rx_paused);	// receive set up again
+		next_call_is_clean();
+		hrc6000_air_close(AIR, true);
+	}
+	// A start refused while another one prepares, or while one transmits, leaves that one's queue alone
+	air_profile_t p;
+	open_p25(&p);
+	air_tx_chunk_t c = chunk(0x22, 144, 0);
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_prepare(AIR));
+	CHECK(!hrc6000_air_tx_prepare(AIR) && !hrc6000_air_tx_begin(AIR));
+	hrc6000_air_tx_refused(AIR);
+	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 1);
+	CHECK(hrc6000_air_tx_finish(AIR, fusion_restore));
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	CHECK(!hrc6000_air_tx_begin(AIR) && !hrc6000_air_tx_prepare(AIR));
+	hrc6000_air_tx_refused(AIR);
+	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 2 && hrc6000_air_tx_active(AIR));
+	hrc6000_air_close(AIR, true);
+
+	// The board's own refusal, before either entry (it left the mode)
+	open_p25(&p);
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	hrc6000_air_suspend(AIR);
+	hrc6000_air_tx_refused(AIR);
+	hrc6000_air_rx_restart(AIR);
+	next_call_is_clean();
+
+	// A session closed and opened again: the old start's finish does not take the new session's queue
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_prepare(AIR));
+	hrc6000_air_close(AIR, true);
+	CHECK(hrc6000_air_open(AIR, &p, on_event, NULL));
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	CHECK(!hrc6000_air_tx_finish(AIR, fusion_restore));
+	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 1);
+	hrc6000_air_close(AIR, true);
 }
 
 static void test_fusion_watchdog_negative_control(void)
@@ -1807,6 +1881,7 @@ int main(void)
 	test_fuzz();
 	test_fusion_ptt_contention();
 	test_fusion_ptt_refusal();
+	test_refused_start();
 	test_fusion_watchdog_negative_control();
 	printf("hrc6000AirTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

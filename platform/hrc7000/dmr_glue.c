@@ -636,6 +636,9 @@ HRC_FLASHFUNC static void air_rx_restart(void)
 HRC_FLASHFUNC static bool air_tx_begin(void)
 {
 	if (!active || !air_on) {
+		if (air_on) {
+			hrc7000_air_tx_refused(AIR);
+		}
 		return false;
 	}
 	hrc_audio_pcm_tx_gate();	// the prompt FIFO also feeds the modulator (as tx_begin)

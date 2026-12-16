@@ -30,6 +30,9 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "dmr/ambe/ambeVoice.h"
 #include "p25/p25Voice.h"
 #include "sim/dmr_sim_modem.h"
+#if RCT_HRC_AIR
+#include "sim/hrc6000_air_sim.h"
+#endif
 #include "radio/radio_hotspot.h"
 #include "hotspot/hotspot.h"
 #include "hotspot/mmdvm.h"
@@ -18371,8 +18374,13 @@ static void test_air_dmr_dual(void)
 #if CONFIG_AIR
 static void air_step(void)
 {
+#if RCT_HRC_AIR
+	hrc_sim_step();	// the radio's provider is the HR_C6000 driver; its chunks reach the far radio from there
+	(void)air_step1;	// no fake provider is stepped: its noise would break up what the far radio hears
+#else
 	air_step1(0);
 	air_step1(1);
+#endif
 #if CONFIG_P25
 	far_step();
 #endif
@@ -18388,6 +18396,125 @@ static void air_step(void)
 #if CONFIG_DSTAR
 	dfar_step();
 #endif
+}
+#endif
+
+#if RCT_HRC_AIR
+// ---- A refused start on the real HR_C6000 provider (sim/hrc6000_air_sim.h), through each mode's path: PTT, the mode's
+// engine, its session, the glue's steps and the driver. The refused transmission leaves nothing behind: the receiver
+// comes back and the next PTT sends its own chunks only, to a normal end that the far radio hears
+static void hrc_to_far(const uint8_t *syms, uint16_t n) { air_deliver(&fair[1], syms, n); }
+
+typedef struct {
+	const char *name;
+	uint8_t mode;
+	unsigned (*starts)(void), (*ends)(void);
+} hrc_mode_t;
+
+static unsigned ysf_starts, ysf_ends;
+static void hrc_yf_start(const ysf_call_t *c, void *ctx) { (void)ctx; ysf_starts++; CHECK(c->dt == YSF_DT_VD2); }
+static void hrc_yf_end(void *ctx) { (void)ctx; ysf_ends++; }
+static unsigned hrc_p25_starts(void) { return far_heard.starts; }
+static unsigned hrc_p25_ends(void) { return far_heard.ends; }
+static unsigned hrc_nxdn_starts(void) { return nfar_heard.starts; }
+static unsigned hrc_nxdn_ends(void) { return nfar_heard.ends; }
+static unsigned hrc_ysf_starts(void) { return ysf_starts; }
+static unsigned hrc_ysf_ends(void) { return ysf_ends; }
+
+static void hrc_call(const hrc_mode_t *m, const char *after)
+{
+	unsigned starts = m->starts(), ends = m->ends();
+
+	hrc_sim_mark();
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && sm.view.tx_deny == TXDENY_NONE && hw.keyed);
+	run(1000);
+	// Still on the air: it did not end on an earlier start's last chunk
+	CHECK(sm.view.state == RS_TX && hw.keyed && hrc_sim_stats()->active);
+	req(RREQ_PTT, 0);
+	run(1500);
+	const hrc_sim_stats_t *st = hrc_sim_stats();
+	printf("  %s, %s: %u chunks queued, %u sent in order, %u stray halves, far heard %u start(s), %u end(s)\n",
+	       m->name, after, st->queued, st->sent, st->stray, m->starts() - starts, m->ends() - ends);
+	CHECK(sm.view.state != RS_TX && !hw.keyed && !st->active);
+	CHECK(st->queued > 0 && st->sent == st->queued && st->stray == 0);
+	CHECK(m->starts() - starts == 1 && m->ends() - ends == 1);
+	CHECK(hrc_sim_queued() == 0 && hrc_sim_receives());
+}
+
+static void test_refused_start_modes(void)
+{
+	static const hrc_mode_t modes[] = {
+		{ "Fusion DN", RADIO_MODE_YSF, hrc_ysf_starts, hrc_ysf_ends },
+		{ "P25", RADIO_MODE_P25, hrc_p25_starts, hrc_p25_ends },
+		{ "NXDN", RADIO_MODE_NXDN, hrc_nxdn_starts, hrc_nxdn_ends },
+	};
+	static const char *const how_name[] = { "", "refused by the board", "refused before preparation",
+						"refused during preparation" };
+
+	board.air = &hrc_sim_air;
+	for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+		const hrc_mode_t *m = &modes[i];
+
+		hrc_sim_reset();
+		setup_codeplug();
+		add(3, m->name, 446100000, m->mode, false, 2);
+		memset(fair, 0, sizeof(fair));
+		air_nofit = false;
+		codec_present = true;	// Fusion DN and NXDN use the DMR voice codec
+		start();
+		aud.feed = true;
+		if (m->mode == RADIO_MODE_YSF) {
+			stored_ysf[3] = (ysf_chan_t){ 0 };
+		}
+		req(RREQ_ZONE_POS, 2);
+		if (m->mode == RADIO_MODE_P25) {
+			far_begin(0x293, 1234, false, 1);
+		} else if (m->mode == RADIO_MODE_NXDN) {
+			nxdn_defaults();
+			nfar_begin(true, 1, 2001, false, 1);
+		} else {
+			static const ysf_engine_hooks_t h = { .tx_voice = yf_tx, .rx_start = hrc_yf_start,
+							      .rx_end = hrc_yf_end };
+			yfar_begin(0);
+			ysf_engine_end(&yfar);
+			ysf_engine_cfg_t c = { .rx_dgid = YSF_DGID_ALL, .silence = dmr_ambe_silence };
+			CHECK(ysf_engine_begin(&yfar, &fake_air1, &c, &h, NULL));
+		}
+		run(300);
+		hrc_sim_on_chunk(hrc_to_far);
+		CHECK(hrc_sim_receives());
+		hrc_call(m, "first call");
+		for (int how = HRC_SIM_REFUSE_BOARD; how <= HRC_SIM_REFUSE_DURING; how++) {
+			unsigned refusals = hrc_sim_stats()->refusals, starts = m->starts();
+
+			hrc_sim_mark();
+			hrc_sim_refuse((hrc_sim_refuse_t)how);
+			req(RREQ_PTT, 1);
+			CHECK(hrc_sim_stats()->refusals == refusals + 1 && hrc_sim_stats()->queued > 0);
+			CHECK(sm.view.tx_deny == TXDENY_REFUSED);
+			CHECK(hrc_sim_queued() == 0);
+			req(RREQ_PTT, 0);
+			hrc_sim_resume();
+			run(500);
+			CHECK(sm.view.state != RS_TX && !hw.keyed && !hrc_sim_stats()->active);
+			CHECK(hrc_sim_stats()->sent == 0 && m->starts() == starts && hrc_sim_receives());
+			hrc_call(m, how_name[how]);
+		}
+		// Fusion DN and NXDN receive through the FM copy, so their starts go through tx_prepare; P25's don't
+		CHECK(hrc_sim_stats()->prepared == (m->mode == RADIO_MODE_P25 ? 0u : 5u));
+		printf("  %s: %u starts tried, %u refused, %u through preparation\n", m->name, hrc_sim_stats()->begins,
+		       hrc_sim_stats()->refusals, hrc_sim_stats()->prepared);
+		if (m->mode == RADIO_MODE_P25) {
+			far_stop();
+		} else if (m->mode == RADIO_MODE_NXDN) {
+			nfar_stop();
+		} else {
+			ysf_engine_end(&yfar);
+			yfar_running = yfar_tx = false;
+		}
+		aud.feed = false;
+	}
 }
 #endif
 
@@ -21038,6 +21165,11 @@ int main(void)
 #if CONFIG_P25 && !CONFIG_IMBE
 	test_p25_no_codec();
 	printf("# radioCoreTestP25NoCodec: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+	return failures != 0;
+#endif
+#if RCT_HRC_AIR
+	test_refused_start_modes();
+	printf("# radioCoreTestHrcAir: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 #endif
 #if RCT_AIR_HOLD_ONLY

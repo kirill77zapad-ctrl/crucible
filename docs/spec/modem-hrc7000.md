@@ -1171,6 +1171,9 @@ between slots. One 36-byte TX RAM half is one 144-symbol chunk (30 ms at 4800 sy
 5. Watchdog (modem task): no slot boundary for 200 ms, or no RF TX interrupt 200 ms after `tx_begin`, ends the
    transmission as `tx_abort` does.
 
+A refused start (the session suspended, or the board outside DMR) drops what was queued for it, with any pending end,
+so the next transmission sends only its own chunks. A start refused during a transmission leaves its queue alone.
+
 Writing both halves at each boundary corrupted the end of the slot on air; writing only the next one gave no errors
 (measured). WORK_MODE 0x02 (continuous) never keyed on the bench.
 

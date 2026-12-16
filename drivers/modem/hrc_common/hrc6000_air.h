@@ -232,6 +232,9 @@ uint32_t hrc6000_air_tap_time(const hrc6000_air_t *a);	// the next sample tap_re
 void hrc6000_air_tap_stop(hrc6000_air_t *a, bool chip);
 
 bool hrc6000_air_tx_begin(hrc6000_air_t *a);
+// A start refused before it reached tx_begin or tx_prepare (the board left the mode): the queue is dropped, as their
+// own refusals drop it
+void hrc6000_air_tx_refused(hrc6000_air_t *a);
 // For FM copy RX on a single synthesizer: discard obsolete samples before tuning. The board can then settle
 // unlocked. After checking the session is still current, finish starts TX or calls restore before rearming RX.
 bool hrc6000_air_tx_prepare(hrc6000_air_t *a);

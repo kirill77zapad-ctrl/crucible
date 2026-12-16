@@ -1040,6 +1040,10 @@ receive set-up's slot clock runs on; about 28.7 ms after a stop with 0x40 = 0x03
 | 3. Never keys | the PA goes up only through the board's DMR keying, which refuses unless the core's tx() armed it |
 | 4. close restores FM and DMR | the DMR receive set-up and the slot engine again; leaving DMR under a session ends any transmission, and entering again gives the receive set-up back |
 
+A refused start drops what was queued for it, with any pending end, so the next transmission sends only its own chunks.
+This holds for a refusal by `tx_begin`, by the preparation a one-synthesizer board does first, and by the board itself
+(it has left DMR). A start refused while another one prepares or transmits leaves that one's queue alone.
+
 ### 10.5 Checked on air and not
 
 Register facts above were measured with bench scripts on the chip. The driver's receive side is checked on air with

@@ -1074,12 +1074,31 @@ static void tx_start(hrc6000_air_t *a)
 	w(a, R_L2_CTL, L2_ACTIVE);	// own timing: the first timeslot interrupt comes up to 30 ms after
 }
 
+// A refused start takes what was queued for it, or the next transmission would send it first and could end on its last
+// chunk (from RadioFoundry #1907). Not while another start or a transmission owns the queue. With the lock held
+static void refused(hrc6000_air_t *a)
+{
+	if (a->open && !a->tx_preparing && a->tx == HRC6000_AIR_RX) {
+		a->txq_tail = a->txq_head;
+		a->end_req = false;
+	}
+}
+
+void hrc6000_air_tx_refused(hrc6000_air_t *a)
+{
+	lock(a);
+	refused(a);
+	unlock(a);
+}
+
 bool hrc6000_air_tx_begin(hrc6000_air_t *a)
 {
 	lock(a);
 	bool ok = !a->tx_preparing && tx_ready(a);
 	if (ok) {
 		tx_start(a);
+	} else {
+		refused(a);
 	}
 	unlock(a);
 	return ok;
@@ -1094,6 +1113,8 @@ bool hrc6000_air_tx_prepare(hrc6000_air_t *a)
 		a->copy = false;
 		// The modem task has higher priority than this caller. It cannot be suspended inside rx_samples here.
 		a->rtail = a->rhead;
+	} else {
+		refused(a);
 	}
 	unlock(a);
 	return ok;

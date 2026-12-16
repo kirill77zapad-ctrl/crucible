@@ -167,6 +167,8 @@ void hrc7000_air_isr_rftx(hrc7000_air_t *a);
 void hrc7000_air_poll(hrc7000_air_t *a);
 
 bool hrc7000_air_tx_begin(hrc7000_air_t *a);
+// A start refused before it reached tx_begin (the board left the mode): the queue is dropped, as its own refusal does
+void hrc7000_air_tx_refused(hrc7000_air_t *a);
 bool hrc7000_air_tx_queue(hrc7000_air_t *a, const air_tx_chunk_t *c);
 uint8_t hrc7000_air_tx_space(const hrc7000_air_t *a);
 void hrc7000_air_tx_end(hrc7000_air_t *a);

@@ -623,6 +623,48 @@ static void test_abort_watchdog_suspend(void)
 	CHECK(dmr_set_up() && lock_depth == 0);
 }
 
+// A refused start leaves nothing behind (the session suspended, or the board's own refusal): the next transmission
+// sends its own data only and does not end on the refused one's last chunk. A refusal while one transmits takes nothing
+static void test_refused_start(void)
+{
+	air_tx_chunk_t old = chunk(9, 144, AIR_TX_LAST), c0 = chunk(1, 144, 0), c1 = chunk(2, 144, AIR_TX_LAST);
+
+	for (int board = 0; board < 2; board++) {
+		setup();
+		CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+		CHECK(hrc7000_air_tx_queue(A, &old));
+		hrc7000_air_suspend(A);
+		if (board) {
+			hrc7000_air_tx_refused(A);
+		} else {
+			CHECK(!hrc7000_air_tx_begin(A));
+		}
+		hrc7000_air_resume(A);
+		CHECK(copy_set_up() && rf_on == 0);
+		uint32_t halves = A->st.halves;
+		copy_half();
+		hrc7000_air_poll(A);
+		CHECK(A->st.halves == halves + 1);
+		CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
+		CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_queue(A, &c1) && hrc7000_air_tx_begin(A));
+		CHECK(!hrc7000_air_tx_begin(A));
+		hrc7000_air_tx_refused(A);
+		CHECK(hrc7000_air_tx_space(A) == 0);	// the last chunk is still queued
+		hrc7000_air_isr_rftx(A);
+		lead();
+		slot();
+		CHECK(half_is(0, &c0));
+		slot();
+		CHECK(half_is(1, &c1));
+		slot();
+		slot();
+		CHECK(!rf_state && !hrc7000_air_tx_active(A));
+		hrc7000_air_poll(A);
+		CHECK(count_ev(AIR_EV_TX_DONE) == 1 && evs[nevs - 1].arg == 0 && count_ev(AIR_EV_TX_UNDERRUN) == 0);
+		hrc7000_air_close(A, true);
+	}
+}
+
 // A copy request lost for good (modem-hrc7000.md 3.3): the line stays high and no half ever comes. After 200 ms with no
 // half the poll clears the request, sets the copy up again and counts it; receive goes on at a gap. Not while halves
 // come, while transmitting (no copy), suspended or closed
@@ -885,6 +927,7 @@ int main(void)
 	test_tx();
 	test_underrun_and_end();
 	test_abort_watchdog_suspend();
+	test_refused_start();
 	test_copy_watchdog();
 	test_open_close_dmr();
 	test_fuzz();

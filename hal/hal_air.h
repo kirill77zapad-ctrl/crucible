@@ -204,7 +204,7 @@ typedef struct {
 	// Transmit: queue at least one chunk, hal_radio_t.tx(), then tx_begin. Modulation starts with the oldest queued chunk
 	// (AIR_EV_TX_STARTED) and runs until the AIR_TX_LAST one. tx_queue is false when the queue is full; tx_space is the
 	// number of chunks it takes now. tx_end: no more will come: as AIR_TX_LAST on the newest queued chunk. tx_abort:
-	// stop at once, drop the queue; AIR_EV_TX_DONE follows
+	// stop at once, drop the queue; AIR_EV_TX_DONE follows. A tx_begin that refuses drops what was queued for it too
 	bool (*tx_begin)(void);
 	bool (*tx_queue)(const air_tx_chunk_t *c);
 	uint8_t (*tx_space)(void);

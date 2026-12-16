@@ -625,6 +625,23 @@ void hrc7000_air_poll(hrc7000_air_t *a)
 	}
 }
 
+// A refused start takes what was queued for it, or the next transmission would send it first and could end on its last
+// chunk (from RadioFoundry #1907). Not while a transmission owns the queue. With the lock held
+static void refused(hrc7000_air_t *a)
+{
+	if (a->open && a->tx == HRC7000_AIR_RX) {
+		a->txq_tail = a->txq_head;
+		a->end_req = false;
+	}
+}
+
+void hrc7000_air_tx_refused(hrc7000_air_t *a)
+{
+	lock(a);
+	refused(a);
+	unlock(a);
+}
+
 bool hrc7000_air_tx_begin(hrc7000_air_t *a)
 {
 	lock(a);
@@ -653,6 +670,8 @@ bool hrc7000_air_tx_begin(hrc7000_air_t *a)
 		a->underrun = false;
 		a->pa = false;
 		a->tx = HRC7000_AIR_START;
+	} else {
+		refused(a);
 	}
 	unlock(a);
 	return ok;

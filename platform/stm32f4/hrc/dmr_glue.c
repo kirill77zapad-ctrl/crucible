@@ -1082,6 +1082,9 @@ static bool air_tx_begin(void)
 {
 	lock(NULL);
 	if (!active || !air_on) {
+		if (air_on) {
+			hrc6000_air_tx_refused(AIR);
+		}
 		unlock(NULL);
 		return false;
 	}
