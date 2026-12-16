@@ -545,6 +545,11 @@ static void tx_block(const int16_t *mic)
 	if (!cb_tx_on) {
 		return;	// not transmitting
 	}
+	uint8_t h = tx_head;
+	if ((uint8_t)(h - LOAD(tx_tail)) >= AMBE_VOICE_QUEUE) {
+		stats.tx_overflows++;
+		return;
+	}
 	if (seq != cb_tx_seq) {
 		cb_tx_seq = seq;
 #if CONFIG_AUDIO_PROBE
@@ -699,11 +704,6 @@ static void tx_block(const int16_t *mic)
 	}
 	memcpy(tx_prev, bits, VOCODER_BITS);
 	tx_have_prev = true;
-	uint8_t h = tx_head;
-	if ((uint8_t)(h - LOAD(tx_tail)) >= AMBE_VOICE_QUEUE) {
-		stats.tx_overflows++;
-		return;
-	}
 	tx_entry_t *e = &txq[h & (AMBE_VOICE_QUEUE - 1)];
 	e->seq = seq;
 	ambeFecEncode(bits, e->frame);

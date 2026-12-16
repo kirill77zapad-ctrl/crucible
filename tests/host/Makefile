@@ -154,9 +154,13 @@ p25Test: p25Test.c $(P25) $(CORE)/p25/p25.h $(CORE)/air/air_framer.c $(CORE)/air
 # The HR_C6000 as an air interface provider (its physical layer mode) on a simulated chip
 HRCAIR  := $(ROOT)/drivers/modem/hrc_common/hrc6000_air.c $(ROOT)/drivers/modem/hrc_common/hrc6000_dmr.c $(CORE)/dmr/ambe/ambeFec.c \
            $(ROOT)/drivers/modem/hrc6000/hrc6000.c $(ROOT)/drivers/modem/hrc_common/hrc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
+# The FM copy contention fixture also runs the radio's AMBE queue and portable watchdog.
+HRCAIR_PTT := $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/audio/rx_agc.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/app/watchdog.c
 TESTS   += hrc6000AirTest
-hrc6000AirTest: hrc6000AirTest.c fuzz.h $(HRCAIR) $(ROOT)/drivers/modem/hrc_common/hrc6000_air.h $(ROOT)/hal/hal_air.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ hrc6000AirTest.c $(HRCAIR)
+hrc6000AirTest: hrc6000AirTest.c fuzz.h $(HRCAIR) $(HRCAIR_PTT) $(ROOT)/drivers/modem/hrc_common/hrc6000_air.h $(ROOT)/hal/hal_air.h \
+                  $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/app/watchdog.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_WATCHDOG=1 -DCONFIG_CRASH_LOG=1 \
+		-o $@ hrc6000AirTest.c $(HRCAIR) $(HRCAIR_PTT)
 
 # The P25 engine and the air interface session under it: two radios on made-up providers
 TESTS   += p25EngineTest

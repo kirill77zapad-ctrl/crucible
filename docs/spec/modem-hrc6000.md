@@ -1083,7 +1083,10 @@ back at close.
 - The band is 0 to 2750 Hz flat (`HRC6000_AIR_COPY_HI_HZ`, the -3 dB edge through the RF chip). A board that gives its
   measured inverse of the copy (`rx_eq`) states the wider edge it reaches with it. The counts per kHz are not known (`rx_counts_per_khz` 0): the soft modem takes the level
   from each sync. Positive is above the carrier.
-- For a transmission the chip leaves FM for the set-up of 10.3, and `rx_setup` after it is `copy_on` again.
+- For a transmission the chip leaves FM for the set-up of 10.3. A board that prepares a single synthesizer, such as
+  the MD-9600, stops taking FM halves and drops queued halves before the TX tuning and settling wait. The audio task
+  still captures the beginning of the transmission. If TX is cancelled during that wait, the board restores RX and
+  the copy starts fresh unless the session is still suspended. Normal completion and TX abort also start a fresh copy.
 - No half for 200 ms (`AIR_COPY_STALL_US`) while a session or the tap receives this way, not transmitting and not
   suspended: the poll reads 0x82, runs `copy_on` again (which clears 0x82), and the next half is a gap. Each one counts
   in `copy_restarts` (`airp.copy_restarts`); the board keeps the first one's 0x82, EXTI_PR, the interrupt port's IDR

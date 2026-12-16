@@ -9,11 +9,19 @@
 // watchdog that sets a stopped copy up again.
 // Against a chip simulator: a register file, the receive record RAM, the FM receive RAM, the two TX RAM halves and a
 // fake microsecond clock; the soft modem is a stub that keeps the samples it is given
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "modem/hrc_common/hrc6000_air.h"
 #include "modem/hrc6000/hrc6000.h"
+#include "app/watchdog.h"
+#include "dmr/ambe/ambeFec.h"
+#include "dmr/ambe/ambeVoice.h"
+#include "hal_crash.h"
+#include "hal_radio.h"
+#include "hal_watchdog.h"
+#include "ysf/ysf.h"
 #include "fuzz.h"
 
 static int failures, checks;
@@ -1030,7 +1038,7 @@ static void test_chip_description(void)
 // The copy RAM half h filled with the next 256 samples of a count (big endian), then its interrupt 32 ms after the
 // last one, then the task when poll
 static int copy_next;
-static void copy_half(int h, bool poll)
+static void copy_interrupt(int h)
 {
 	for (int i = 0; i < HRC6000_AIR_COPY_HALF; i++) {
 		int16_t v = (int16_t)(copy_next++ - 3000);
@@ -1038,8 +1046,13 @@ static void copy_half(int h, bool poll)
 		copy_ram[h * 2 * HRC6000_AIR_COPY_HALF + 2 * i + 1] = (uint8_t)v;
 	}
 	regs[4][0x82] = 0x02;
-	t_us += 32000;
 	hrc6000_air_isr_sys(AIR);
+}
+
+static void copy_half(int h, bool poll)
+{
+	t_us += 32000;
+	copy_interrupt(h);
 	if (poll) {
 		hrc6000_air_poll(AIR);
 	}
@@ -1437,6 +1450,296 @@ static void test_fuzz(void)
 	CHECK(!AIR->pa);
 }
 
+// MD-9600 V5 PTT with work charged to the actual callbacks. These costs model contention, not measured CPU times.
+// Virtual 1 ms ticks dispatch the modem and audio at equal priority above the radio. A settle piece uses the wall
+// clock while preempted, just as on STM32, but the radio must run to start the next piece. The codec is synthetic.
+enum { FUSION_SETTLE_MS = 13, FUSION_WATCHDOG_MS = 5000, FUSION_BENCH_MS = 4100 };
+static jmp_buf fusion_hang;
+static uint32_t fusion_hang_ms;
+static struct {
+	uint32_t elapsed, mic_due, half_due, left[2], origin;
+	unsigned next_half, next_worker, encodes, radio_pieces, restores, prepare_calls;
+	uint32_t rx_cost;
+	bool mic_pending;
+	int16_t mic[AUDIO_BLOCK_SAMPLES];
+} fusion;
+
+uint32_t hal_millis(void) { return t_us / 1000u; }
+uint32_t hal_watchdog_timeout_ms(void) { return FUSION_WATCHDOG_MS; }
+void hal_watchdog_feed(void) {}
+void crash_alive(uint32_t ms) {}
+void vApplicationIdleHook(void);
+
+void hal_crash_hang(uint8_t kind, uint32_t ms)
+{
+	CHECK(kind == CRASH_KIND_HANG);
+	fusion_hang_ms = ms;
+	longjmp(fusion_hang, 1);
+}
+
+static bool fusion_tick(void)
+{
+	if (setjmp(fusion_hang) != 0) {
+		return false;
+	}
+	watchdog_tick();
+	return true;
+}
+
+static bool fusion_codec_present(void) { return true; }
+static void fusion_codec_reset(void) {}
+static void fusion_encode(const int16_t *pcm, uint8_t *bits)
+{
+	fusion.encodes++;
+	for (unsigned i = 0; i < VOCODER_BITS; i++) {
+		bits[i] = (uint8_t)(pcm[i] & 1);
+	}
+}
+
+static void fusion_start_fixture(void)
+{
+	static const air_profile_t profile = YSF_AIR_PROFILE(2700);
+	static const hal_baseband_t tap = { .rx_rate_hz = HRC6000_AIR_COPY_HZ, .rx_hi_hz = HRC6000_AIR_COPY_HI_HZ };
+	static const hal_vocoder_t vocoder = {
+		.present = fusion_codec_present, .reset = fusion_codec_reset, .encode = fusion_encode,
+	};
+	fresh();
+	memset(&fusion, 0, sizeof(fusion));
+	memset(&smg, 0, sizeof(smg));
+	fm_ram = true;
+	copy_next = 0;
+	hrc6000_air_init(AIR, &dev, &ops, BUF, &sm_mem, &tap);
+	CHECK(hrc6000_air_open(AIR, &profile, on_event, NULL));
+	CHECK(AIR->copy && AIR->rx_copy);
+	copy_half(0, true);
+	copy_half(1, true);
+	CHECK(smg.calls == 1);	// normal receive on the same fixture
+	copy_half(0, false);		// a pending half when the radio takes PTT
+
+	ambeVoiceStop();
+	ambeVoiceInit(NULL, &vocoder);
+	ambeVoiceResetStats();
+	fusion.rx_cost = 25;
+	fusion.origin = t_us;
+	fusion.mic_due = fusion.half_due = 1;
+	fusion.next_half = 1;
+	fusion_hang_ms = 0;
+	vApplicationIdleHook();	// idle just before PTT
+	watchdog_clear_gap();
+}
+
+// Jobs start only when dispatched. HAL and codec side effects are modeled at job entry, with CPU time charged
+// afterward. Interrupt arrivals and the watchdog tick run on every tick, including when both workers are ready.
+static bool fusion_step(bool *radio_ready)
+{
+	t_us = fusion.origin + 1000u * fusion.elapsed;
+	if (fusion.elapsed == fusion.mic_due) {
+		fusion.mic_due += 20;
+		fusion.mic_pending = true;
+	}
+	if (fusion.elapsed == fusion.half_due) {
+		fusion.half_due += 32;
+		copy_interrupt((int)(fusion.next_half++ % 2));
+	}
+	if (!fusion_tick()) {
+		return false;
+	}
+
+	*radio_ready = false;
+	for (unsigned i = 0; i < 2; i++) {
+		unsigned worker = (fusion.next_worker + i) % 2;
+		if (fusion.left[worker] == 0) {
+			if (worker == 0 && AIR->rtail != AIR->rhead) {
+				int before = smg.calls;
+				hrc6000_air_poll(AIR);
+				fusion.left[worker] = (unsigned)(smg.calls - before) * fusion.rx_cost;
+			} else if (worker == 1 && fusion.mic_pending) {
+				fusion.mic_pending = false;
+				unsigned before = fusion.encodes;
+				int16_t speaker[AUDIO_BLOCK_SAMPLES];
+				ambeVoiceAudioBlock(fusion.mic, speaker, NULL);
+				fusion.left[worker] = fusion.encodes > before ? 14 : 1;
+				// A different next block reveals loss of the first one.
+				fusion.mic[0] = 0;
+			}
+		}
+		if (fusion.left[worker] != 0) {
+			fusion.left[worker]--;
+			fusion.next_worker = (worker + 1) % 2;
+			return true;
+		}
+	}
+	*radio_ready = true;
+	return true;
+}
+
+static void fusion_wait(void)
+{
+	fusion.prepare_calls++;
+	CHECK(lock_depth == 0 && !hrc6000_air_tx_active(AIR) && rf_on == rf_off);
+	// The radio starts the first delay piece when it takes PTT.
+	fusion.radio_pieces = 1;
+	for (fusion.elapsed = 1; fusion.elapsed < FUSION_BENCH_MS; fusion.elapsed++) {
+		bool radio_ready;
+		if (!fusion_step(&radio_ready)) {
+			hrc6000_air_tx_abort(AIR);
+			return;
+		}
+		if (radio_ready && fusion.radio_pieces++ == FUSION_SETTLE_MS) {
+			return;
+		}
+	}
+}
+
+static void fusion_restore(void)
+{
+	fusion.restores++;
+	CHECK(lock_depth == 0 && rf_on == rf_off);
+}
+
+static void fusion_rx_returns(void)
+{
+	int delivered = smg.calls;
+	int resets = smg.resets;
+	unsigned stored = AIR->st.halves;
+	int index = smg.n;
+	int first = copy_next + HRC6000_AIR_COPY_HALF;
+	copy_half(0, true);
+	copy_half(1, true);
+	CHECK(smg.calls == delivered + 1 && smg.resets == resets + 1 && AIR->st.halves == stored + 1);
+	CHECK(smg.s[index] == first - 3000);
+}
+
+static void fusion_receive_for_watchdog_interval(void);
+
+static void test_fusion_ptt_contention(void)
+{
+	fusion_start_fixture();
+	const dmr_voice_source_t *voice = ambeVoiceSource();
+	uint8_t frame[DMR_AMBE_FRAME_BYTES], bits[VOCODER_BITS];
+	air_tx_chunk_t header = chunk(0x54, 144, AIR_TX_LAST);
+	ambeVoiceTxProfile(AMBE_TX_YSF);
+	voice->begin(voice->ctx);	// the real YSF call begins audio before asking the provider to start
+	fusion.mic[0] = 301;
+	CHECK(hrc6000_air_tx_queue(AIR, &header));
+	bool started = hrc6000_air_tx_begin_prepared(AIR, fusion_wait, fusion_restore);
+	printf("Fusion PTT model: start %s at %u ms, watchdog capture age %u ms, settle dispatches %u, RX jobs %d, encodes %u\n",
+	       started ? "accepted" : "refused", fusion.elapsed, fusion_hang_ms, fusion.radio_pieces,
+	       smg.calls - 1, fusion.encodes);
+	CHECK(started && fusion_hang_ms == 0 && fusion.elapsed >= FUSION_SETTLE_MS && fusion.elapsed < 65);
+	if (!started) {
+		voice->end(voice->ctx);
+		hrc6000_air_close(AIR, true);
+		return;
+	}
+	CHECK(smg.calls == 1 && fusion.restores == 0 && rf_on == 0);
+	CHECK(voice->next(frame, voice->ctx) && ambeFecDecode(frame, bits, NULL) == 0 && bits[0] == 1);
+	for (unsigned n = 0; n < 5; n++) {
+		tick();
+	}
+	CHECK(rf_on == 1 && rf_off == 1 && got.n_done == 1 && !hrc6000_air_tx_active(AIR));
+	voice->end(voice->ctx);
+	fusion_rx_returns();
+
+	// Key again, this time abort after the PA has started. The new call gets a fresh first voice block.
+	memset(fusion.left, 0, sizeof(fusion.left));
+	fusion.origin = t_us;
+	fusion.elapsed = fusion.radio_pieces = 0;
+	fusion.mic_due = fusion.half_due = 1;
+	vApplicationIdleHook();
+	ambeVoiceTxProfile(AMBE_TX_YSF);
+	voice->begin(voice->ctx);
+	fusion.mic[0] = 301;
+	CHECK(hrc6000_air_tx_queue(AIR, &header));
+	CHECK(hrc6000_air_tx_begin_prepared(AIR, fusion_wait, fusion_restore));
+	CHECK(voice->next(frame, voice->ctx) && ambeFecDecode(frame, bits, NULL) == 0 && bits[0] == 1);
+	tick();
+	tick();
+	CHECK(rf_on == 2);
+	hrc6000_air_tx_abort(AIR);
+	hrc6000_air_poll(AIR);
+	CHECK(rf_off == 2 && got.n_done == 2 && !hrc6000_air_tx_active(AIR));
+	voice->end(voice->ctx);
+	fusion_rx_returns();
+
+	// Leave the same callback costs and input rates running after TX has finished.
+	unsigned feeds = watchdog_state()->feeds;
+	memset(fusion.left, 0, sizeof(fusion.left));
+	fusion.origin = t_us;
+	fusion.elapsed = 0;
+	fusion.mic_due = fusion.half_due = 1;
+	fusion.next_half = 0;
+	vApplicationIdleHook();
+	fusion_receive_for_watchdog_interval();
+	CHECK(fusion_hang_ms == 0 && watchdog_state()->feeds > feeds + 100);
+	hrc6000_air_close(AIR, true);
+}
+
+static void fusion_abort_wait(void)
+{
+	CHECK(!AIR->copy && lock_depth == 0);
+	hrc6000_air_rx_restart(AIR);	// a restart during the wait cannot bring the copy back early
+	copy_half(1, true);
+	CHECK(!AIR->copy && smg.calls == 1);
+	hrc6000_air_tx_abort(AIR);
+	air_tx_chunk_t c = chunk(0x54, 144, 0);
+	CHECK(hrc6000_air_tx_space(AIR) == 0 && !hrc6000_air_tx_queue(AIR, &c));
+}
+
+static void fusion_suspend_wait(void)
+{
+	hrc6000_air_suspend(AIR);
+}
+
+static void test_fusion_ptt_refusal(void)
+{
+	fusion_start_fixture();
+	CHECK(!hrc6000_air_tx_begin_prepared(AIR, fusion_wait, fusion_restore));	// nothing queued
+	CHECK(AIR->copy && fusion.prepare_calls == 0 && fusion.restores == 0);
+	hrc6000_air_poll(AIR);
+	CHECK(smg.calls == 2 && smg.resets == 1);
+	hrc6000_air_close(AIR, true);
+
+	fusion_start_fixture();
+	air_tx_chunk_t c = chunk(0x54, 144, AIR_TX_LAST);
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	CHECK(!hrc6000_air_tx_begin_prepared(AIR, fusion_abort_wait, fusion_restore));
+	CHECK(fusion.restores == 1 && AIR->copy && rf_on == 0 && got.n_done == 0);
+	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ);
+	fusion_rx_returns();
+
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	CHECK(!hrc6000_air_tx_begin_prepared(AIR, fusion_suspend_wait, fusion_restore));
+	CHECK(fusion.restores == 2 && !AIR->copy && AIR->rx_paused && rf_on == 0 && got.n_done == 0);
+	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ);
+	hrc6000_air_rx_restart(AIR);
+	fusion_rx_returns();
+	hrc6000_air_close(AIR, true);
+}
+
+static void fusion_receive_for_watchdog_interval(void)
+{
+	for (; fusion.elapsed < FUSION_BENCH_MS; fusion.elapsed++) {
+		bool radio_ready;
+		if (!fusion_step(&radio_ready)) {
+			break;
+		}
+		if (radio_ready) {
+			vApplicationIdleHook();
+		}
+	}
+}
+
+static void test_fusion_watchdog_negative_control(void)
+{
+	fusion_start_fixture();
+	// Independent receive overload: a half's bounded cost exceeds its arrival period. There is no PTT.
+	fusion.rx_cost = 34;
+	fusion_receive_for_watchdog_interval();
+	CHECK(fusion_hang_ms == 3750 && smg.calls > 50 && !hrc6000_air_tx_active(AIR));
+	hrc6000_air_close(AIR, true);
+}
+
 int main(void)
 {
 	_Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the session fits the engine's event queue");
@@ -1453,6 +1756,9 @@ int main(void)
 	test_copy_watchdog();
 	test_chip_description();
 	test_fuzz();
+	test_fusion_ptt_contention();
+	test_fusion_ptt_refusal();
+	test_fusion_watchdog_negative_control();
 	printf("hrc6000AirTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

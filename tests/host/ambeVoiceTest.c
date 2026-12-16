@@ -33,12 +33,13 @@ static const hal_audio_t audio = { .start = fake_start, .stop = fake_stop, .spea
 
 // Vocoder: encode copies the low bit of the first 49 samples; decode writes the bits into samples 0..48 and a frame
 // marker into sample 159
-static int resets, decodes;
+static int resets, encodes, decodes;
 static bool agc_wave;
 static bool fake_present(void) { return true; }
 static void fake_reset(void) { resets++; }
 static void fake_encode(const int16_t pcm[VOCODER_FRAME_SAMPLES], uint8_t bits[VOCODER_BITS])
 {
+	encodes++;
 	for (int i = 0; i < VOCODER_BITS; i++)
 		bits[i] = (uint8_t)(pcm[i] & 1);
 }
@@ -231,11 +232,16 @@ static void testTx(void)
 	CHECK(!src->next(frame, src->ctx), "queue empty");
 
 	// Overflow when the stack doesn't pull
+	int encoded = encodes;
 	for (int n = 0; n < AMBE_VOICE_QUEUE + 2; n++)
 		block();
 	ambe_voice_stats_t st;
 	ambeVoiceGetStats(&st);
 	CHECK(st.tx_overflows == 2, "tx overflows %u", st.tx_overflows);
+	CHECK(encodes - encoded == AMBE_VOICE_QUEUE, "full queue skips codec work (%d calls)", encodes - encoded);
+	CHECK(src->next(frame, src->ctx), "consumer frees a slot");
+	block();
+	CHECK(encodes - encoded == AMBE_VOICE_QUEUE + 1, "encoder resumes as soon as there is room");
 	src->end(src->ctx);
 	block();
 	ambeVoiceGetStats(&st);

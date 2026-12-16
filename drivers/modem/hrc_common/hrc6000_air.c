@@ -883,6 +883,7 @@ bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t c
 	a->ev_head = a->ev_tail = 0;
 	a->txq_head = a->txq_tail = 0;
 	a->tx = HRC6000_AIR_RX;
+	a->tx_preparing = false;
 	a->pa = false;
 	a->end_req = false;
 	a->mod_saved = false;
@@ -907,6 +908,7 @@ void hrc6000_air_close(hrc6000_air_t *a, bool chip)
 			dmr_setup(a);
 		}
 		a->open = false;
+		a->tx_preparing = false;
 		a->cb = NULL;
 		a->ev_tail = a->ev_head;
 		a->rec_tail = a->rec_head;
@@ -923,7 +925,7 @@ void hrc6000_air_rx_restart(hrc6000_air_t *a)
 		if (!a->copy) {
 			copy_on(a);
 		}
-	} else if (a->open) {
+	} else if (a->open && !a->tx_preparing) {
 		if (a->tx == HRC6000_AIR_RX) {
 			rx_setup(a);
 		} else {
@@ -977,7 +979,7 @@ void hrc6000_air_poll(hrc6000_air_t *a)
 		}
 	}
 	unlock(a);
-	if (a->open && a->rx_copy && !a->rx_paused && a->tx == HRC6000_AIR_RX) {
+	if (a->open && a->copy && a->rx_copy && a->tx == HRC6000_AIR_RX) {
 		rx_samples(a);
 	}
 	while (a->open && a->ev_tail != a->ev_head) {
@@ -1023,47 +1025,97 @@ void hrc6000_air_poll(hrc6000_air_t *a)
 	}
 }
 
+static bool tx_ready(const hrc6000_air_t *a)
+{
+	return a->open && a->tx == HRC6000_AIR_RX && !a->rx_paused && !a->end_req &&
+	       (a->fit & AIR_FIT_TX) != 0 && txq_count(a) > 0;
+}
+
+// With the modem interrupts masked and the synthesizer ready for TX.
+static void tx_start(hrc6000_air_t *a)
+{
+	// The pair the board set for this channel's DMR, scaled to the profile; back after the transmission
+	uint8_t m2 = 0, m1 = 0;
+	if (hrc_read(a->dev, HRC_PAGE_SYS, R_MOD2, &m2) && hrc_read(a->dev, HRC_PAGE_SYS, R_MOD1, &m1)) {
+		a->mod2 = m2;
+		a->mod1 = m1;
+		a->mod_saved = true;
+		hrc6000_air_mod_pair(a->p, m2, m1, &a->tx_mod2, &a->tx_mod1);
+		(void)hrc_set_mod_gain(a->dev, a->tx_mod2, a->tx_mod1);
+	}
+	uint8_t half[HRC6000_AIR_HALF_BYTES];
+	a->copy = false;	// the chip leaves FM: no copy halves while it sends
+	w(a, R_SLOT_CTL, CTL_NONE);
+	w(a, R_MODE, MODE_PHY_TX);
+	// The chip's own transmission start (the HR_C6000's: the access policy and its encoder start, 0x22 = 0x86);
+	// a chip whose vocoder runs on the MCU (the HR_C5000) has none, and gets the access policy alone
+	if (a->dev->chip->tx_begin != NULL) {
+		a->dev->chip->tx_begin(a->dev, ACCESS_IMPOLITE);
+	} else {
+		w(a, R_ACCESS0, 0x00);
+		w(a, R_ACCESS1, ACCESS_IMPOLITE);
+	}
+	// The chip sends TX RAM whenever the PA is up: idle in both halves until the first chunk's slot
+	idle_half(a, half);
+	(void)hrc_write_burst(a->dev, HRC_PAGE_DATA, TX_HALF0, half, sizeof(half));
+	(void)hrc_write_burst(a->dev, HRC_PAGE_DATA, TX_HALF1, half, sizeof(half));
+	a->tx_n = 0;
+	a->t_begin = now(a);
+	a->rearm_hold = false;
+	a->underrun = false;
+	a->pa = false;
+	a->tx = HRC6000_AIR_START;
+	w(a, R_L2_CTL, L2_ACTIVE);	// own timing: the first timeslot interrupt comes up to 30 ms after
+}
+
 bool hrc6000_air_tx_begin(hrc6000_air_t *a)
 {
 	lock(a);
-	bool ok = a->open && a->tx == HRC6000_AIR_RX && !a->rx_paused && (a->fit & AIR_FIT_TX) != 0 && txq_count(a) > 0;
-
+	bool ok = !a->tx_preparing && tx_ready(a);
 	if (ok) {
-		// The pair the board set for this channel's DMR, scaled to the profile; back after the transmission
-		uint8_t m2 = 0, m1 = 0;
-		if (hrc_read(a->dev, HRC_PAGE_SYS, R_MOD2, &m2) && hrc_read(a->dev, HRC_PAGE_SYS, R_MOD1, &m1)) {
-			a->mod2 = m2;
-			a->mod1 = m1;
-			a->mod_saved = true;
-			hrc6000_air_mod_pair(a->p, m2, m1, &a->tx_mod2, &a->tx_mod1);
-			(void)hrc_set_mod_gain(a->dev, a->tx_mod2, a->tx_mod1);
-		}
-		uint8_t half[HRC6000_AIR_HALF_BYTES];
-		a->copy = false;	// the chip leaves FM: no copy halves while it sends
-		w(a, R_SLOT_CTL, CTL_NONE);
-		w(a, R_MODE, MODE_PHY_TX);
-		// The chip's own transmission start (the HR_C6000's: the access policy and its encoder start, 0x22 = 0x86);
-		// a chip whose vocoder runs on the MCU (the HR_C5000) has none, and gets the access policy alone
-		if (a->dev->chip->tx_begin != NULL) {
-			a->dev->chip->tx_begin(a->dev, ACCESS_IMPOLITE);
-		} else {
-			w(a, R_ACCESS0, 0x00);
-			w(a, R_ACCESS1, ACCESS_IMPOLITE);
-		}
-		// The chip sends TX RAM whenever the PA is up: idle in both halves until the first chunk's slot
-		idle_half(a, half);
-		(void)hrc_write_burst(a->dev, HRC_PAGE_DATA, TX_HALF0, half, sizeof(half));
-		(void)hrc_write_burst(a->dev, HRC_PAGE_DATA, TX_HALF1, half, sizeof(half));
-		a->tx_n = 0;
-		a->t_begin = now(a);
-		a->rearm_hold = false;
-		a->underrun = false;
-		a->pa = false;
-		a->tx = HRC6000_AIR_START;
-		w(a, R_L2_CTL, L2_ACTIVE);	// own timing: the first timeslot interrupt comes up to 30 ms after
+		tx_start(a);
 	}
 	unlock(a);
 	return ok;
+}
+
+bool hrc6000_air_tx_begin_prepared(hrc6000_air_t *a, void (*prepare)(void), void (*restore)(void))
+{
+	lock(a);
+	if (a->tx_preparing || !tx_ready(a)) {
+		unlock(a);
+		return false;
+	}
+	a->tx_preparing = true;
+	a->copy = false;
+	// The modem task has higher priority than this caller. It cannot be suspended inside rx_samples here.
+	// Drop the samples from before the switch instead of replaying them when RX resumes.
+	a->rtail = a->rhead;
+	unlock(a);
+
+	prepare();
+
+	lock(a);
+	if (a->tx_preparing && tx_ready(a)) {
+		a->tx_preparing = false;
+		tx_start(a);
+		unlock(a);
+		return true;
+	}
+	unlock(a);
+
+	restore();
+	lock(a);
+	if (a->tx_preparing) {
+		a->tx_preparing = false;
+		a->txq_tail = a->txq_head;
+		a->end_req = false;
+		if (!a->rx_paused && a->rx_copy) {
+			copy_on(a);
+		}
+	}
+	unlock(a);
+	return false;
 }
 
 bool hrc6000_air_tx_queue(hrc6000_air_t *a, const air_tx_chunk_t *c)
@@ -1110,7 +1162,8 @@ void hrc6000_air_tx_abort(hrc6000_air_t *a)
 			tx_stop(a, now(a), true);
 		} else {
 			a->txq_tail = a->txq_head;
-			a->end_req = false;
+			// Refuse a fresh queue until the preparation returns and restores RX.
+			a->end_req = a->tx_preparing;
 		}
 	}
 	unlock(a);

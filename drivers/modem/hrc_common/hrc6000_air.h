@@ -139,6 +139,7 @@ typedef struct hrc6000_air {
 	volatile uint32_t rhead, rtail;	// ring samples, free running: the interrupt moves rhead, the task rtail
 	uint32_t t_half[2];	// the time of each ring half's first sample
 	bool cgap;		// the next half taken does not follow the ring's last
+	bool tx_preparing;	// the single synthesizer is settling before TX
 	bool gap_half[2];	// ... per ring half as taken: the soft modem starts over there
 
 	// Receive through the correlator
@@ -231,6 +232,9 @@ uint32_t hrc6000_air_tap_time(const hrc6000_air_t *a);	// the next sample tap_re
 void hrc6000_air_tap_stop(hrc6000_air_t *a, bool chip);
 
 bool hrc6000_air_tx_begin(hrc6000_air_t *a);
+// For a single synthesizer, stop taking FM halves before prepare (which may wait, unlocked). If TX is
+// cancelled during the wait, restore puts the synthesizer back before sampling starts again. Same task as tx_begin.
+bool hrc6000_air_tx_begin_prepared(hrc6000_air_t *a, void (*prepare)(void), void (*restore)(void));
 bool hrc6000_air_tx_queue(hrc6000_air_t *a, const air_tx_chunk_t *c);
 uint8_t hrc6000_air_tx_space(const hrc6000_air_t *a);
 void hrc6000_air_tx_end(hrc6000_air_t *a);

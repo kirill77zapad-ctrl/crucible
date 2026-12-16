@@ -434,8 +434,9 @@ driver clears it for voice (`modem-hrc6000.md`).
 
 ## 6. Encoding the microphone
 
-The vocoder encodes each 20 ms of microphone audio (`core/dmr/ambe/ambeVoice.c`, in the audio task). Before that the
-microphone's DC offset is removed (`CONFIG_TX_DC_BLOCK`, the streaming blocker of [p25.md](p25.md) 5.2, reset for
+The vocoder encodes 20 ms blocks of microphone audio (`core/dmr/ambe/ambeVoice.c`, in the audio task). If the transmit
+queue is full, the audio task counts an overflow and drops the new mic block before processing or encoding it. The
+already queued blocks, including the start of the call, stay in order. For a block it handles, the microphone's DC offset is removed (`CONFIG_TX_DC_BLOCK`, the streaming blocker of [p25.md](p25.md) 5.2, reset for
 each transmission), then the samples are scaled by the mic gain (Settings > Talk & listen, 2 dB a step) or leveled
 to the TX level target. A board's mic can carry a steady offset of a thousand counts or more: left in, the leveler
 counts it as speech level and leaves quiet speech short of the target, and the manual gain multiplies it into the

@@ -346,6 +346,24 @@ def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig):
     tx_off_air(radio, sdr_bench, pytestconfig, "dn")
 
 
+@pytest.mark.feature("ysf")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO")
+def test_md9600_fusion_repeat_tx(radio, sdr_bench, pytestconfig):
+    """Two opt-in off-air DN calls, with a return to receive and no watchdog reset."""
+    if not radio.version().get("board", "").startswith("MD-9600"):
+        skip("no_hw", "this check covers the MD-9600's synthesizer settling")
+    before = radio.view(["link", "watchdog"])
+    assert before.get("watchdog.built") == "1", before
+    for _ in range(2):
+        tx_off_air(radio, sdr_bench, pytestconfig, "dn")
+    after = radio.view(["link", "watchdog"])
+    assert int(after["uptime_ms"]) > int(before["uptime_ms"]), (before, after)
+    assert int(after["watchdog.feeds"]) > int(before["watchdog.feeds"]), (before, after)
+
+
 @pytest.mark.feature("ysf_vw")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service

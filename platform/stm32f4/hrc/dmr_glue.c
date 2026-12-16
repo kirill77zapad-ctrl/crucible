@@ -1072,18 +1072,21 @@ static void air_rx_restart(void)
 	}
 }
 
+static void air_tx_prepare(void)
+{
+	tx_rf_due = true;
+	stm32_hrc_dmr_tx_prepare();	// a one-synthesizer board's transmitter on the carrier, locked
+}
+
 static bool air_tx_begin(void)
 {
 	if (!active || !air_on) {
 		return false;
 	}
-	tx_rf_due = true;
-	stm32_hrc_dmr_tx_prepare();	// a one-synthesizer board's transmitter on the carrier, locked
-	if (!hrc6000_air_tx_begin(AIR)) {
-		air_tx_done();
-		return false;
+	if (hooks->tx_prepare != NULL) {
+		return hrc6000_air_tx_begin_prepared(AIR, air_tx_prepare, air_tx_done);
 	}
-	return true;
+	return hrc6000_air_tx_begin(AIR);
 }
 
 static bool air_tx_queue(const air_tx_chunk_t *c)
