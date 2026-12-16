@@ -726,7 +726,7 @@ enum room_fault {
 	ROOM_CLEAN, ROOM_BURST40, ROOM_OTHER_BURST40, ROOM_BURST41, ROOM_WRONG_GROUP, ROOM_CSD1, ROOM_CSD2,
 	ROOM_DROP, ROOM_SECOND_FAILURE,
 	ROOM_FOLLOW_GROUP, ROOM_FOLLOW_ROUTE, ROOM_FOLLOW_MODE, ROOM_FOLLOW_BLOCK, ROOM_FOLLOW_FRAME,
-	ROOM_FOLLOW_TIME, ROOM_NO_TERM,
+	ROOM_FOLLOW_TIME, ROOM_NO_TERM, ROOM_BENCH_BURST,
 };
 
 static void room_burst(uint8_t *frame, unsigned span)
@@ -791,8 +791,9 @@ static void send_room_frames(air_framer_t *fr, FILE *out, const uint8_t *d, uint
 				bool first_fault = fault != ROOM_CLEAN && fault != ROOM_OTHER_BURST40 && blk == 2 && fn == 5;
 				bool second_fault = (fault == ROOM_OTHER_BURST40 || fault == ROOM_SECOND_FAILURE) &&
 						    blk == 3 && fn == 3;
+				bool bench_fault = fault == ROOM_BENCH_BURST && blk == 0 && fn == 2;
 
-				if (part == 1 && (first_fault || second_fault)) {
+				if (part == 1 && (first_fault || second_fault || bench_fault)) {
 					if (fault == ROOM_DROP) {
 						now_us += 100000;
 						continue;
@@ -957,10 +958,36 @@ static void fuzz_room_replies(air_framer_t *fr, const uint8_t *seed, uint16_t le
 	CHECK(bounded, "WIRES-X fuzz replies remain bounded (%ld trials)", iterations);
 }
 
-// Packed, synthetic WIRES-X status for the opt-in receiver test on the SDR bench.
-static int write_wx_status(const char *path)
+static uint16_t room_list_reply(uint8_t *d, unsigned rooms, unsigned total)
 {
-	uint8_t d[77];
+	memcpy(d, "\x00\x5D\x46\x5F\x25" "2154321N0RPT     ", 22);
+	char counts[7];
+
+	snprintf(counts, sizeof counts, "%03u%03u", rooms, total);
+	memcpy(d + 22, counts, 6);
+	d[28] = '\r';
+	for (unsigned j = 0; j < rooms; j++) {
+		uint8_t *e = d + 29 + j * 50;
+		char id[6], name[17];
+
+		memset(e, ' ', 50);
+		snprintf(id, sizeof id, "%05u", 10000 + j);
+		snprintf(name, sizeof name, "ROOM-%u", j);
+		e[0] = '5';
+		put_text(e + 1, id, 5);
+		put_text(e + 6, name, 16);
+		e[22] = '0';
+		e[23] = (uint8_t)('0' + j / 10);
+		e[24] = (uint8_t)('0' + j % 10);
+		e[49] = '\r';
+	}
+	return reply_end(d, (uint16_t)(29 + rooms * 50));
+}
+
+// Packed, synthetic WIRES-X replies for the opt-in receiver tests on the SDR bench.
+static int write_wx_reply(const char *path, bool rooms)
+{
+	uint8_t d[181];	// up to three rooms, fitting the bench API's inline request
 	FILE *out = fopen(path, "wb");
 
 	if (!out) {
@@ -974,16 +1001,20 @@ static int write_wx_status(const char *path)
 		fclose(out);
 		return 1;
 	}
-	memset(d, ' ', sizeof d);
-	memcpy(d, "\x00\x5D\x52\x5F\x25", 5);
-	put_text(d + 23, "54321", 5);
-	put_text(d + 28, "N0RPT", 10);
-	put_text(d + 38, "TEST-NODE", 14);
-	put_text(d + 52, "05", 2);
-	put_text(d + 54, "27299", 5);
-	put_text(d + 59, "TEST-ROOM", 16);
-	send_data(NULL, out, d, reply_end(d, 75), -1);
-	return fclose(out) != 0;
+	if (rooms) {
+		send_room_frames(NULL, out, d, room_list_reply(d, 3, 3), -1, ROOM_BENCH_BURST);
+	} else {
+		memset(d, ' ', sizeof d);
+		memcpy(d, "\x00\x5D\x52\x5F\x25", 5);
+		put_text(d + 23, "54321", 5);
+		put_text(d + 28, "N0RPT", 10);
+		put_text(d + 38, "TEST-NODE", 14);
+		put_text(d + 52, "05", 2);
+		put_text(d + 54, "27299", 5);
+		put_text(d + 59, "TEST-ROOM", 16);
+		send_data(NULL, out, d, reply_end(d, 75), -1);
+	}
+	return fclose(out) != 0 || failures != 0;
 }
 
 static void testRooms(void)
@@ -1076,30 +1107,7 @@ static void testRooms(void)
 	CHECK(wx_n == 0, "an unknown reply separator is refused");
 
 	// A room list of 20 rooms, in four blocks.
-	memset(d, ' ', sizeof d);
-	d[0] = 0x00;
-	memcpy(d + 1, "\x5D\x46\x5F\x25", 4);
-	put_text(d + 5, "21", 2);	// a list ('0' at [5]: a search's result)
-	put_text(d + 7, "54321", 5);
-	put_text(d + 12, "N0RPT", 10);
-	put_text(d + 22, "020", 3);
-	put_text(d + 25, "137", 3);
-	d[28] = 0x0D;
-	for (unsigned j = 0; j < 20; j++) {
-		uint8_t *e = d + 29 + j * 50;
-		char id[6], name[17];
-
-		snprintf(id, sizeof id, "%05u", 10000 + j);
-		snprintf(name, sizeof name, "ROOM-%u", j);
-		e[0] = '5';
-		put_text(e + 1, id, 5);
-		put_text(e + 6, name, 16);
-		e[22] = '0';
-		e[23] = (uint8_t)('0' + j / 10);
-		e[24] = (uint8_t)('0' + j % 10);
-		e[49] = 0x0D;
-	}
-	len = reply_end(d, 29 + 20 * 50);
+	len = room_list_reply(d, 20, 137);
 	wx_n = 0;
 	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_n == 1 && wx_got.kind == YSF_WX_ALL && !wx_got.search && wx_got.rooms == 20 && wx_got.rooms_total == 137,
@@ -1152,6 +1160,14 @@ static void testRooms(void)
 	CHECK(wx_n == 1 && wx_got.kind == YSF_WX_DX && !wx_got.connected && wx_got.room_name[0] == '\0' &&
 	      !strcmp(wx_got.room[0].id, "10000") && !strcmp(wx_got.room[19].name, "ROOM-19"),
 	      "status after a list: the rooms stay, no room now");
+
+	uint32_t recovered = rx.stats.wx_recovered;
+
+	wx_n = 0;
+	send_room_frames(&fr, NULL, d, room_list_reply(d, 3, 3), -1, ROOM_BENCH_BURST);
+	CHECK(wx_n == 1 && wx_got.rooms == 3 && wx_got.rooms_total == 3 && rx.stats.wx_recovered == recovered + 1,
+	      "the short SDR fixture exercises interior control recovery");
+
 	// A node's status with its name and room, then a list from another node: that name and room are not the new one's
 	memset(d, ' ', sizeof d);
 	d[0] = 0x00;
@@ -2003,7 +2019,9 @@ static void testTxPosition(void)
 int main(int argc, char **argv)
 {
 	if (argc == 3 && strcmp(argv[1], "--write-wx-status") == 0)
-		return write_wx_status(argv[2]);
+		return write_wx_reply(argv[2], false);
+	if (argc == 3 && strcmp(argv[1], "--write-wx-rooms") == 0)
+		return write_wx_reply(argv[2], true);
 	if (argc != 1)
 		return 2;
 	testRid();

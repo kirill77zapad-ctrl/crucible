@@ -405,7 +405,7 @@ static const char *rooms_body(void)
 
 static const char *rooms_hint(void)
 {
-	return retry_list() || more() ? TR(HINT_OK_CHOOSE_BACK, "OK choose  Back") :
+	return retry_list() ? TR(HINT_OK_CHOOSE_BACK, "OK choose  Back") :
 		TR(HINT_OK_CONNECT_BACK, "OK connect  Back");
 }
 

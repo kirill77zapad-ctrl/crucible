@@ -49,6 +49,8 @@ radio): RX_FRAMES voice frames from RX_CALL on DG-ID RX_DGID. Pass criteria:
 
 test_ysf_wiresx_status_rx uses the same opt-in bench setup. It sends the synthetic status from ysfTest and
 checks that the radio reports the node and room with the link state unknown.
+test_ysf_wiresx_room_recovery asks for one page at the lowest power. The bench replies with a synthetic page
+of three rooms and one damaged interior FICH. The radio must report both the failure and the recovered page.
 These check the radio's receive against our own transmit; a Yaesu radio's signal is the on-air check (ADR 005 5).
 """
 import os
@@ -378,8 +380,17 @@ def rx_from_bench(radio, sdr_bench, pytestconfig, mode):
     mhz = rig(pytestconfig, "ysf-mhz")
     hz = round(mhz * 1e6)
     v = ysf_view(radio)
+    rooms = mode == "wx-rooms"
     if (as_int(v.get("ysf.fit")) or 0) & AIR_FIT_RX == 0:
         skip("no_hw", "the radio's air interface can't receive YSF")
+    if rooms:
+        if "ysf.wx_recovered" not in v:
+            skip("not_built", "the radio does not report WIRES-X room recovery")
+        if (as_int(v.get("ysf.fit")) or 0) & AIR_FIT_TX == 0:
+            skip("no_hw", "the radio's air interface can't request a room list")
+        if not v.get("ysf.callsign"):
+            skip("state", "the radio needs a YSF callsign to request a room list")
+        radio.skip_out_of_band(hz)
     if mode == "vw" and v.get("ysf.vw") != "1":
         skip("not_built", "built without CONFIG_YSF_VW")
     old = settings_of(v)
@@ -399,10 +410,11 @@ def rx_from_bench(radio, sdr_bench, pytestconfig, mode):
                                 sections=("core", "ysf"), what="YSF DN on the VFO")
             with tempfile.TemporaryDirectory() as tmp:
                 path = os.path.join(tmp, "call.dibits")
-                if mode == "wx":
+                if mode in ("wx", "wx-rooms"):
                     host = Path(__file__).resolve().parents[1] / "host"
                     subprocess.run(["make", "-s", "-C", str(host), "ysfTest"], check=True)
-                    subprocess.run([str(host / "ysfTest"), "--write-wx-status", path], check=True)
+                    fixture = "--write-wx-rooms" if rooms else "--write-wx-status"
+                    subprocess.run([str(host / "ysfTest"), fixture, path], check=True)
                 else:
                     ysftool.gen(path, RX_CALL, RX_DGID, RX_FRAMES, mode)
                 with open(path, "rb") as f:
@@ -411,12 +423,29 @@ def rx_from_bench(radio, sdr_bench, pytestconfig, mode):
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
                 # clip_hz: a bench board's deviation limit, which the root raised cosine's overshoot passes
                 with sdr_bench.lease():
+                    if rooms:
+                        assert v0.get("tx_hz") == str(hz), v0
+                        radio.lowest_power()
+                        radio.press("quick")
+                        radio.press("3")
+                        radio.wait_for(lambda x: x.get("ui.screen") == "rooms",
+                                       sections=("link",), what="WIRES-X menu")
+                        for _ in range(6):
+                            radio.press("down")
+                        radio.wait_for(lambda x: x.get("ui.focus") == "6" and x.get("ui.screen") == "rooms",
+                                       sections=("link",), what="Room list action")
+                        radio.press("ok")
+                        sent = int(v0["ysf.wx_asked"]) + 1
+                        radio.wait_for(lambda x: x.get("state") != "tx" and x.get("ysf.wx_asked") == str(sent),
+                                       3.0, sections=("core", "ysf"), what="Room list request sent")
                     tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / BAUD + 2, symbols=n, hex=data.hex(),
                                             shape="rrc", baud=BAUD, dev_hz=DEV_HZ, clip_hz=4064)
                     tx.wait(n / BAUD + 30)
             v1 = radio.wait_for(lambda x: x.get("ysf.rx") != "1" and x.get("ysf.path") == str(PATH_AMBE), 3.0,
                                 sections=("core", "ysf"), what="the reception ended, the DMR side's path back")
         finally:
+            if rooms:
+                radio.go_home()
             L.ysf_settings(**old)
     return v0, v1
 
@@ -471,3 +500,15 @@ def test_ysf_wiresx_status_rx(radio, sdr_bench, pytestconfig):
     assert after.get("ysf.wx_node") == "TEST-NODE"
     assert after.get("ysf.wx_room") == "27299 TEST-ROOM"
     assert after.get("ysf.wx_link_known") == "0"
+
+
+@pytest.mark.feature("ysf", optional=True)
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO")
+def test_ysf_wiresx_room_recovery(radio, sdr_bench, pytestconfig):
+    before, after = rx_from_bench(radio, sdr_bench, pytestconfig, "wx-rooms")
+    for key in ("fich_fail", "wx_recovered", "wx_serial", "wx_asked"):
+        assert int(after[f"ysf.{key}"]) == int(before[f"ysf.{key}"]) + 1, key
+    assert after.get("ysf.wx_rooms") == after.get("ysf.wx_rooms_total") == "3"

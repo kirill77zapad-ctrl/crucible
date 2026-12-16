@@ -477,6 +477,7 @@
  "screen.ysf_current_room": "WIRES-X 报告房间，连接状态未知",
  "screen.ysf_current_room_connected": "WIRES-X 显示已连接的房间",
  "screen.ysf_room_list": "WIRES-X 房间列表",
+ "screen.ysf_room_retry": "WIRES-X 房间列表超时后可手动重试",
  "screen.home_dstar": "主页，D-STAR 信道，仅接收",
  "screen.home_rx_dstar": "主页，D-STAR 通话：呼叫方、被呼叫方和消息",
  "screen.home_dual_rx_dstar": "双守候：A 上的 D-STAR 通话",

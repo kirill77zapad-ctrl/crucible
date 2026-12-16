@@ -477,6 +477,7 @@
  "screen.ysf_current_room": "WIRES-X reports a room with an unknown link state",
  "screen.ysf_current_room_connected": "WIRES-X shows the connected room",
  "screen.ysf_room_list": "WIRES-X room list",
+ "screen.ysf_room_retry": "WIRES-X room list after a timeout, with a manual retry",
  "screen.home_dstar": "Home, D-STAR channel, receive only",
  "screen.home_rx_dstar": "Home, a D-STAR call: the caller, whom it calls and the message",
  "screen.home_dual_rx_dstar": "Dual watch: a D-STAR call on A",

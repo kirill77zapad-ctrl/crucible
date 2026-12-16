@@ -477,6 +477,7 @@
  "screen.ysf_current_room": "WIRES-X segnala una stanza con stato del collegamento sconosciuto",
  "screen.ysf_current_room_connected": "WIRES-X mostra la stanza collegata",
  "screen.ysf_room_list": "Elenco delle stanze WIRES-X",
+ "screen.ysf_room_retry": "Elenco delle stanze WIRES-X senza risposta, con ripetizione manuale",
  "screen.home_dstar": "Home, canale D-STAR, solo ricezione",
  "screen.home_rx_dstar": "Home, una chiamata D-STAR: chi chiama, chi è chiamato e il messaggio",
  "screen.home_dual_rx_dstar": "Doppio ascolto: una chiamata D-STAR su A",

@@ -477,6 +477,7 @@
  "screen.ysf_current_room": "WIRES-X informa de una sala con estado de enlace desconocido",
  "screen.ysf_current_room_connected": "WIRES-X muestra la sala conectada",
  "screen.ysf_room_list": "Lista de salas de WIRES-X",
+ "screen.ysf_room_retry": "Lista de salas de WIRES-X sin respuesta, con reintento manual",
  "screen.home_dstar": "Inicio, canal D-STAR, solo recepción",
  "screen.home_rx_dstar": "Inicio, una llamada D-STAR: quien llama, a quién llama y el mensaje",
  "screen.home_dual_rx_dstar": "Doble escucha: una llamada D-STAR en A",
