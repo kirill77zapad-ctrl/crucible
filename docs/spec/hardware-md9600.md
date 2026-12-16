@@ -534,6 +534,11 @@ level on PA3 only.
 
 128 x 64 monochrome, ST7567, on SPI2 shared with the SPI flash: SCK PB13, MOSI PB15, CS PD14, RS
 PD13 (low = command, high = data), reset PD12. The flash and the LCD must not be accessed at the same time.
+The normal SPI2 clock is 18 MHz. Settings > Display > LCD clock can select 4.5 MHz for display transfers; the driver
+holds the SPI2 mutex, saves CR1, uses PCLK1 / 8 while the LCD is selected and restores CR1 before unlocking. The
+flash remains at 18 MHz. New, older, invalid and factory-reset settings select 18 MHz. A key assigned LCD reset
+reinitializes the ST7567 controller, then redraws its contents at the selected speed; redraw alone does not reset it.
+The key is never assigned by default, and the controller reset does not stop a scan.
 
 ### 7.2 Init, orientation, contrast
 

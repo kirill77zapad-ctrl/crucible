@@ -5,6 +5,7 @@
 #include "config.h"
 #if CONFIG_KEY_ASSIGN
 #include <string.h>
+#include "board.h"
 #include "input/keyassign.h"
 
 // The input action each function sends (Monitor, Monitor (hold) and Tone burst as raw edges, the rest as a press or
@@ -33,6 +34,9 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_YSF_ROOMS] = ACT_YSF_ROOMS,
 	[KEYFN_YSF_DGID_UP] = ACT_YSF_DGID_UP, [KEYFN_YSF_DGID_DOWN] = ACT_YSF_DGID_DOWN,
 #endif
+#if CONFIG_LCD_CLOCK
+	[KEYFN_LCD_RESET] = ACT_LCD_RESET,
+#endif
 #if CONFIG_SATELLITE_TLE
 	[KEYFN_SATELLITE] = ACT_SATELLITE,
 #endif
@@ -46,6 +50,13 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 	if (fn == KEYFN_MONITOR_LATCH || fn == KEYFN_HEAR_ALL) {
 		return false;	// retired
 	}
+#if CONFIG_LCD_CLOCK
+	if (fn == KEYFN_LCD_RESET && (board.display == NULL || board.display->request_reset == NULL))
+		return false;
+#else
+	if (fn == KEYFN_LCD_RESET)
+		return false;
+#endif
 #if !CONFIG_FM_TX_TONES
 	if (fn == KEYFN_TONE_BURST) {
 		return false;

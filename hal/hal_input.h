@@ -45,6 +45,7 @@ typedef enum {
 	// numbers, which releases and the debug link use
 	ACT_SPLIT,
 	ACT_YSF_DGID_UP, ACT_YSF_DGID_DOWN,	// YSF: the next / previous DG-ID (side key functions, on a YSF channel)
+	ACT_LCD_RESET,	// reinitialize and redraw a board display whose controller may have stopped responding
 	ACT_COUNT
 } input_action_t;
 

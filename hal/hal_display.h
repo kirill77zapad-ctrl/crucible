@@ -65,6 +65,9 @@ typedef struct {
 	// Optional, for the debug link and the support info. Fills only what the board knows: the caller clears the
 	// struct first (factory -1)
 	void (*panel)(hal_display_panel_t *p);
+	// Optional display-only SPI clock and controller reset (the board keeps shared buses configured for other users).
+	void (*set_clock_slow)(bool slow);
+	void (*request_reset)(void);
 } hal_display_t;
 
 #endif

@@ -178,11 +178,11 @@ static void test_toggles(void)
 	      KEYFN_TG_NEXT == 29 && KEYFN_TG_PREV == 30 && KEYFN_TALKAROUND == 31 &&
 	      KEYFN_REPEATER_REVERSE == 32 && KEYFN_SAY_AGAIN == 33 && KEYFN_SAY_STATUS == 34 &&
 	      KEYFN_MONITOR_HOLD == 35 && KEYFN_SPLIT == 36 && KEYFN_YSF_DGID_UP == 37 &&
-	      KEYFN_YSF_DGID_DOWN == 38 && KEYFN_COUNT == 39);
+	      KEYFN_YSF_DGID_DOWN == 38 && KEYFN_LCD_RESET == 39 && KEYFN_COUNT == 40);
 	// Released numbers first (0.9.x: Talkaround, Repeater reverse), then 0.11.0's, then RadioFoundry's Talkaround/Rev
 	CHECK(ACT_TG_PREV == 54 && ACT_TALKAROUND == 55 && ACT_REPEATER_REVERSE == 56 && ACT_SAY_AGAIN == 57 &&
 	      ACT_SAY_STATUS == 58 && ACT_MONITOR_HOLD == 59 && ACT_SPLIT == 60 && ACT_YSF_DGID_UP == 61 &&
-	      ACT_YSF_DGID_DOWN == 62);
+	      ACT_YSF_DGID_DOWN == 62 && ACT_LCD_RESET == 63);
 	// DG-ID up / down: refused in a build without YSF, so a codeplug can't give a key that does nothing
 	CHECK(CONFIG_YSF || (!keyassign_allowed(KEYFN_YSF_DGID_UP, false) && !keyassign_allowed(KEYFN_YSF_DGID_DOWN, true)));
 #if !CONFIG_REPEATER_OPERATION

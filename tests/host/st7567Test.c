@@ -93,10 +93,12 @@ static void test_rows(void)
 	memset(fb, 0xFF, sizeof fb);
 	clear_log();
 	st7567_write_rows(&panel, fb, 9, 17);	// rows 9..16 touch pages 1 and 2
+	CHECK(n_resets == 0);	// redraw alone leaves a stalled controller untouched
 	CHECK(depth == 0 && data_calls == 2 && page_sent[1] == 1 && page_sent[2] == 1 && page_sent[0] == 0);
 	CHECK(pages[1][0] == 0xFF && pages[2][127] == 0xFF);
 	clear_log();
 	st7567_write_rows(&panel, fb, 0, 64);
+	CHECK(n_resets == 0);
 	CHECK(data_calls == (int)ST7567_PAGES);
 	clear_log();
 	st7567_write_rows(&panel, fb, 5, 5);

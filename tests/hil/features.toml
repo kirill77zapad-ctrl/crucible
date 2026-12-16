@@ -972,6 +972,15 @@ manual = ["After an update Settings > Keys > Number keys is Search: a digit on H
           "Give Key 1 hold a function: holding 1 on Home runs it and not Key 1's; kept over a power-off. Hold 0 lists the holds.",
           "# then 4, a channel's number, OK: the radio goes to it, from the VFO too."]
 
+[feature.lcd_clock]
+switch = "LCD_CLOCK"
+hardware = "a display controller on a shared SPI bus with a board-provided clock switch and reset"
+spec = "docs/spec/ui.md"
+source = ["boards/md9600/display_md9600.c", "core/ui/ui_menus.c", "core/ui/ui_app.c"]
+manual = ["Start with LCD clock at 18 MHz and scan a busy zone on receive; if the display goes blank, use a key assigned LCD reset and confirm the image returns without stopping scan.",
+          "Set LCD clock to 4.5 MHz, restart the radio, and confirm the setting persists; repeat a comparable receive-only scan, then restore 18 MHz.",
+          "Read the data flash while either clock is selected and confirm its contents remain unchanged."]
+
 [feature.sql_tone_hold]
 switch = "SQL_TONE_HOLD"
 spec = "docs/spec/radio-features.md"

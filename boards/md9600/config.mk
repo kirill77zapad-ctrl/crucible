@@ -22,6 +22,7 @@ endif
 # image
 CONFIG_MD9600_TX ?= y
 CONFIG_MD9600_DMR_TX ?= y
+CONFIG_LCD_CLOCK ?= y
 # No DMR, no DMR transmit: its per-burst keying uses the DMR key-up rule (core/radio/pa_keyup.c)
 ifeq ($(CONFIG_DMR),n)
 override CONFIG_MD9600_DMR_TX := n

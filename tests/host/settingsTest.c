@@ -2785,11 +2785,39 @@ static void test_pa_presets(void)
 }
 #endif
 
+static void test_lcd_clock_choice(void)
+{
+	settings_t s;
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_read(&s);
+	CHECK(!settings_lcd_clock_slow(&s));
+	settings_t *w = settings_begin();
+	w->net_flags |= SETTINGS_NET_LCD_CLOCK_SLOW;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(settings_lcd_clock_slow(&s));
+	// A stray or future clock code must use the 18 MHz default.
+	w = settings_begin();
+	w->net_flags |= 0x10u;
+	settings_end(2);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(!settings_lcd_clock_slow(&s));
+	settings_defaults(&s);
+	CHECK(!settings_lcd_clock_slow(&s));
+	sim_flash_free();
+}
+
 int main(void)
 {
-#if CONFIG_PA_LEVEL_GUIDE
+	#if CONFIG_PA_LEVEL_GUIDE
 	test_pa_presets();
-#endif
+	#endif
+	test_lcd_clock_choice();
 	test_p25_rx_smoothing_upgrade();
 	test_settings_scan_display();
 	test_journal_basic();

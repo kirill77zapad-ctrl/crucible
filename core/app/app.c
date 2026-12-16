@@ -116,6 +116,10 @@ static void startup_task(void *arg)
 #endif
 	settings_init();
 	settings_t *cp = settings_begin();
+#if CONFIG_LCD_CLOCK
+	if (board.display->set_clock_slow != NULL)
+		board.display->set_clock_slow((cp->net_flags & SETTINGS_NET_LCD_CLOCK_MASK) == SETTINGS_NET_LCD_CLOCK_SLOW);
+#endif
 	if (written) {
 		cp->cp_flags &= (uint8_t)~SETTINGS_CP_ACCEPTED;	// "Use anyway" was for the codeplug replaced
 	}

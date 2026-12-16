@@ -309,6 +309,10 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 {
 	switch (id) {
+#if CONFIG_LCD_CLOCK
+	case UI_SET_LCD_CLOCK:
+		return (SETTINGS_FIELD(net_flags) & SETTINGS_NET_LCD_CLOCK_MASK) == SETTINGS_NET_LCD_CLOCK_SLOW;
+#endif
 #if CONFIG_RX_AGC
 	case UI_SET_RX_AGC_DMR:
 	case UI_SET_RX_AGC_P25:
@@ -837,6 +841,17 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	}
 #endif
 	switch (id) {
+#if CONFIG_LCD_CLOCK
+	case UI_SET_LCD_CLOCK:
+		if (value != 0 && value != 1) return false;
+		if (board.display == NULL || board.display->set_clock_slow == NULL) return false;
+		st = settings_begin();
+		st->net_flags = (uint8_t)((st->net_flags & ~SETTINGS_NET_LCD_CLOCK_MASK) |
+					(value ? SETTINGS_NET_LCD_CLOCK_SLOW : 0));
+		settings_end(hal_millis());
+		board.display->set_clock_slow(value != 0);
+		return true;
+#endif
 #if CONFIG_RX_AGC
 	case UI_SET_RX_AGC_DMR:
 	case UI_SET_RX_AGC_P25:

@@ -3293,6 +3293,7 @@
  "editor.keys.fn.say_status": "Say status",
  "editor.keys.fn.ysf_dgid_up": "DG-ID up",
  "editor.keys.fn.ysf_dgid_down": "DG-ID down",
+ "editor.keys.fn.lcd_reset": "LCD reset",
  "screen.aes_recovery": "AES recovery options",
  "screen.aes_recovery_keep": "Confirm a verified AES counter",
  "screen.aes_recovery_rekey": "Confirm retirement of used AES keys",

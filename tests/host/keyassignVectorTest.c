@@ -6,7 +6,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "board.h"
 #include "input/keyassign.h"
+
+static void lcd_reset(void) {}
+static const hal_display_t display = { .request_reset = lcd_reset };
+const board_t board = { .display = &display };
 
 static int checks, failures;
 #define CHECK(c, line) do { checks++; if (!(c)) { failures++; printf("FAIL line %d: %s\n", line, #c); } } while (0)

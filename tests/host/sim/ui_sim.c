@@ -556,6 +556,12 @@ static void d_flush_indexed(const void *fb, const uint16_t *pal, uint16_t y0, ui
 	(void)fb; (void)pal; (void)y0; (void)y1;
 }
 static void d_backlight(uint8_t p) { (void)p; }
+#if CONFIG_LCD_CLOCK
+static unsigned lcd_resets;
+static bool lcd_slow;
+static void d_lcd_reset(void) { lcd_resets++; }
+static void d_lcd_clock(bool slow) { lcd_slow = slow; }
+#endif
 static void d_fill_insets(uint16_t c) { (void)c; }
 // The backlight tests' raw hooks (CONFIG_BACKLIGHT_TEST): a 4096-count period at 7324 Hz, three rates
 static uint16_t bl_raw;
@@ -1031,6 +1037,13 @@ static bool sim_p25_default(uint8_t id, int32_t value)
 
 bool ui_svc_setting_set(uint8_t id, int32_t value)
 {
+#if CONFIG_LCD_CLOCK
+	if (id == UI_SET_LCD_CLOCK) {
+		if (board.display == NULL || board.display->set_clock_slow == NULL || (value != 0 && value != 1))
+			return false;
+		board.display->set_clock_slow(value != 0);
+	}
+#endif
 	if ((id == UI_SET_RSSI_VHF || id == UI_SET_RSSI_UHF) && (value < -20 || value > 20))
 		return false;
 	if (id == UI_SET_SCAN_DELAY_MS && (value < 0 || value > (int32_t)RADIO_SCAN_DELAY_MAX_MS))
@@ -3717,6 +3730,12 @@ void ui_svc_next_aes_key(channel_t *c)
 
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
+#if CONFIG_LCD_CLOCK
+	lcd_resets = 0;
+	lcd_slow = false;
+	disp.set_clock_slow = map == SIM_MAP_P ? d_lcd_clock : NULL;
+	disp.request_reset = map == SIM_MAP_P ? d_lcd_reset : NULL;
+#endif
 #if CONFIG_MIC_TEST
 	mic_test_sim_state = MIC_TEST_OFF;
 	memset(&mic_test_sim, 0, sizeof mic_test_sim);
@@ -4329,6 +4348,11 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
 	else if (strcmp(key, "tgmanual") == 0) snprintf(got, sizeof got, "%u", view.dmr.target_manual);	// for now (D2)
 	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
+#if CONFIG_LCD_CLOCK
+	else if (strcmp(key, "lcdresets") == 0) snprintf(got, sizeof got, "%u", lcd_resets);
+	else if (strcmp(key, "lcdslow") == 0) snprintf(got, sizeof got, "%u", lcd_slow);
+	else if (strcmp(key, "lcdclock") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_LCD_CLOCK));
+#endif
 	else if (strcmp(key, "locked") == 0) snprintf(got, sizeof got, "%u", s.locked);
 	else if (strcmp(key, "knob") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_HOME));
 	else if (strcmp(key, "knobjob") == 0) snprintf(got, sizeof got, "%u", ui_st.knob);	// the knob's job now

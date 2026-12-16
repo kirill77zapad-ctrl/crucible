@@ -840,7 +840,15 @@ keyassignNoSatTest: $(CORE)/input/input_forward.c $(CORE)/input/input_forward.h 
 TESTS   += keyassignVectorTest
 keyassignVectorTest: keyassignVectorTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h ../vectors/key-assign.txt
 	$(CC) $(CFLAGS) $(CORE_HAL) -Wshadow -DCONFIG_DMR=1 -DCONFIG_YSF=1 -DCONFIG_SATELLITE_TLE=1 -DCONFIG_FM_TX_TONES=1 \
-		-DCONFIG_VOICE_PROMPTS=1 -o $@ keyassignVectorTest.c $(CORE)/input/keyassign.c
+		-DCONFIG_VOICE_PROMPTS=1 -DCONFIG_LCD_CLOCK=1 -o $@ keyassignVectorTest.c $(CORE)/input/keyassign.c
+
+TESTS   += keyassignLcdTest
+keyassignLcdTest: keyassignLcdTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_LCD_CLOCK=1 -o $@ keyassignLcdTest.c $(CORE)/input/keyassign.c
+
+TESTS   += keyassignNoLcdTest
+keyassignNoLcdTest: keyassignLcdTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_LCD_CLOCK=1 -DNO_LCD -o $@ keyassignLcdTest.c $(CORE)/input/keyassign.c
 
 # The rotary encoder's quadrature decoder (drivers/input/quadrature), shared by the boards
 quadratureTest: quadratureTest.c $(ROOT)/drivers/input/quadrature/quadrature.c $(ROOT)/drivers/input/quadrature/quadrature.h
@@ -908,8 +916,9 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
+run: uiFlowTestLcd
 run-core: radioCoreTest radioCorePaLevelTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
-          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest
+          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
 	./afskTonegenTest
@@ -957,6 +966,9 @@ run-core: radioCoreTest radioCorePaLevelTest radioCoreTestNoVfoDmr radioCoreTest
 	./keyassignTest
 	./keyassignNoSatTest
 	./keyassignVectorTest
+	./keyassignLcdTest
+	./keyassignNoLcdTest
+	./uiFlowTestLcd
 	./volumePotTest
 	./powerSwitchTest
 	./powerKeyTest
@@ -1224,6 +1236,10 @@ uiFlowTestNoSignalMeter: uiFlowTest.c $(UIDEPS)
 uiFlowTestNoPowerMenu: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_TX_POWER_MENU=0 -o $@ uiFlowTest.c $(UIAPP) -lz
 
+
+TESTS   += uiFlowTestLcd
+uiFlowTestLcd: uiFlowTest.c $(UIDEPS)
+	$(CC) $(UIFLAGS) -DCONFIG_LCD_CLOCK=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 uiFlowTest: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_MIC_AUTO=1 -o $@ uiFlowTest.c $(UIAPP) -lz

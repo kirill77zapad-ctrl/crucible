@@ -782,6 +782,7 @@ typedef enum {
 	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
 	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK). Appended
 	UI_SET_HANDSET_SPK,
+	UI_SET_LCD_CLOCK,	// display-only clock, offered by the board (CONFIG_LCD_CLOCK)
 	UI_SET_COUNT
 } ui_setting_t;
 _Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");

@@ -24,6 +24,7 @@
 #include "ui/i18n.h"
 #include "ui/gfx.h"
 #include "config.h"
+#include "input/keyassign.h"
 #include "ui/ui_signal.h"
 #include "ui/ui_nav.h"
 #include "dsp/tx_level.h"
@@ -6186,6 +6187,39 @@ static const flow_t flows_tsq[] = {
 
 int main(int argc, char **argv)
 {
+#if CONFIG_LCD_CLOCK
+	const sim_geom_t *lcd_g = sim_geom_find("128x64");
+	const flow_t lcd_flows[] = {
+		{ "LCD reset is unassigned", "", "bsk1", "lcdresets=0", 1, false },
+		{ "LCD reset on P3", "keyfn:0,39", "bsk1", "lcdresets=1", 1, false },
+		{ "LCD reset remapped to P4", "keyfn:0,0 keyfn:2,39", "bsk1 bsk2", "lcdresets=1", 2, false },
+		{ "LCD reset on P1", "keyfn:14,39", "p1", "lcdresets=1", 1, false },
+		{ "LCD reset on P2 hold", "keyfn:17,39", "long:p2", "lcdresets=1", 1, false },
+	};
+	for (size_t i = 0; i < sizeof lcd_flows / sizeof lcd_flows[0]; i++)
+		run_flow(&lcd_flows[i], lcd_g, SIM_MAP_P, "P MD-9600 panel");
+	sim_reset(lcd_g, SIM_MAP_P);
+	bool offered = false;
+	for (uint8_t i = 0; i < ui_set_item_count(1); i++) {
+		const char *synonyms;
+		const char *name = ui_set_item_name(1, i, true, &synonyms);
+		if (name != NULL && strcmp(name, "LCD clock") == 0) offered = true;
+	}
+	if (!offered) fails++;
+	if (ui_svc_setting_get(UI_SET_LCD_CLOCK) != 0 || !ui_svc_setting_set(UI_SET_LCD_CLOCK, 1) ||
+	    ui_svc_setting_get(UI_SET_LCD_CLOCK) != 1 || !ui_svc_setting_set(UI_SET_LCD_CLOCK, 0) ||
+	    ui_svc_setting_get(UI_SET_LCD_CLOCK) != 0 || ui_svc_setting_set(UI_SET_LCD_CLOCK, 2)) fails++;
+	sim_reset(lcd_g, SIM_MAP_M);
+	for (uint8_t i = 0; i < ui_set_item_count(1); i++) {
+		const char *synonyms;
+		const char *name = ui_set_item_name(1, i, true, &synonyms);
+		if (name != NULL && strcmp(name, "LCD clock") == 0) fails++;
+	}
+	if (ui_svc_setting_set(UI_SET_LCD_CLOCK, 1) || ui_svc_key_offered(UI_SET_KEY_FIRST, KEYFN_LCD_RESET)) fails++;
+	printf(fails ? "# FAILED uiFlowTestLcd: %d\n" : "# PASSED uiFlowTestLcd\n", fails);
+	return fails != 0;
+#endif
+
 	(void)argc;
 	(void)argv;
 #if CONFIG_SQL_TONE_HOLD

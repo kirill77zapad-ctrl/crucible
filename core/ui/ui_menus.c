@@ -8596,6 +8596,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_YSF
 	KEYFN_YSF_DGID_UP, KEYFN_YSF_DGID_DOWN,
 #endif
+#if CONFIG_LCD_CLOCK
+	KEYFN_LCD_RESET,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_MONITOR_HOLD, "Monitor (hold)"),
@@ -8639,6 +8642,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_YSF
 	TRN(KEYFN_VALUE_YSF_DGID_UP, "DG-ID up"), TRN(KEYFN_VALUE_YSF_DGID_DOWN, "DG-ID down"),
 #endif
+#if CONFIG_LCD_CLOCK
+	TRN(KEYFN_VALUE_LCD_RESET, "LCD reset"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -8673,6 +8679,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #endif
 #if CONFIG_YSF
 	KEYFN_YSF_DGID_UP, KEYFN_YSF_DGID_DOWN,
+#endif
+#if CONFIG_LCD_CLOCK
+	KEYFN_LCD_RESET,
 #endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -8714,6 +8723,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 #if CONFIG_YSF
 	TRN(KEYFN_VALUE_YSF_DGID_UP, "DG-ID up"), TRN(KEYFN_VALUE_YSF_DGID_DOWN, "DG-ID down"),
+#endif
+#if CONFIG_LCD_CLOCK
+	TRN(KEYFN_VALUE_LCD_RESET, "LCD reset"),
 #endif
 };
 #endif
@@ -8922,6 +8934,10 @@ static const tr_id_t n_scan_display[] = {
 static const int16_t v_menu_style[] = { 0, 1 };
 static const tr_id_t n_menu_style[] = { TRN(MENU_STYLE_VALUE_GRID, "Grid"), TRN(MENU_STYLE_VALUE_LIST, "List") };
 #endif
+#if CONFIG_LCD_CLOCK
+static const int16_t v_lcd_clock[] = { 0, 1 };
+static const tr_id_t n_lcd_clock[] = { TRN(LCD_CLOCK_18, "18 MHz"), TRN(LCD_CLOCK_45, "4.5 MHz") };
+#endif
 static const set_item_t s_display[] = {
 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
@@ -8946,6 +8962,9 @@ static const set_item_t s_display[] = {
 #if CONFIG_SCAN
 	LIST(TRN(SET_LABEL_SCAN_DISPLAY, "Scan display"), "scanning last caller", UI_SET_SCAN_DISPLAY, v_scan_display,
 		n_scan_display),
+#endif
+#if CONFIG_LCD_CLOCK
+	LIST(TRN(SET_LABEL_LCD_CLOCK, "LCD clock"), "display speed", UI_SET_LCD_CLOCK, v_lcd_clock, n_lcd_clock),
 #endif
 #if CONFIG_LANG_ANY	// with English alone there is nothing to pick
 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
@@ -9503,6 +9522,10 @@ static uint16_t hwopt_visible(void)
 // shown disabled
 static bool set_hidden(const set_item_t *s)
 {
+#if CONFIG_LCD_CLOCK
+	if (s->id == UI_SET_LCD_CLOCK)
+		return board.display == NULL || board.display->set_clock_slow == NULL;
+#endif
 #if CONFIG_GPS && CONFIG_BEEP
 	if (s->type == ST_TOGGLE && s->id == UI_SET_GPS_FIX_BEEP)
 		return !board_has_gps();

@@ -18,16 +18,42 @@
 #define BL_DIM_MAX	49u
 
 static bool ready;
+#if CONFIG_LCD_CLOCK
+static bool reset_pending;
+static bool slow;
+static uint32_t saved_cr1;
+
+static void set_clock_slow(bool on) { slow = on; }
+
+static void clock_config(uint32_t cr1)
+{
+	SPI2->CR1 &= ~SPI_CR1_SPE;
+	SPI2->CR1 = cr1 & ~SPI_CR1_SPE;
+	SPI2->CR1 = cr1;
+}
+
+static void request_reset(void) { reset_pending = true; }
+#endif
 
 static void bus_begin(void)
 {
 	md9600_spi2_lock();
+#if CONFIG_LCD_CLOCK
+	if (slow) {
+		saved_cr1 = SPI2->CR1;
+		clock_config((saved_cr1 & ~SPI_CR1_BR) | SPI_CR1_BR_1); // PCLK1 36 MHz / 8 = 4.5 MHz
+	}
+#endif
 	PIN_WRITE(PIN_LCD_CS, false);
 }
 
 static void bus_end(void)
 {
 	PIN_WRITE(PIN_LCD_CS, true);
+#if CONFIG_LCD_CLOCK
+	if (slow)
+		clock_config(saved_cr1);
+#endif
 	md9600_spi2_unlock();
 }
 
@@ -116,6 +142,12 @@ static void flush(const void *fb, uint16_t y0, uint16_t y1)
 	if (!ready || fb == NULL) {
 		return;
 	}
+#if CONFIG_LCD_CLOCK
+	if (reset_pending && y0 == 0) {
+		reset_pending = false;
+		st7567_init(&panel);
+	}
+#endif
 	st7567_write_rows(&panel, (const uint8_t *)fb, y0, y1);
 }
 
@@ -153,6 +185,10 @@ const hal_display_t md9600_display = {
 	.init = init,
 	.flush = flush,
 	.set_backlight = set_backlight,
+#if CONFIG_LCD_CLOCK
+	.request_reset = request_reset,
+	.set_clock_slow = set_clock_slow,
+#endif
 	.backlight_ramp_ms = MD9600_BACKLIGHT_RAMP_MS,
 	.set_backlight_step = set_backlight_step,
 };
