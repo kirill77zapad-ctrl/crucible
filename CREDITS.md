@@ -11,6 +11,7 @@ wrote it, and this page names each project Crucible builds on or takes code from
 
 | Project | Authors | License | What Crucible uses |
 |---|---|---|---|
+| [RadioFoundry `be669c043`](https://github.com/RadioFoundry/RadioFoundry/commit/be669c043ef70b2e5f31091d0472df997479b223) | Adrian Grzeca, as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | The extended WIRES-X status and connect/disconnect field offsets, adapted to accept either reply separator and report an unconfirmed link when the status code is unknown. |
 | [RadioFoundry #1830](https://github.com/radiofoundry/radiofoundry/pull/1830) | Spencer Fowler N4NQV (sfowlr), as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | The frequency-specific MD-9600 PA ramp floor and uncalibrated-power TX refusal, with tests, docs and translations, from `c392c9f7ebf017377ede884d82f247d58cc20690`, adapted to Crucible's five power steps and power tuning. |
 | [RadioFoundry #1790](https://github.com/RadioFoundry/RadioFoundry/pull/1790) | Spencer Fowler N4NQV (sfowlr), as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | CPS rejects incomplete headers at the stall timeout, from `dc2b52340`. |
 | [DM32-nxdn-p25 `b5a52b9c7`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/b5a52b9c7bae43a1b80dd443ffe2851c57d852f2) | Henri Lavikainen OH6HL | GPL-3.0-or-later ([LICENSE](LICENSE)) | Divert the analog FM microphone during DTMF, adapted to preserve mode-selected routing and share microphone mute with AFSK. |

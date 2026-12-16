@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Rooms (docs/spec/ysf.md 9): the node this YSF channel hears, the room it is in, connect and disconnect,
 // the room list a page at a time, a search. Every command is a short transmission the radio core keys (refused as
 // PTT would be); the node's reply comes in its own time, so the screens show what was asked until it answers.
@@ -20,10 +21,19 @@ WEAK bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text) { (void)cmd
 WEAK void ui_svc_ysf_wx_state(radio_ysf_wx_t *out) { memset(out, 0, sizeof *out); out->asked_cmd = YSF_WX_NONE; }
 WEAK bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out) { (void)i; (void)out; return false; }
 
+enum { WX_DGID, WX_NODE, WX_ROOM, WX_ROOM_ID, WX_CONNECT, WX_DISCONNECT, WX_ROOMS,
+#if CONFIG_CHANNEL_EDIT
+	WX_SEARCH,
+#endif
+	WX_COUNT };
+
 static radio_ysf_wx_t wx;		// the radio's state, read at each draw
 static char body[48];			// the body line of whichever page is drawn (one at a time)
-static uint32_t asked_ms;		// when we last sent a command, 0 none
-static uint32_t asked_serial;		// the reply serial then
+static uint32_t asked_ms;
+static uint32_t asked_serial;
+static uint8_t asked_cmd = YSF_WX_NONE;
+static uint8_t asked_row;
+static bool timeout_shown;
 static uint32_t room_id;		// typed (0 none), kept while the radio runs
 static uint8_t id_len;			// digits typed in the current entry
 static bool id_editing;
@@ -38,19 +48,42 @@ static void wx_read(void)
 	ui_svc_ysf_wx_state(&wx);
 }
 
-// Waiting for the node's answer to what we last asked, and whether it has given up
+static bool asking_list(void)
+{
+	return asked_cmd == YSF_WX_ALL || asked_cmd == YSF_WX_SEARCH;
+}
+
+static bool pending(void)
+{
+	if (asked_cmd == YSF_WX_NONE)
+		return false;
+	if (asking_list())
+		return wx.list_serial == asked_serial || wx.search != (asked_cmd == YSF_WX_SEARCH);
+	return wx.status_serial == asked_serial;
+}
+
 static bool waiting(void)
 {
-	return asked_ms != 0 && wx.serial == asked_serial && ui_st.now_ms - asked_ms < WX_WAIT_MS;
+	return pending() && ui_st.now_ms - asked_ms < WX_WAIT_MS;
 }
 
 static bool no_answer(void)
 {
-	return asked_ms != 0 && wx.serial == asked_serial && ui_st.now_ms - asked_ms >= WX_WAIT_MS;
+	return pending() && ui_st.now_ms - asked_ms >= WX_WAIT_MS;
 }
 
-// Send cmd; a toast says what was sent, or why not (not on a YSF channel). The radio core may still refuse it as it
-// refuses PTT: Home's refusal line and the TX deny beep say so
+void ui_rooms_tick(void)
+{
+	uint32_t serial = wx.serial;
+	wx_read();
+	bool timeout = no_answer();
+	if (wx.serial != serial || timeout != timeout_shown)
+		ui_dirty();
+	timeout_shown = timeout;
+}
+
+// The selected action reports progress. The radio core may refuse it as it refuses PTT: Home's refusal
+// line and the TX deny beep say so.
 static bool send(uint8_t cmd, uint32_t arg, const char *text)
 {
 	wx_read();
@@ -58,19 +91,16 @@ static bool send(uint8_t cmd, uint32_t arg, const char *text)
 		ui_toast(TR(WX_TOAST_YSF_ONLY, "Rooms: on a YSF channel"));
 		return false;
 	}
-	asked_ms = ui_st.now_ms != 0 ? ui_st.now_ms : 1;
-	asked_serial = wx.serial;
+	asked_ms = ui_st.now_ms;
+	timeout_shown = false;
+	asked_cmd = cmd;
+	asked_row = asked_cmd == YSF_WX_ALL ? WX_ROOMS : (uint8_t)ui_frame()->focus;
+	asked_serial = asking_list() ? wx.list_serial : wx.status_serial;
 	ui_dirty();
 	return true;
 }
 
 // ── The Rooms page ──
-enum { WX_DGID, WX_NODE, WX_ROOM, WX_ROOM_ID, WX_CONNECT, WX_DISCONNECT, WX_ROOMS,
-#if CONFIG_CHANNEL_EDIT
-	WX_SEARCH,
-#endif
-	WX_COUNT };
-
 static uint16_t wx_count(void)
 {
 	wx_read();
@@ -79,9 +109,9 @@ static uint16_t wx_count(void)
 
 static void wx_item(uint16_t i, ui_item_t *it)
 {
-	static const tr_id_t labels[WX_COUNT] = { TRX(QUICK_LABEL_DGID, "DG-ID"), TRN(WX_LABEL_NODE, "Node"), TRN(WX_LABEL_ROOM, "Room"),
+	static const tr_id_t labels[WX_COUNT] = { TRX(QUICK_LABEL_DGID, "DG-ID"), TRN(WX_LABEL_NODE, "Node"), TRN(WX_LABEL_CURRENT_ROOM, "Current room"),
 		TRN(WX_LABEL_ROOM_ID, "Room ID"), TRN(WX_ROW_CONNECT, "Connect"), TRN(WX_ROW_DISCONNECT, "Disconnect"),
-		TRN(WX_ROW_ROOMS, "Rooms"),
+		TRN(WX_ROW_ROOM_LIST, "Room list"),
 #if CONFIG_CHANNEL_EDIT
 		TRN(WX_ROW_SEARCH, "Search"),
 #endif
@@ -90,6 +120,8 @@ static void wx_item(uint16_t i, ui_item_t *it)
 
 	str_copy(it->label, sizeof it->label, tr(labels[i]));
 	sb_init(&b, it->value, sizeof it->value);
+	if (i == asked_row && pending())
+		return;	// the body's full width keeps the selected label and the feedback readable
 	switch (i) {
 	case WX_DGID:
 		sb_u32(&b, dg_editing ? dg_edit : ui_view()->ysf.tx_dgid, 2);
@@ -99,19 +131,13 @@ static void wx_item(uint16_t i, ui_item_t *it)
 		}
 		break;
 	case WX_NODE:
-		if (waiting() && (wx.asked_cmd == YSF_WX_DX || wx.asked_cmd == YSF_WX_CONNECT ||
-				  wx.asked_cmd == YSF_WX_DISCONNECT))
-			sb_str(&b, TR(WX_VALUE_WAITING, "Waiting..."));
-		else if (no_answer())
-			sb_str(&b, TR(WX_VALUE_NO_ANSWER, "No answer"));
-		else if (wx.serial == 0)
-			sb_str(&b, "-");	// not asked yet
-		else
-			sb_str(&b, wx.node_name[0] ? wx.node_name : wx.node_call);
+		sb_str(&b, wx.node_name[0] ? wx.node_name : wx.node_call[0] ? wx.node_call : "-");
 		break;
 	case WX_ROOM:
-		if (wx.serial == 0)
+		if (!wx.node_call[0] && !wx.node_name[0])
 			sb_str(&b, "-");
+		else if (!wx.link_known)
+			sb_str(&b, TR(WX_VALUE_LINK_UNKNOWN, "Unknown"));
 		else if (!wx.connected)
 			sb_str(&b, TR(VALUE_NONE, "None"));
 		else
@@ -252,11 +278,18 @@ static const char *wx_body(void)
 {
 	sbuf_t b;
 
-	if (!wx.serial || !wx.node_call[0])
-		return NULL;	// the node's callsign once it answered, else no line
 	sb_init(&b, body, sizeof body);
-	sb_str(&b, TR(WX_BODY_NODE, "Node: "));
-	sb_str(&b, wx.node_call);
+	if (ui_frame()->focus == asked_row && pending()) {
+		sb_str(&b, waiting() ? TR(WX_VALUE_WAITING, "Waiting...") : TR(WX_VALUE_NO_ANSWER, "No answer"));
+	} else if (!wx.node_call[0]) {
+		return NULL;
+	} else if (ui_frame()->focus == WX_ROOM && !wx.link_known && (wx.room_name[0] || wx.room_id[0])) {
+		sb_str(&b, TR(WX_BODY_ROOM_REPORTED, "Reported room: "));
+		sb_str(&b, wx.room_name[0] ? wx.room_name : wx.room_id);
+	} else {
+		sb_str(&b, TR(WX_BODY_NODE, "Node: "));
+		sb_str(&b, wx.node_call);
+	}
 	return body;
 }
 
@@ -282,8 +315,8 @@ static bool more(void)
 static uint16_t rooms_count(void)
 {
 	wx_read();
-	if (waiting() && (wx.asked_cmd == YSF_WX_ALL || wx.asked_cmd == YSF_WX_SEARCH))
-		return 0;	// the body says so
+	if (asking_list() && pending())
+		return 0;	// an earlier page cannot fill a request that did not get an answer
 	return (uint16_t)(wx.rooms + (more() ? 1 : 0));
 }
 
@@ -311,7 +344,9 @@ static void rooms_select(uint16_t i, bool hold)
 	ysf_wx_room_t r;
 
 	(void)hold;
-	if (i >= wx.rooms) {
+	if (i >= rooms_count())
+		return;
+	if (i == wx.rooms) {
 		send(YSF_WX_ALL, (uint32_t)wx.rooms_first + wx.rooms, NULL);
 		return;
 	}
@@ -320,8 +355,10 @@ static void rooms_select(uint16_t i, bool hold)
 	room_id = 0;
 	for (const char *p = r.id; *p >= '0' && *p <= '9'; p++)
 		room_id = room_id * 10u + (uint32_t)(*p - '0');
-	if (room_id && send(YSF_WX_CONNECT, room_id, NULL))
-		ui_pop();	// back on the page: Node and Room show the answer
+	if (room_id && send(YSF_WX_CONNECT, room_id, NULL)) {
+		asked_row = WX_ROOMS;
+		ui_pop();	// back on the page: Current room shows the answer
+	}
 }
 
 static const char *rooms_body(void)
@@ -329,9 +366,9 @@ static const char *rooms_body(void)
 	sbuf_t b;
 
 	sb_init(&b, body, sizeof body);
-	if (waiting())
+	if (asking_list() && waiting())
 		sb_str(&b, TR(WX_BODY_WAITING, "Waiting for the node..."));
-	else if (no_answer())
+	else if (asking_list() && no_answer())
 		sb_str(&b, TR(WX_VALUE_NO_ANSWER, "No answer"));
 	else if (!wx.rooms)
 		sb_str(&b, wx.search ? TR(WX_BODY_NOTHING_FOUND, "Nothing found") : TR(WX_BODY_NO_LIST, "No list yet"));
@@ -346,7 +383,7 @@ static const char *rooms_body(void)
 }
 
 const ui_scr_def_t ui_room_list_screen = {
-	.name = "room-list", .flags = SF_LIST | SF_FIELD, .prefix = TRN(WX_TITLE_ROOMS, "Rooms"),
+	.name = "room-list", .flags = SF_LIST | SF_FIELD, .prefix = TRN(WX_ROW_ROOM_LIST, "Room list"),
 	.hint = TRN(HINT_OK_CONNECT_BACK, "OK connect  Back"),
 	.count = rooms_count, .item = rooms_item, .select = rooms_select, .body = rooms_body,
 };
@@ -358,6 +395,7 @@ void ui_rooms_open(void)
 		ui_toast(TR(WX_TOAST_YSF_ONLY, "Rooms: on a YSF channel"));
 		return;
 	}
+	asked_cmd = YSF_WX_NONE;
 	ui_push(SCR_ROOMS, 0);
 }
 #endif	// CONFIG_YSF

@@ -187,6 +187,7 @@ typedef struct {
 #if CONFIG_YSF
 // Rooms (ui_rooms.c): open its page, or say it needs a YSF channel
 void ui_rooms_open(void);
+void ui_rooms_tick(void);
 #endif
 #if CONFIG_CHANNEL_EDIT
 // Text entry for another screen's field: target holds max characters; done runs once the text is kept

@@ -546,21 +546,26 @@ before the sum:
 ### 9.3 Replies
 
 The end is the last 0x03 followed by the byte sum of everything before that sum (the sum may itself be 0x03, and
-frames are padded past it). A reply with a frame lost is dropped whole. Parsed as its bytes come (`core/ysf/ysf_wx.c`),
-with no buffer for a whole list:
+frames are padded past it). The decoder checks the communications frame order and payload CRCs. Without a header it
+can start only at block 0, FN 0, with both addressing CRCs valid. It then needs all communications frames and a
+matching terminator. A missing or bad communications frame drops the entire reply. A list is published only after
+the message checksum and all claimed rows pass. Bytes are parsed as they arrive (`core/ysf/ysf_wx.c`).
 
-| Reply | Bytes 1-4 | Fields |
+| Reply | Bytes 1–3 | Fields |
 |---|---|---|
-| Status, connect, disconnect | `5D 51 5F 26` (status), `5D 41 5F 26` (connect and disconnect) | [5..9] the node's ID, [10..19] its callsign, [20..33] its name, [34..35] its status: `13` in a room (`15` from a YSFGateway before May 2025), `10` offline or a connect that failed, `11` busy, `12` not in a room, [36..40] the room's ID, [41..56] its name |
-| Room list, search | `5D 46 5F 26` | [5] `0` for a search's result; [7..11] the node's ID, [12..21] its callsign; a list: [22..24] rooms on the page, [25..27] in all; a search: [23..24] the matches; from [29], 50 bytes a room: [1..5] its ID, [6..21] its name, [22..24] its users |
+| Status, connect, disconnect | `5D 51 5F` (status), `5D 41 5F` (connect and disconnect) | [5..9] the node's ID, [10..19] its callsign, [20..33] its name, [34..35] its status: `13` in a room (`15` from a YSFGateway before May 2025), `10` offline or a connect that failed, `11` busy, `12` not in a room, [36..40] the room's ID, [41..56] its name |
+| Extended status, connect, disconnect | `5D 52 5F` (status), `5D 42 5F` (connect and disconnect) | Same fields 18 bytes later. `15` indicates a room, `12` indicates disconnection. A node can send `05` with a room ID and name. The link state remains unknown and the room is shown as reported |
+| Room list, search | `5D 46 5F` | [5] `0` for a search's result; [7..11] the node's ID, [12..21] its callsign; a list: [22..24] rooms on the page, [25..27] in all; a search: [23..24] the matches; from [29], 50 bytes a room: [1..5] its ID, [6..21] its name, [22..24] its users |
+
+Byte 4 is `25` or `26` in replies.
 
 ### 9.4 On the radio
 
 | Item | Rule |
 |---|---|
 | Where | Tools > Rooms ([ui.md](ui.md) 2.7), # on Home and quick settings tile 3 on a YSF channel (Tone's place: YSF has no tones), a key set to Rooms (`KEYFN_YSF_ROOMS`). Off a YSF channel: "Rooms: on a YSF channel" |
-| The page | DG-ID (as quick settings tile 8: OK, two digits, OK sets both ways; BACK leaves it), Node (OK asks for the status), Room, Room ID (digits type it anywhere on the page, kept while the radio runs), Connect, Disconnect, Rooms (the list, 20 a page), Search (text entry) |
-| Waiting | Until the node answers what was asked: "Waiting..."; "No answer" after 8 s |
+| The page | DG-ID (as quick settings tile 8: OK, two digits, OK sets both ways; BACK leaves it), Node (OK asks for the status), Current room (OK asks for the same status), Room ID (digits type it anywhere on the page, kept while the radio runs), Connect, Disconnect, Room list (20 a page), Search (text entry) |
+| Waiting | The selected action shows "Waiting..." and then "No answer" after 8 s. A status reply does not answer a list request. A new page request clears the previous rows so a missed reply cannot show them under the new page number |
 | State | `radio_ysf_wx`: the last reply's fields, what was asked; `radio_ysf_wx_room`: the page of rooms. The provider's task writes them, the screens read them under a sequence count |
-| Memory | The reply's parser runs in the engine's memory (about 0.7 KB); the published state and page of rooms in the radio core (about 0.6 KB) |
+| Memory | The parser fills scratch rows in the engine. The radio core copies verified rows into the published page under the same sequence count as its metadata |
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Rooms (docs/spec/ysf.md 9): the commands a radio sends the node it hears (a repeater or a gateway linked to a
 // room network), as a short data transmission, and the node's replies. Bytes in, values out: the frames are the
 // call layer's (ysf.h), the keying the radio core's. No RTOS or board call.
@@ -10,7 +11,7 @@
 #include <stdint.h>
 
 // Commands
-enum { YSF_WX_DX, YSF_WX_CONNECT, YSF_WX_DISCONNECT, YSF_WX_ALL, YSF_WX_SEARCH, YSF_WX_NONE = 0xFF };
+enum { YSF_WX_DX, YSF_WX_CONNECT, YSF_WX_DISCONNECT, YSF_WX_ALL, YSF_WX_SEARCH, YSF_WX_LINK_UNKNOWN, YSF_WX_NONE = 0xFF };
 #define YSF_WX_CMD_MAX		40	// a command's bytes, at most
 #define YSF_WX_TEXT_LEN		16	// a search's text
 #define YSF_WX_ROOMS		20	// rooms on one page of a list
@@ -30,9 +31,10 @@ typedef struct {
 typedef struct {
 	uint32_t serial;		// moves at every reply taken
 	uint8_t kind;			// YSF_WX_*: what it answered (DX, CONNECT, DISCONNECT, ALL)
+	bool link_known;		// the status code establishes the link state
 	bool connected;			// the node is in a room
 	char node_id[6], node_call[11], node_name[15];
-	char room_id[6], room_name[17];	// "" when not in a room
+	char room_id[6], room_name[17];	// reported fields, including when the link is unconfirmed
 	bool search;			// the list is a search's result
 	uint8_t rooms;			// rooms on this page
 	uint16_t rooms_total;		// rooms the node knows (a list)
@@ -44,11 +46,13 @@ typedef struct {
 typedef struct {
 	bool on;			// a data transmission is being received
 	bool broken;			// a frame was lost: this reply is dropped
-	uint8_t bn, blk;		// the last block number heard, and the blocks counted (BN has two bits)
+	uint8_t blk, fn, ft;	// current block (BN wraps), next FN and last FN
+	bool complete;		// the current block reached its last frame
+	bool late;		// started at FN 0 without a header: require a terminator
 	uint16_t pos;			// bytes taken so far
 	uint8_t sum, prev;		// their byte sum, the last one
 	uint16_t end;			// where a checked end marker was, + 1; 0 none
-	uint8_t hdr[64];		// the reply's first bytes
+	uint8_t hdr[75];		// the reply's first bytes
 	uint8_t rec[50];		// the room entry being filled
 	ysf_wx_t out;			// what it is being parsed into; it keeps the last reply taken, the room list too
 } ysf_wx_rx_t;

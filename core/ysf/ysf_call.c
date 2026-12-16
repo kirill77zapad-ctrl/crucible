@@ -261,6 +261,7 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 {
 	uint8_t c1[YSF_CSD_BYTES], c2[YSF_CSD_BYTES], ok = 0;
 	bool whole = false;
+	bool opening = !c->active || c->call.dt != YSF_DT_DATA;
 
 	c->stats.data_frames++;
 	if (c->active && (c->call.dt != YSF_DT_DATA || f->fich.fi == YSF_FI_HEADER))
@@ -288,8 +289,15 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 		ysf_wx_rx_begin(&c->wx);
 		return;
 	case YSF_FI_COMMS:
-		if (!c->wx.on)
-			return;		// entered after the header: its first bytes are lost
+		if (!c->wx.on) {
+			// FN 0 of block 0 repeats the addressing. A later start could omit payload.
+			if (!opening || f->fich.fn != 0 || f->fich.bn != 0)
+				return;
+			ysf_wx_rx_begin(&c->wx);
+			c->wx.late = true;
+		}
+		if (f->fich.dgid != c->call.dgid)
+			c->wx.broken = true;
 		ok = (uint8_t)((ysf_csd_get(f->hard, f->soft, 0, &c->rx.work, c1) >= 0) |
 			       (ysf_csd_get(f->hard, f->soft, 1, &c->rx.work, c2) >= 0) << 1);
 		whole = ysf_wx_rx_frame(&c->wx, f->fich.fn, f->fich.bn, f->fich.ft, c1, c2, ok);
@@ -297,6 +305,8 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 			return;
 		break;
 	case YSF_FI_TERM:
+		if (c->wx.late && (f->fich.bn != (c->wx.blk & 3u) || f->fich.dgid != c->call.dgid))
+			c->wx.broken = true;
 		break;
 	default:
 		return;
@@ -341,6 +351,7 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 		on_data(c, f);
 		return;
 	}
+	c->wx.on = false;
 	switch (f->fich.fi) {
 	case YSF_FI_HEADER:
 		// A header inside a call: the old one's terminator was lost

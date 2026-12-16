@@ -724,9 +724,11 @@ static uint16_t reply_end(uint8_t *d, uint16_t n)
 static void send_data(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *d, uint16_t len, int lose_fn)
 {
 	static uint8_t frame[YSF_FRAME_BYTES];
+	static ysf_fec_work_t work;
 	ysf_fich_t f = { .cs = 2, .cm = 1, .dt = YSF_DT_DATA };
 	uint8_t c1[20], c2[20];
 	uint16_t at = 0;
+	uint8_t last_bn = 0;
 	(void)rx;
 
 	for (int part = 0; part < 3; part++) {
@@ -734,21 +736,20 @@ static void send_data(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *d, uin
 
 		do {
 			uint8_t ft = 1;
-			unsigned room = part == 1 ? (blk == 0 ? 260u : 259u) : 0;
-
 			if (part == 1) {
 				unsigned left = len > at ? len - at : 0, first = blk == 0 ? 20u : 19u;
 
 				while (ft < 7 && first + (ft - 1u) * 40u < left)
 					ft++;
-				(void)room;
 			}
 			for (uint8_t fn = 0; fn <= (part == 1 ? ft : 0); fn++) {
 				memset(frame, 0, sizeof frame);
 				f.fi = part == 0 ? YSF_FI_HEADER : part == 1 ? YSF_FI_COMMS : YSF_FI_TERM;
 				f.fn = fn;
 				f.ft = part == 1 ? ft : 0;
-				f.bn = blk & 3;
+				f.bn = part == 2 ? last_bn : blk & 3;
+				if (part == 1)
+					last_bn = f.bn;
 				f.bt = 0;
 				ysf_frame_begin(frame);
 				ysf_fich_put(frame, &f);
@@ -770,8 +771,18 @@ static void send_data(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *d, uin
 						c2[k] = d[at++];
 				}
 				ysf_csd_put(frame, c1, c2);
+				if ((lose_fn == -2 || lose_fn == -3) && part == 0)
+					continue;	// no transmission header
+				if (lose_fn == -3 && part == 1 && blk == 0 && fn == 0)
+					continue;	// the first communications frame was lost too
 				if (part == 1 && fn == lose_fn && blk == 0)
 					memset(frame + 5, 0, 25);	// its FICH lost
+				if (lose_fn == -4 && part == 1 && blk == 0 && fn == 3) {
+					for (uint8_t b = 0; b < 5; b++)
+						memset(frame + (YSF_BLOCK_SYM(b) + 36) / 4, 0, 9);
+					CHECK(ysf_csd_get(frame, NULL, 0, &work, c1) >= 0 &&
+					      ysf_csd_get(frame, NULL, 1, &work, c2) < 0, "only the second payload CRC fails");
+				}
 				for (uint16_t s0 = 0; s0 < YSF_FRAME_SYMS; s0 += 120) {
 					air_chunk_t c = { .sync_at = -1, .nsyms = 120 };
 					uint8_t chunk[30];
@@ -849,10 +860,35 @@ static void testRooms(void)
 		      wx_got.kind, wx_got.connected, wx_got.room_id, wx_got.room_name);
 	}
 
-	// A room list of 20 rooms, in five blocks (BN counts on past its two bits)
+	// A commercial node's extended layout. The observed 05 gives no reliable link state.
+	memmove(d + 23, d + 5, 52);
+	memset(d + 5, ' ', 18);
+	for (unsigned i = 0; i < 2; i++) {
+		d[2] = i == 0 ? 0x52 : 0x42;
+		d[4] = i == 0 ? 0x25 : 0x26;
+		put_text(d + 52, "05", 2);
+		len = reply_end(d, 75);
+		wx_n = 0;
+		send_data(&rx, &fr, d, len, -1);
+		CHECK(wx_n == 1 && !wx_got.link_known && !wx_got.connected &&
+		      wx_got.kind == (i == 0 ? YSF_WX_DX : YSF_WX_LINK_UNKNOWN) && !strcmp(wx_got.node_id, "54321") &&
+		      !strcmp(wx_got.node_name, "NODE-RPT") && !strcmp(wx_got.room_id, "27299") &&
+		      !strcmp(wx_got.room_name, "TEST-ROOM"), "a long status layout with fields");
+	}
+	wx_n = 0;
+	len = reply_end(d, 74);
+	send_data(&rx, &fr, d, len, -1);
+	CHECK(wx_n == 0, "a truncated long status with a valid checksum is refused");
+
+	wx_n = 0;
+	d[4] = 0x27;
+	send_data(&rx, &fr, d, reply_end(d, 75), -1);
+	CHECK(wx_n == 0, "an unknown reply separator is refused");
+
+	// A room list of 20 rooms, in four blocks.
 	memset(d, ' ', sizeof d);
 	d[0] = 0x00;
-	memcpy(d + 1, "\x5D\x46\x5F\x26", 4);
+	memcpy(d + 1, "\x5D\x46\x5F\x25", 4);
 	put_text(d + 5, "21", 2);	// a list ('0' at [5]: a search's result)
 	put_text(d + 7, "54321", 5);
 	put_text(d + 12, "N0RPT", 10);
@@ -880,10 +916,33 @@ static void testRooms(void)
 	      "list: n %u kind %u rooms %u total %u", wx_n, wx_got.kind, wx_got.rooms, wx_got.rooms_total);
 	CHECK(!strcmp(wx_got.room[0].id, "10000") && !strcmp(wx_got.room[19].name, "ROOM-19") && wx_got.room[19].users == 19,
 	      "list: rooms read");
+	// Without the header, FN 0 still identifies a complete data transmission; entry at FN 1 does not.
+	wx_n = 0;
+	send_data(&rx, &fr, d, len, -2);
+	CHECK(wx_n == 1 && wx_got.rooms == 20, "the complete list survives header-only loss");
+	wx_n = 0;
+	send_data(&rx, &fr, d, len, -3);
+	CHECK(wx_n == 0, "late entry without FN 0 cannot publish a page");
+
+	d[len - 1] ^= 1;
+	send_data(&rx, &fr, d, len, -1);
+	CHECK(wx_n == 0, "a bad message checksum cannot publish a page");
+	d[len - 1] ^= 1;
+	uint16_t cut = 29 + 19 * 50;
+	uint8_t saved[2] = { d[cut], d[cut + 1] };
+	send_data(&rx, &fr, d, reply_end(d, cut), -1);
+	CHECK(wx_n == 0, "a checksum-valid list missing a claimed row is refused");
+	memcpy(d + cut, saved, sizeof saved);
+
 	// A frame lost: the reply is dropped, not taken half
 	wx_n = 0;
 	send_data(&rx, &fr, d, len, 3);
 	CHECK(wx_n == 0, "a lost frame drops the reply");
+	send_data(&rx, &fr, d, len, -4);
+	CHECK(wx_n == 0, "a valid FICH with bad payload CRC drops the reply");
+	send_data(&rx, &fr, d, len, -1);
+	CHECK(wx_n == 1 && wx_got.rooms == 20 && !strcmp(wx_got.room[19].name, "ROOM-19"),
+	      "a clean follow-up publishes the full page");
 	// A status reply after the list: the list stays in the parser for the screens (the reply only sets its own fields)
 	memset(d, ' ', sizeof d);
 	d[0] = 0x00;

@@ -88,10 +88,11 @@ typedef struct {
 // Rooms (docs/spec/ysf.md 9): what the node said last, and what was asked of it
 typedef struct {
 	uint32_t serial;		// moves at every reply (ysf_wx_t.serial)
+	uint32_t status_serial, list_serial;	// move independently for each type of reply
 	uint32_t asked;			// moves at every command sent
 	uint8_t asked_cmd;		// YSF_WX_* of the last one, YSF_WX_NONE before any
 	uint8_t kind;			// YSF_WX_* of the last reply
-	bool connected;
+	bool link_known, connected;
 	char node_name[15], node_call[11], room_id[6], room_name[17];
 	bool search;			// the list is a search's result
 	uint8_t rooms;			// on the page held

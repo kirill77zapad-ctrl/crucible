@@ -36,11 +36,13 @@ static radio_ysf_settings_t *vfo_memory;
 static uint32_t vfo_target;
 static radio_ysf_settings_t vfo_active;	// RAM-only edits also use this copy
 // Rooms: the command armed for the next transmission, and the node's last reply as published (the provider's task
-// writes it, any task reads it: wx_seq odd while it writes). The room list itself stays in the engine's parser
-// (ysf_wx_rx_t.out): it goes with the engine, as the page needs the YSF channel anyway
+// writes it, any task reads it: wx_seq odd while it writes). Keep published rows separate from the parser's
+// scratch rows, which may already be receiving another, not yet verified, page.
 static uint8_t wx_buf[YSF_WX_CMD_MAX], wx_len, wx_cmd = YSF_WX_NONE;
 static uint32_t wx_arg;
 static radio_ysf_wx_t wx_state = { .asked_cmd = YSF_WX_NONE };
+static ysf_wx_room_t wx_rooms[YSF_WX_ROOMS];
+static uint16_t wx_requested_first;
 static volatile uint8_t wx_seq;
 // This radio's RID and where it came from: worked out on the radio task only (init, and again at each begin while
 // it is the fallback, which follows the codeplug); other tasks copy it under rid_seq (odd while it is written)
@@ -319,12 +321,23 @@ static void v_wx(const ysf_wx_t *w, void *ctx)
 {
 	(void)ctx;
 	wx_seq++;
+	if (strcmp(wx_state.node_call, w->node_call) != 0)
+		wx_state.rooms = wx_state.rooms_total = 0;
 	if (w->kind == YSF_WX_ALL) {
 		wx_state.search = w->search;
 		wx_state.rooms = w->rooms;
 		wx_state.rooms_total = w->rooms_total;
+		wx_state.rooms_first = wx_requested_first && w->search == (wx_state.asked_cmd == YSF_WX_SEARCH) ?
+			wx_requested_first : 1;
+		if (w->search == (wx_state.asked_cmd == YSF_WX_SEARCH))
+			wx_requested_first = 0;
+		memcpy(wx_rooms, w->room, w->rooms * sizeof wx_rooms[0]);
+		wx_state.list_serial++;
+	} else {
+		wx_state.status_serial++;
 	}
 	// The parser keeps the node and room of the last replies, and drops them when another node answers
+	wx_state.link_known = w->link_known;
 	wx_state.connected = w->connected;
 	memcpy(wx_state.node_name, w->node_name, sizeof wx_state.node_name);
 	memcpy(wx_state.room_id, w->room_id, sizeof wx_state.room_id);
@@ -366,12 +379,10 @@ bool radio_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 	bool ok;
 
 	do {
-		const ysf_engine_t *e = eng;
-
 		s = wx_seq;
-		ok = e != NULL && i < wx_state.rooms;
+		ok = i < wx_state.rooms;
 		if (ok)
-			*out = e->rx.wx.out.room[i];
+			*out = wx_rooms[i];
 	} while ((s & 1) || s != wx_seq);
 	return ok;
 }
@@ -535,7 +546,10 @@ void radio_ysf_end(void)
 	if (eng == NULL)
 		return;
 	wx_seq++;
-	wx_state.rooms = 0;	// the list lived in the engine
+	wx_state.rooms = wx_state.rooms_total = 0;
+	wx_state.node_name[0] = wx_state.node_call[0] = wx_state.room_id[0] = wx_state.room_name[0] = '\0';
+	wx_state.link_known = wx_state.connected = false;
+	wx_requested_first = 0;
 	wx_seq++;
 	ysf_engine_end(eng);
 	path_stop();
@@ -701,8 +715,10 @@ static bool ysf_tx_prepare(void)
 		wx_seq++;
 		wx_state.asked++;
 		wx_state.asked_cmd = cmd;
-		if (cmd == YSF_WX_ALL || cmd == YSF_WX_SEARCH)
-			wx_state.rooms_first = (uint16_t)(cmd == YSF_WX_ALL && wx_arg >= 1 ? wx_arg : 1);
+		if (cmd == YSF_WX_ALL || cmd == YSF_WX_SEARCH) {
+			wx_state.rooms = wx_state.rooms_total = 0;
+			wx_requested_first = (uint16_t)(cmd == YSF_WX_ALL && wx_arg >= 1 && wx_arg <= 999 ? wx_arg : 1);
+		}
 		wx_seq++;
 		return true;
 	}

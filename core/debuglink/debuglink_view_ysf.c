@@ -77,8 +77,8 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 	radio_ysf_wx_t w;
 
 	radio_ysf_wx(&w);
-	dl_text(t, "ysf.wx_asked=%u\nysf.wx_asked_cmd=%u\nysf.wx_serial=%u\nysf.wx_kind=%u\nysf.wx_connected=%u\n",
-		(unsigned)w.asked, w.asked_cmd, (unsigned)w.serial, w.kind, w.connected);
+	dl_text(t, "ysf.wx_asked=%u\nysf.wx_asked_cmd=%u\nysf.wx_serial=%u\nysf.wx_kind=%u\nysf.wx_connected=%u\nysf.wx_link_known=%u\n",
+		(unsigned)w.asked, w.asked_cmd, (unsigned)w.serial, w.kind, w.connected, w.link_known);
 	dl_text(t, "ysf.wx_node=%s\nysf.wx_node_call=%s\nysf.wx_room=%s %s\nysf.wx_rooms=%u\nysf.wx_rooms_total=%u\n",
 		w.node_name, w.node_call, w.room_id, w.room_name, w.rooms, w.rooms_total);
 #if CONFIG_AIR_RX_ADAPT

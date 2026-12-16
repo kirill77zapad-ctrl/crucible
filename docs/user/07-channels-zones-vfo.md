@@ -580,11 +580,11 @@ network): it asks the node where it is, connects it to a room, disconnects it, a
 | Row | What it does |
 |---|---|
 | Node | The node's name. **OK** asks the node; until it answers the row says "Waiting...", and "No answer" after 8 s |
-| Room | The room the node is in, or None. **OK** asks again |
+| Current room | **OK** asks for status and shows "Waiting..." or "No answer" after 8 s. If the node reports a room but its connection state is unknown, the row shows "Unknown" and the reported room is above the list |
 | Room ID | Type a room's 5-digit number with the digit keys (anywhere on the page); **Back** takes a digit back |
 | Connect | Connects the node to the room ID typed |
 | Disconnect | Takes the node out of its room |
-| Rooms | The node's list of rooms, 20 a page: **OK** on a room connects to it, **Next page** asks for the next 20 |
+| Room list | **OK** requests up to 20 rooms and opens the list. Select a room to connect, or **Next page** for more. If the node does not answer, the page shows "No answer" |
 | Search | Type a name or its start: the rooms that match, as a list |
 
 Each command is a short transmission (about half a second) with your callsign and radio ID, refused where PTT would be

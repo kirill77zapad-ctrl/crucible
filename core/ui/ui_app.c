@@ -3836,6 +3836,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	if (ui_app_rssi_graph_open())
 		ui_rssi_tick(v, now_ms);	// the receiver's own view: in dual watch, the side it is on
 #endif
+#if CONFIG_YSF
+	if (stack[sp].scr == SCR_ROOMS || stack[sp].scr == SCR_ROOM_LIST)
+		ui_rooms_tick();
+#endif
 #if CONFIG_P25_PARROT
 	static uint32_t parrot_draw_ms;
 	if (stack[sp].scr == SCR_P25_PARROT) {

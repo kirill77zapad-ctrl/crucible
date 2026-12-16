@@ -78,6 +78,7 @@ uint8_t ysf_wx_command(uint8_t cmd, uint32_t arg, const char *text, uint8_t out[
 // ── Replies (9.3), parsed as their bytes come ──
 #define ROOMS_AT	29		// a list's first room entry
 #define ROOM_LEN	50
+#define BLOCKS_MAX	5		// room for a full page and its final padding
 
 static void text_of(const uint8_t *src, uint8_t n, char *out)
 {
@@ -147,37 +148,35 @@ static void take(ysf_wx_rx_t *r, uint8_t b)
 bool ysf_wx_rx_frame(ysf_wx_rx_t *r, uint8_t fn, uint8_t bn, uint8_t ft, const uint8_t c1[20], const uint8_t c2[20],
 		     uint8_t ok)
 {
-	uint16_t at;
-
-	if (!r->on || fn == 0)
-		return false;		// FN 0 carries the callsigns again
-	// Blocks counted as BN moves on: a reply of five blocks or more wraps it to 0
-	if (bn != r->bn) {
-		r->blk = (uint8_t)(r->blk + ((bn - r->bn) & 3u));
-		r->bn = bn;
-	}
-	// Block 0: FN 1 holds data bytes 0-19 behind the remarks, FN 2 on 40 each (260 in all); each later block starts
-	// its FN 1 with a 0x00 and 19 bytes, then 40 a frame (259)
-	at = r->blk == 0 ? 0 : (uint16_t)(260u + (r->blk - 1u) * 259u);
-	if (fn == 1) {
-		if (!(ok & 2) || r->pos != at) {
+	if (!r->on || r->broken)
+		return false;
+	if (r->complete) {
+		if (r->ft != 7 || r->blk + 1u >= BLOCKS_MAX) {
 			r->broken = true;
-		} else {
-			for (uint8_t i = r->blk ? 1 : 0; i < 20; i++)
-				take(r, c2[i]);
+			return false;
 		}
+		r->complete = false;
+		r->blk++;
+		r->fn = 0;
+	}
+	if (bn != (r->blk & 3u) || fn != r->fn || ft < 1 || fn > ft || (fn != 0 && ft != r->ft) ||
+	    (fn == 0 && r->late && r->blk == 0 && ok != 3) ||
+	    (fn == 1 && (!(ok & 2) || (r->blk && c2[0] != 0))) || (fn >= 2 && ok != 3)) {
+		r->broken = true;
+		return false;
+	}
+	if (fn == 0) {
+		r->ft = ft;	// FN 0 carries addressing, not message bytes
 	} else {
-		at = (uint16_t)(at + (r->blk ? 19u : 20u) + (fn - 2u) * 40u);
-		if ((ok & 3) != 3 || r->pos != at) {
-			r->broken = true;
-		} else {
+		if (fn >= 2)
 			for (uint8_t i = 0; i < 20; i++)
 				take(r, c1[i]);
-			for (uint8_t i = 0; i < 20; i++)
-				take(r, c2[i]);
-		}
+		for (uint8_t i = fn == 1 && r->blk ? 1 : 0; i < 20; i++)
+			take(r, c2[i]);
 	}
-	return fn == ft && ft < 7;
+	r->fn++;
+	r->complete = fn == ft;
+	return r->complete && ft < 7 && !r->late;
 }
 
 bool ysf_wx_rx_end(ysf_wx_rx_t *r)
@@ -189,45 +188,64 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 	if (!r->on)
 		return false;
 	r->on = false;
-	if (r->broken || !r->end)
+	if (r->broken || !r->complete || !r->end)
 		return false;
 	end = r->end - 1u;		// the 0x03
+	if (h[1] != 0x5D || h[3] != 0x5F || (h[4] != 0x25 && h[4] != 0x26))
+		return false;
 	if (is_list(h) && end >= ROOMS_AT) {
 		// The list: [7..11] the node's ID, [12..21] its callsign, [22..24] rooms on the page, [25..27] in all; a
 		// search's result has '0' at [5], '1' at [22] and its count at [23..24]
-		unsigned n, k = 0;
+		bool search = h[5] == '0';
+		unsigned n = search ? num_of(h + 23, 2) : num_of(h + 22, 3);
+		unsigned count_at = search ? 23 : 22;
 		char call[sizeof w->node_call];
+
+		for (unsigned i = count_at; i < 28; i++)
+			if (h[i] < '0' || h[i] > '9')
+				return false;
+		if (n > YSF_WX_ROOMS || end < ROOMS_AT + n * ROOM_LEN)
+			return false;
+		for (unsigned i = 0; i < n; i++)
+			if (strlen(w->room[i].id) != 5 || strspn(w->room[i].id, "0123456789") != 5)
+				return false;
 
 		// A list names its node by callsign only: another node's name and room are not this one's
 		text_of(h + 12, 10, call);
 		if (strcmp(call, w->node_call) != 0) {
 			w->node_name[0] = w->room_id[0] = w->room_name[0] = '\0';
-			w->connected = false;
+			w->link_known = w->connected = false;
 		}
-		w->search = h[5] == '0';
-		n = w->search ? num_of(h + 23, 2) : num_of(h + 22, 3);
-		while (k < n && k < YSF_WX_ROOMS && ROOMS_AT + (k + 1u) * ROOM_LEN <= end)
-			k++;
-		w->rooms = (uint8_t)k;
+		w->search = search;
+		w->rooms = (uint8_t)n;
 		w->rooms_total = (uint16_t)num_of(h + 25, 3);
 		w->kind = YSF_WX_ALL;
 		text_of(h + 7, 5, w->node_id);
 		text_of(h + 12, 10, w->node_call);
 		return true;
 	}
-	if (h[1] != 0x5D || h[3] != 0x5F || (h[2] != 0x51 && h[2] != 0x41) || end < 57)
+	// The two layouts share fields, with an 18-byte prefix on the commercial node's replies.
+	unsigned o;
+	switch (h[2]) {
+	case 0x51: case 0x41: o = 5; break;
+	case 0x52: case 0x42: o = 23; break;
+	default: return false;
+	}
+	if (end < o + 52u)
 		return false;
-	// Status, connect and disconnect: [1..4] the reply code, [5..9] the node's ID, [10..19] its callsign, [20..33]
-	// its name, [34..35] "13" in a room ("15" from a YSFGateway before May 2025; "10" to "12" not), [36..40] the
-	// room's ID, [41..56] its name
-	w->connected = h[34] == '1' && (h[35] == '3' || h[35] == '5');
-	w->kind = h[2] == 0x51 ? YSF_WX_DX : w->connected ? YSF_WX_CONNECT : YSF_WX_DISCONNECT;
-	text_of(h + 5, 5, w->node_id);
-	text_of(h + 10, 10, w->node_call);
-	text_of(h + 20, 14, w->node_name);
-	if (w->connected) {
-		text_of(h + 36, 5, w->room_id);
-		text_of(h + 41, 16, w->room_name);
+
+	const uint8_t *state = h + o + 29;
+	w->connected = state[0] == '1' && (state[1] == '5' || (o == 5 && state[1] == '3'));
+	w->link_known = w->connected ||
+		(state[0] == '1' && (state[1] == '2' || (o == 5 && (state[1] == '0' || state[1] == '1'))));
+	w->kind = (h[2] & 0xF0) == 0x50 ? YSF_WX_DX :
+		!w->link_known ? YSF_WX_LINK_UNKNOWN : w->connected ? YSF_WX_CONNECT : YSF_WX_DISCONNECT;
+	text_of(h + o, 5, w->node_id);
+	text_of(h + o + 5, 10, w->node_call);
+	text_of(h + o + 15, 14, w->node_name);
+	if (w->connected || !w->link_known) {
+		text_of(h + o + 31, 5, w->room_id);
+		text_of(h + o + 36, 16, w->room_name);
 	} else {
 		w->room_id[0] = w->room_name[0] = '\0';
 	}

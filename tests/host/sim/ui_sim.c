@@ -1449,8 +1449,7 @@ bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)
 	view.ysf.voice = voice;
 	return true;
 }
-// Rooms: a command is recorded (wxcmd, wxarg in the results); the node's replies come from the wxdx and wxrooms
-// tokens
+// Rooms: wxcmd and wxarg report the last command, wxasked counts them; wxdx and wxrooms supply replies
 static radio_ysf_wx_t sim_wx = { .asked_cmd = YSF_WX_NONE };
 static ysf_wx_room_t sim_wx_rooms[YSF_WX_ROOMS];
 static int sim_wx_cmd = -1;
@@ -1464,8 +1463,10 @@ bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 	sim_wx_arg = arg;
 	sim_wx.asked++;
 	sim_wx.asked_cmd = cmd;
-	if (cmd == YSF_WX_ALL)
-		sim_wx.rooms_first = (uint16_t)arg;
+	if (cmd == YSF_WX_ALL || cmd == YSF_WX_SEARCH) {
+		sim_wx.rooms = sim_wx.rooms_total = 0;
+		sim_wx.rooms_first = cmd == YSF_WX_ALL ? (uint16_t)arg : 1;
+	}
 	return true;
 }
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out) { *out = sim_wx; }
@@ -4336,6 +4337,7 @@ static bool check(const char *kv, char *err, size_t len)
 #endif
 #if CONFIG_YSF
 	else if (strcmp(key, "wxcmd") == 0) snprintf(got, sizeof got, "%d", sim_wx_cmd);
+	else if (strcmp(key, "wxasked") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_wx.asked);
 	else if (strcmp(key, "dgid") == 0) snprintf(got, sizeof got, "%d", sim_dgid);
 	else if (strcmp(key, "dgchan") == 0) snprintf(got, sizeof got, "%d", sim_dgchan);
 	else if (strcmp(key, "ysfvoice") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ysf.voice);
@@ -5247,8 +5249,10 @@ static bool run_token(char *t, char *err, size_t len)
 #if CONFIG_YSF
 	if (strcmp(t, "wxdx") == 0) {		// the node answers its status: in room 27299 TEST
 		sim_wx.serial++;
+		sim_wx.status_serial++;
 		sim_wx.kind = YSF_WX_DX;
-		sim_wx.connected = true;
+		sim_wx.link_known = arg == NULL;
+		sim_wx.connected = sim_wx.link_known;
 		strcpy(sim_wx.node_name, "NODE");
 		strcpy(sim_wx.node_call, "N0RPT");
 		strcpy(sim_wx.room_id, "27299");
@@ -5260,6 +5264,7 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "wxrooms") == 0 && arg != NULL) {	// the node answers a list of N rooms (of 40)
 		unsigned n = (unsigned)atoi(arg);
 		sim_wx.serial++;
+		sim_wx.list_serial++;
 		sim_wx.kind = YSF_WX_ALL;
 		sim_wx.search = false;
 		sim_wx.rooms = (uint8_t)(n > YSF_WX_ROOMS ? YSF_WX_ROOMS : n);
