@@ -483,6 +483,12 @@ static bool far_on_air(void) { return fair[1].on || far_carrier; }
 
 static void air_deliver(fake_air_t *to, const uint8_t *syms, uint16_t n)
 {
+#if RCT_HRC_AIR
+	if (to == &fair[0]) {
+		hrc_sim_air_rx(syms, n);
+		return;
+	}
+#endif
 	if (far_hz != 0 && to == &fair[0] && hw.rx_hz != far_hz) {
 		return;		// the far radio sends on far_hz; the radio is tuned elsewhere
 	}
@@ -18376,7 +18382,9 @@ static void air_step(void)
 {
 #if RCT_HRC_AIR
 	hrc_sim_step();	// the radio's provider is the HR_C6000 driver; its chunks reach the far radio from there
-	(void)air_step1;	// no fake provider is stepped: its noise would break up what the far radio hears
+	if (fair[1].on) {	// the far radio's transmission; no noise, which would break up what it hears
+		air_step1(1);
+	}
 #else
 	air_step1(0);
 	air_step1(1);
@@ -18442,6 +18450,21 @@ static void hrc_call(const hrc_mode_t *m, const char *after)
 	CHECK(hrc_sim_queued() == 0 && hrc_sim_receives());
 }
 
+// A call from the far radio, received by the radio itself through the chip's correlator records (P25)
+static void hrc_p25_receive(const char *after)
+{
+	radio_p25_stats_t a, b;
+
+	radio_p25_stats(&a);
+	far_call(600);
+	radio_p25_stats(&b);
+	printf("  P25, %s: the radio received %u call(s), %u voice frames, %u bad\n", after,
+	       (unsigned)(b.rx_calls - a.rx_calls), (unsigned)(b.voice - a.voice),
+	       (unsigned)(b.voice_bad - a.voice_bad));
+	// Not one call exactly: the simulated chip flags no sync (hrc_sim_air_rx)
+	CHECK(b.rx_calls > a.rx_calls && b.voice > a.voice && b.voice_bad == a.voice_bad);
+}
+
 static void test_refused_start_modes(void)
 {
 	static const hrc_mode_t modes[] = {
@@ -18484,21 +18507,33 @@ static void test_refused_start_modes(void)
 		run(300);
 		hrc_sim_on_chunk(hrc_to_far);
 		CHECK(hrc_sim_receives());
+		if (m->mode == RADIO_MODE_P25) {
+			hrc_p25_receive("before any start");
+		}
 		hrc_call(m, "first call");
 		for (int how = HRC_SIM_REFUSE_BOARD; how <= HRC_SIM_REFUSE_DURING; how++) {
 			unsigned refusals = hrc_sim_stats()->refusals, starts = m->starts();
 
+			unsigned switched = hrc_sim_stats()->switched;
 			hrc_sim_mark();
 			hrc_sim_refuse((hrc_sim_refuse_t)how);
 			req(RREQ_PTT, 1);
 			CHECK(hrc_sim_stats()->refusals == refusals + 1 && hrc_sim_stats()->queued > 0);
 			CHECK(sm.view.tx_deny == TXDENY_REFUSED);
 			CHECK(hrc_sim_queued() == 0);
+			// Where the start was refused: the synthesizer switched only past the checks before it. On the FM copy
+			// path a suspended session is refused before preparation; P25 has no preparation in the driver, so
+			// there the switch comes first
+			CHECK(hrc_sim_stats()->switched - switched ==
+			      (how == HRC_SIM_REFUSE_DURING || (how == HRC_SIM_REFUSE_ENTRY && m->mode == RADIO_MODE_P25)));
 			req(RREQ_PTT, 0);
 			hrc_sim_resume();
 			run(500);
 			CHECK(sm.view.state != RS_TX && !hw.keyed && !hrc_sim_stats()->active);
 			CHECK(hrc_sim_stats()->sent == 0 && m->starts() == starts && hrc_sim_receives());
+			if (m->mode == RADIO_MODE_P25) {
+				hrc_p25_receive(how_name[how]);
+			}
 			hrc_call(m, how_name[how]);
 		}
 		// Fusion DN and NXDN receive through the FM copy, so their starts go through tx_prepare; P25's don't

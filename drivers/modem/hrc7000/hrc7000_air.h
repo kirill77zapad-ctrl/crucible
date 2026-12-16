@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The HR_C7000 as an air interface provider (hal_air.h) and a receive tap (hal_baseband.h): docs/spec/modem-hrc7000.md
 // 10. While a tap or a session is open it owns the chip in place of the DMR slot engine (halted): the board routes the
 // modem interrupts here and runs hrc7000_air_poll from its modem task, which calls the session's callback.
@@ -81,6 +82,7 @@ enum { HRC7000_AIR_RX, HRC7000_AIR_START, HRC7000_AIR_RUN, HRC7000_AIR_LAST, HRC
 
 // may_alias: it lives in the slot engine's event queue too
 typedef struct hrc7000_air {
+	uint32_t session;	// hrc7000_air_session
 	hrc7000_t *dev;
 	const hrc7000_dmr_ops_t *ops;
 	hrc7000_air_buf_t *buf;
@@ -168,7 +170,11 @@ void hrc7000_air_poll(hrc7000_air_t *a);
 
 bool hrc7000_air_tx_begin(hrc7000_air_t *a);
 // A start refused before it reached tx_begin (the board left the mode): the queue is dropped, as its own refusal does
-void hrc7000_air_tx_refused(hrc7000_air_t *a);
+void hrc7000_air_tx_refused(hrc7000_air_t *a, uint32_t session);
+// The open session's identity, new at each open. A caller that gives up the lock between looking at a session and
+// starting it passes this back: a session closed and opened again meanwhile is left alone
+uint32_t hrc7000_air_session(const hrc7000_air_t *a);
+bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session);
 bool hrc7000_air_tx_queue(hrc7000_air_t *a, const air_tx_chunk_t *c);
 uint8_t hrc7000_air_tx_space(const hrc7000_air_t *a);
 void hrc7000_air_tx_end(hrc7000_air_t *a);

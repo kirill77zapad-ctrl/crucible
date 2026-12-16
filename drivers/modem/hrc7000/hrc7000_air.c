@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The HR_C7000 as an air interface provider and receive tap (see hrc7000_air.h; docs/spec/modem-hrc7000.md 10)
 #include <stddef.h>
 #include <string.h>
@@ -469,6 +470,9 @@ static void sm_out(const air_chunk_t *c, void *ctx)
 	}
 }
 
+// Outlives the sessions' memory, which init clears
+static uint32_t sessions;
+
 bool hrc7000_air_open(hrc7000_air_t *a, const air_profile_t *p, uint32_t fit, air_event_cb_t cb, void *ctx)
 {
 	if (fit == 0 || cb == NULL || a->open || a->tap) {
@@ -482,6 +486,7 @@ bool hrc7000_air_open(hrc7000_air_t *a, const air_profile_t *p, uint32_t fit, ai
 	lock(a);
 	a->p = p;
 	a->cb = cb;
+	a->session = ++sessions;
 	a->cb_ctx = ctx;
 	a->fit = fit;
 	a->ev_head = a->ev_tail = 0;
@@ -635,17 +640,30 @@ static void refused(hrc7000_air_t *a)
 	}
 }
 
-void hrc7000_air_tx_refused(hrc7000_air_t *a)
+uint32_t hrc7000_air_session(const hrc7000_air_t *a)
+{
+	return a->session;
+}
+
+void hrc7000_air_tx_refused(hrc7000_air_t *a, uint32_t session)
 {
 	lock(a);
-	refused(a);
+	if (session == a->session) {	// a late refusal: what is queued now is another session's
+		refused(a);
+	}
 	unlock(a);
 }
 
 bool hrc7000_air_tx_begin(hrc7000_air_t *a)
 {
+	return hrc7000_air_tx_begin_in(a, a->session);
+}
+
+bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session)
+{
 	lock(a);
-	bool ok = a->open && a->tx == HRC7000_AIR_RX && !a->suspended && (a->fit & AIR_FIT_TX) != 0 && txq_count(a) > 0;
+	bool mine = session == a->session;
+	bool ok = mine && a->open && a->tx == HRC7000_AIR_RX && !a->suspended && (a->fit & AIR_FIT_TX) != 0 && txq_count(a) > 0;
 
 	if (ok) {
 		a->copy = false;	// the chip leaves FM: no copy halves while it sends
@@ -670,7 +688,7 @@ bool hrc7000_air_tx_begin(hrc7000_air_t *a)
 		a->underrun = false;
 		a->pa = false;
 		a->tx = HRC7000_AIR_START;
-	} else {
+	} else if (mine) {
 		refused(a);
 	}
 	unlock(a);

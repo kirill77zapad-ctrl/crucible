@@ -64,7 +64,7 @@ after `close`; the board's RF side is already tuned and in its digital mode.
 | `close()` | back to how the board was: FM and DMR work again without a restart |
 | `rx_restart()` | drop what the receiver holds and search again (after a retune) |
 | `tx_queue(chunk)`, `tx_space()` | queue `tx_chunk_syms` symbols; how many chunks the queue takes now |
-| `tx_begin()` | start modulating the oldest queued chunk. At least one chunk is queued and `hal_radio_t.tx()` was called first |
+| `tx_begin()` | start modulating the oldest queued chunk. At least one chunk is queued and `hal_radio_t.tx()` was called first. A refusal drops what was queued for this start, with any pending end; a start refused while another one prepares or transmits, or one from a session since closed, leaves that queue alone |
 | `tx_end()` | no more chunks will come: the newest queued one is the last |
 | `tx_abort()` | stop at once and drop the queue |
 | `now_us()` | the clock of every time stamp here: free running microseconds |

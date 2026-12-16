@@ -1826,12 +1826,12 @@ static void test_refused_start(void)
 	air_tx_chunk_t c = chunk(0x22, 144, 0);
 	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_prepare(AIR));
 	CHECK(!hrc6000_air_tx_prepare(AIR) && !hrc6000_air_tx_begin(AIR));
-	hrc6000_air_tx_refused(AIR);
+	hrc6000_air_tx_refused(AIR, hrc6000_air_session(AIR));
 	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 1);
 	CHECK(hrc6000_air_tx_finish(AIR, fusion_restore));
 	CHECK(hrc6000_air_tx_queue(AIR, &c));
 	CHECK(!hrc6000_air_tx_begin(AIR) && !hrc6000_air_tx_prepare(AIR));
-	hrc6000_air_tx_refused(AIR);
+	hrc6000_air_tx_refused(AIR, hrc6000_air_session(AIR));
 	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 2 && hrc6000_air_tx_active(AIR));
 	hrc6000_air_close(AIR, true);
 
@@ -1839,7 +1839,7 @@ static void test_refused_start(void)
 	open_p25(&p);
 	CHECK(hrc6000_air_tx_queue(AIR, &c));
 	hrc6000_air_suspend(AIR);
-	hrc6000_air_tx_refused(AIR);
+	hrc6000_air_tx_refused(AIR, hrc6000_air_session(AIR));
 	hrc6000_air_rx_restart(AIR);
 	next_call_is_clean();
 
@@ -1850,6 +1850,30 @@ static void test_refused_start(void)
 	CHECK(hrc6000_air_tx_queue(AIR, &c));
 	CHECK(!hrc6000_air_tx_finish(AIR, fusion_restore));
 	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 1);
+	hrc6000_air_close(AIR, true);
+}
+
+// An old session's refusal or start that arrives after the session was closed and another opened and filled
+static void test_delayed_refusal(void)
+{
+	air_profile_t p;
+	open_p25(&p);
+	air_tx_chunk_t c = chunk(0x44, 144, 0);
+	uint32_t old = hrc6000_air_session(AIR);
+	hrc6000_air_close(AIR, true);
+	CHECK(hrc6000_air_open(AIR, &p, on_event, NULL));
+	CHECK(hrc6000_air_session(AIR) != old && hrc6000_air_tx_queue(AIR, &c));
+	hrc6000_air_suspend(AIR);	// the new session is not ready: a refusal of its own would drop its chunk
+	hrc6000_air_tx_refused(AIR, old);
+	CHECK(!hrc6000_air_tx_begin_in(AIR, old));
+	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 1);
+	hrc6000_air_rx_restart(AIR);
+	CHECK(!hrc6000_air_tx_begin_in(AIR, old));	// nor does it start the new session's transmission
+	CHECK(!hrc6000_air_tx_active(AIR) && hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 1);
+	CHECK(hrc6000_air_tx_begin_in(AIR, hrc6000_air_session(AIR)));
+	tick();
+	tick();
+	CHECK(half_is(half_of_slot(2), 0x44));
 	hrc6000_air_close(AIR, true);
 }
 
@@ -1882,6 +1906,7 @@ int main(void)
 	test_fusion_ptt_contention();
 	test_fusion_ptt_refusal();
 	test_refused_start();
+	test_delayed_refusal();
 	test_fusion_watchdog_negative_control();
 	printf("hrc6000AirTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

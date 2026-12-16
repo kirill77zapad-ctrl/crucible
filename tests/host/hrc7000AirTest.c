@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 air interface provider and receive tap (drivers/modem/hrc7000/hrc7000_air.c; docs/spec/modem-hrc7000.md 10)
 // on plain arrays standing in for the modem registers and buffers, with a stub soft modem that records what it is fed:
 // the copy set-up and its undoing, every sample once and in order from the interrupt to the tap and the soft modem,
@@ -635,7 +636,7 @@ static void test_refused_start(void)
 		CHECK(hrc7000_air_tx_queue(A, &old));
 		hrc7000_air_suspend(A);
 		if (board) {
-			hrc7000_air_tx_refused(A);
+			hrc7000_air_tx_refused(A, hrc7000_air_session(A));
 		} else {
 			CHECK(!hrc7000_air_tx_begin(A));
 		}
@@ -648,7 +649,7 @@ static void test_refused_start(void)
 		CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
 		CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_queue(A, &c1) && hrc7000_air_tx_begin(A));
 		CHECK(!hrc7000_air_tx_begin(A));
-		hrc7000_air_tx_refused(A);
+		hrc7000_air_tx_refused(A, hrc7000_air_session(A));
 		CHECK(hrc7000_air_tx_space(A) == 0);	// the last chunk is still queued
 		hrc7000_air_isr_rftx(A);
 		lead();
@@ -663,6 +664,32 @@ static void test_refused_start(void)
 		CHECK(count_ev(AIR_EV_TX_DONE) == 1 && evs[nevs - 1].arg == 0 && count_ev(AIR_EV_TX_UNDERRUN) == 0);
 		hrc7000_air_close(A, true);
 	}
+}
+
+// An old session's refusal or start that arrives after the session was closed and another opened and filled
+static void test_delayed_refusal(void)
+{
+	air_tx_chunk_t c = chunk(4, 144, 0);
+
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+	uint32_t old = hrc7000_air_session(A);
+	hrc7000_air_close(A, true);
+	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+	CHECK(hrc7000_air_session(A) != old && hrc7000_air_tx_queue(A, &c));
+	hrc7000_air_suspend(A);	// the new session is not ready: a refusal of its own would drop its chunk
+	hrc7000_air_tx_refused(A, old);
+	CHECK(!hrc7000_air_tx_begin_in(A, old));
+	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ - 1);
+	hrc7000_air_resume(A);
+	CHECK(!hrc7000_air_tx_begin_in(A, old));	// nor does it start the new session's transmission
+	CHECK(!hrc7000_air_tx_active(A) && hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ - 1);
+	CHECK(hrc7000_air_tx_begin_in(A, hrc7000_air_session(A)));
+	hrc7000_air_isr_rftx(A);
+	lead();
+	slot();
+	CHECK(half_is(0, &c));
+	hrc7000_air_close(A, true);
 }
 
 // A copy request lost for good (modem-hrc7000.md 3.3): the line stays high and no half ever comes. After 200 ms with no
@@ -928,6 +955,7 @@ int main(void)
 	test_underrun_and_end();
 	test_abort_watchdog_suspend();
 	test_refused_start();
+	test_delayed_refusal();
 	test_copy_watchdog();
 	test_open_close_dmr();
 	test_fuzz();

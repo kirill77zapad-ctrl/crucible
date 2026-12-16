@@ -18,6 +18,9 @@ static air_softmodem_t softmodem;
 static hrc_t dev;
 static hrc_sim_refuse_t refuse;
 static bool active, opened;
+static bool synth_rx;		// the one synthesizer on receive
+static uint8_t record[HRC6000_AIR_RAW_BYTES];
+static bool record_due;
 static hrc_sim_stats_t st;
 static air_tx_chunk_t queued[SENT_MAX];
 static void (*on_chunk)(const uint8_t *syms, uint16_t nsyms);
@@ -53,6 +56,10 @@ static bool transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uint8
 	(void)ctx;
 	(void)hdr_len;
 	if ((hdr[0] & 0x80u) != 0) {
+		if (page == 2 && addr == 0x30 && len == HRC6000_AIR_RAW_BYTES && !air.copy) {	// the correlator's record
+			memcpy(rx, record, len);
+			return true;
+		}
 		for (uint16_t i = 0; i < len; i++) {
 			if (page == 2) {	// the FM receive RAM: a ramp
 				uint16_t v = (uint16_t)(copy_next++ & 0x3FFu);
@@ -102,6 +109,8 @@ void hrc_sim_reset(void)
 	half = 0;
 	refuse = HRC_SIM_ACCEPT;
 	active = true;
+	synth_rx = true;
+	record_due = false;
 	opened = false;
 	on_chunk = NULL;
 	memset(&st, 0, sizeof(st));
@@ -144,12 +153,43 @@ void hrc_sim_step(void)
 			copy_half();
 		}
 	}
+	if (record_due) {
+		record_due = false;
+		if (synth_rx && !air.rx_paused && !hrc6000_air_tx_active(&air)) {
+			regs[4][0x82] = 0x01;
+			regs[4][0x51] = 0x00;	// no sync flag: the framer finds the sync in the symbols
+			t_us += 2420;
+			hrc6000_air_isr_sys(&air);
+			t_us -= 2420;
+		}
+	}
 	hrc6000_air_poll(&air);
+}
+
+// The symbols of one slot as the chip's record of them (the plain layout, hrc6000_air.c), read at the next slot. No
+// sync is flagged, so the driver re-arms its correlator now and then and a long call can be heard in two parts
+void hrc_sim_air_rx(const uint8_t *syms, uint16_t nsyms)
+{
+	static const uint8_t layout[][2] = { { 0, 12 }, { 36, 54 }, { 12, 24 }, { 90, 54 } };
+	static const int8_t level[4] = { 7, 20, -7, -20 };	// per dibit: +1, +3, -1, -3
+	unsigned j = 0;
+
+	if (!opened || air.rx_copy || nsyms != HRC6000_AIR_SYMS) {
+		return;
+	}
+	for (unsigned k = 0; k < 4; k++) {
+		for (unsigned i = layout[k][0]; i < (unsigned)layout[k][0] + layout[k][1]; i++, j++) {
+			int v = level[(syms[j / 4] >> (6 - 2 * (j % 4))) & 3u];
+			record[2 * i] = (uint8_t)(v & 0x3F);
+			record[2 * i + 1] = (uint8_t)(v > 14 || v < -14 ? 0x20 : 0x00);
+		}
+	}
+	record_due = true;
 }
 
 bool hrc_sim_receives(void)
 {
-	if (!opened || !active || air.rx_paused || hrc6000_air_tx_active(&air)) {
+	if (!opened || !active || !synth_rx || air.rx_paused || hrc6000_air_tx_active(&air)) {
 		return false;
 	}
 	if (air.rx_copy) {	// the FM copy runs and the soft modem takes its halves
@@ -164,10 +204,19 @@ bool hrc_sim_receives(void)
 
 static uint32_t fit(const air_profile_t *p) { return hrc6000_air_fit_tap(p, dev.chip, &tap); }
 
+// As the glue's air_event: the receiver back at the end of a transmission
+static void sim_event(const air_event_t *ev, void *ctx)
+{
+	if (ev->kind == AIR_EV_TX_DONE) {
+		synth_rx = true;
+	}
+	session_cb(ev, ctx);
+}
+
 static bool sim_open(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
 	session_cb = cb;
-	opened = hrc6000_air_open(&air, p, cb, ctx);
+	opened = hrc6000_air_open(&air, p, sim_event, ctx);
 	idle_byte = p->idle;
 	return opened;
 }
@@ -187,7 +236,24 @@ static void sim_rx_restart(void)
 	}
 }
 
-static void restored(void) { }
+static void restored(void) { synth_rx = true; }
+
+// The board's mode leaves DMR (stm32_hrc_dmr_leave): the glue inactive, the session suspended
+static void leave(void)
+{
+	active = false;
+	hrc6000_air_suspend(&air);
+}
+
+// The synthesizer to TX (the board's tx_prepare). HRC_SIM_REFUSE_DURING: the mode leaves while it does
+static void synth_tx(hrc_sim_refuse_t how)
+{
+	synth_rx = false;
+	st.switched++;
+	if (how == HRC_SIM_REFUSE_DURING) {
+		leave();
+	}
+}
 
 // As air_tx_begin in the STM32F4 glue
 static bool sim_tx_begin(void)
@@ -198,30 +264,29 @@ static bool sim_tx_begin(void)
 	refuse = HRC_SIM_ACCEPT;
 	st.begins++;
 	if (how == HRC_SIM_REFUSE_BOARD) {
-		active = false;
-		hrc6000_air_suspend(&air);
+		leave();
 	} else if (how == HRC_SIM_REFUSE_ENTRY) {
-		hrc6000_air_suspend(&air);
+		hrc6000_air_suspend(&air);	// the glue's own check passes; the driver refuses
 	}
 	if (!active || !opened) {
 		if (opened) {
-			hrc6000_air_tx_refused(&air);
+			hrc6000_air_tx_refused(&air, hrc6000_air_session(&air));
 		}
 		ok = false;
 	} else if (air.rx_copy) {
 		ok = hrc6000_air_tx_prepare(&air);
 		if (ok) {
-			if (how == HRC_SIM_REFUSE_DURING) {
-				hrc6000_air_suspend(&air);	// while the glue waits for the synthesizer
-			}
+			synth_tx(how);
 			ok = hrc6000_air_tx_finish(&air, restored);
 			st.prepared++;
 		}
 	} else {
-		if (how == HRC_SIM_REFUSE_DURING) {
-			hrc6000_air_suspend(&air);
+		uint32_t session = hrc6000_air_session(&air);
+		synth_tx(how);
+		ok = hrc6000_air_tx_begin_in(&air, session);
+		if (!ok) {
+			restored();
 		}
-		ok = hrc6000_air_tx_begin(&air);
 	}
 	st.refusals += !ok;
 	return ok;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR modem glue (dmr_glue.h): the slot engine (drivers/modem/hrc7000/hrc7000_dmr.c) on the SoC's modem
 // interrupts, the DMR PA one-shot on Timer 3, and the deferred event task that calls the DMR stack (docs/spec/dmr-modem.md
 // 6, modem-hrc7000.md 3, hardware-dm32.md 8.5, 8.6).
@@ -635,14 +636,22 @@ HRC_FLASHFUNC static void air_rx_restart(void)
 
 HRC_FLASHFUNC static bool air_tx_begin(void)
 {
+	lock(NULL);
 	if (!active || !air_on) {
 		if (air_on) {
-			hrc7000_air_tx_refused(AIR);
+			hrc7000_air_tx_refused(AIR, hrc7000_air_session(AIR));
 		}
+		unlock(NULL);
 		return false;
 	}
+	uint32_t session = hrc7000_air_session(AIR);
+	unlock(NULL);
 	hrc_audio_pcm_tx_gate();	// the prompt FIFO also feeds the modulator (as tx_begin)
-	return hrc7000_air_tx_begin(AIR);
+	lock(NULL);
+	// A session closed meanwhile, or closed and opened again, is not this start's to begin or to drop
+	bool started = air_on && hrc7000_air_tx_begin_in(AIR, session);
+	unlock(NULL);
+	return started;
 }
 
 HRC_FLASHFUNC static bool air_tx_queue(const air_tx_chunk_t *c) { return air_on && hrc7000_air_tx_queue(AIR, c); }

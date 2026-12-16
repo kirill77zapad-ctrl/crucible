@@ -849,6 +849,9 @@ static void rx_samples(hrc6000_air_t *a)
 	}
 }
 
+// Outlives the sessions' memory, which init clears
+static uint32_t sessions;
+
 bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
 	uint32_t f = hrc6000_air_fit_tap(p, a->dev->chip, a->tap_desc);
@@ -868,6 +871,7 @@ bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t c
 	copy_forget(a);
 	a->p = p;
 	a->cb = cb;
+	a->session = ++sessions;
 	a->cb_ctx = ctx;
 	a->fit = f;
 	a->rx_on = (f & AIR_FIT_RX) != 0 && !copy;
@@ -1084,24 +1088,37 @@ static void refused(hrc6000_air_t *a)
 	}
 }
 
-void hrc6000_air_tx_refused(hrc6000_air_t *a)
+uint32_t hrc6000_air_session(const hrc6000_air_t *a)
+{
+	return a->session;
+}
+
+void hrc6000_air_tx_refused(hrc6000_air_t *a, uint32_t session)
 {
 	lock(a);
-	refused(a);
+	if (session == a->session) {	// a late refusal: what is queued now is another session's
+		refused(a);
+	}
 	unlock(a);
 }
 
-bool hrc6000_air_tx_begin(hrc6000_air_t *a)
+bool hrc6000_air_tx_begin_in(hrc6000_air_t *a, uint32_t session)
 {
 	lock(a);
-	bool ok = !a->tx_preparing && tx_ready(a);
+	bool mine = session == a->session;
+	bool ok = mine && !a->tx_preparing && tx_ready(a);
 	if (ok) {
 		tx_start(a);
-	} else {
+	} else if (mine) {
 		refused(a);
 	}
 	unlock(a);
 	return ok;
+}
+
+bool hrc6000_air_tx_begin(hrc6000_air_t *a)
+{
+	return hrc6000_air_tx_begin_in(a, a->session);
 }
 
 bool hrc6000_air_tx_prepare(hrc6000_air_t *a)

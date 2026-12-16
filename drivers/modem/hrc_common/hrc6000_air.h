@@ -114,6 +114,7 @@ enum { HRC6000_AIR_RX, HRC6000_AIR_START, HRC6000_AIR_RUN, HRC6000_AIR_LAST, HRC
 // may_alias: it lives in the slot engine's event queue too (hrc6000_air_buf_t)
 typedef struct hrc6000_air {
 	hrc_t *dev;
+	uint32_t session;	// hrc6000_air_session
 	const hrc6000_dmr_ops_t *ops;
 	hrc6000_air_buf_t *buf;
 	air_softmodem_t *sm;	// the soft modem's state (memory the board lends), NULL: no FM copy receive
@@ -234,7 +235,11 @@ void hrc6000_air_tap_stop(hrc6000_air_t *a, bool chip);
 bool hrc6000_air_tx_begin(hrc6000_air_t *a);
 // A start refused before it reached tx_begin or tx_prepare (the board left the mode): the queue is dropped, as their
 // own refusals drop it
-void hrc6000_air_tx_refused(hrc6000_air_t *a);
+void hrc6000_air_tx_refused(hrc6000_air_t *a, uint32_t session);
+// The open session's identity, new at each open. A caller that gives up the lock between looking at a session and
+// starting it passes this back: a session closed and opened again meanwhile is left alone
+uint32_t hrc6000_air_session(const hrc6000_air_t *a);
+bool hrc6000_air_tx_begin_in(hrc6000_air_t *a, uint32_t session);
 // For FM copy RX on a single synthesizer: discard obsolete samples before tuning. The board can then settle
 // unlocked. After checking the session is still current, finish starts TX or calls restore before rearming RX.
 bool hrc6000_air_tx_prepare(hrc6000_air_t *a);

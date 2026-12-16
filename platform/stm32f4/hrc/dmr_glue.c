@@ -1083,7 +1083,7 @@ static bool air_tx_begin(void)
 	lock(NULL);
 	if (!active || !air_on) {
 		if (air_on) {
-			hrc6000_air_tx_refused(AIR);
+			hrc6000_air_tx_refused(AIR, hrc6000_air_session(AIR));
 		}
 		unlock(NULL);
 		return false;
@@ -1107,14 +1107,19 @@ static bool air_tx_begin(void)
 		unlock(NULL);
 		return started;
 	}
+	uint32_t session = hrc6000_air_session(AIR);
 	unlock(NULL);
 
 	tx_rf_due = true;
 	stm32_hrc_dmr_tx_prepare();
-	bool started = hrc6000_air_tx_begin(AIR);
-	if (!started) {
+	lock(NULL);
+	// A session closed meanwhile, or closed and opened again, is not this start's to begin or to drop
+	bool started = air_on && hrc6000_air_tx_begin_in(AIR, session);
+	// The receiver back, unless a newer session's transmission has the synthesizer
+	if (!started && !(air_on && (hrc6000_air_tx_active(AIR) || AIR->tx_preparing))) {
 		air_tx_done();
 	}
+	unlock(NULL);
 	return started;
 }
 
