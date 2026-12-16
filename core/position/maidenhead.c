@@ -54,9 +54,10 @@ bool maidenhead_parse(const char *s, int32_t *lat_e7, int32_t *lon_e7)
 		lo += (uint32_t)x * size;
 		la += (uint32_t)y * size;
 	}
-	// The center: (2 * index + size) half squares
-	*lon_e7 = (int32_t)((uint64_t)(2u * lo + size) * 10000000u / 240u) - (int32_t)MH_LON_E7;
-	*lat_e7 = (int32_t)((uint64_t)(2u * la + size) * 10000000u / 480u) - (int32_t)MH_LAT_E7;
+	// The center: (2 * index + size) half squares. Subtract in 64 bits: east of 34.7 E the sum from 180 W doesn't
+	// fit int32_t
+	*lon_e7 = (int32_t)((int64_t)((uint64_t)(2u * lo + size) * 10000000u / 240u) - (int64_t)MH_LON_E7);
+	*lat_e7 = (int32_t)((int64_t)((uint64_t)(2u * la + size) * 10000000u / 480u) - (int64_t)MH_LAT_E7);
 	return true;
 }
 

@@ -105,7 +105,7 @@ int mdc1200_dec_init(mdc1200_dec_t *d, uint32_t rate_hz)
 			if ((int64_t)-t8 * MDC1200_BAUD > (int64_t)8 * rate_hz) continue;   /* before the bit */
 			if (t + 1u > taps) taps = t + 1u;
 			for (unsigned f = 0; f < 2u; f++) {
-				int64_t ph = ((int64_t)tone_hz[f] * t8 << 32) / ((int64_t)8 * rate_hz);
+				int64_t ph = (int64_t)tone_hz[f] * t8 * ((int64_t)1 << 32) / ((int64_t)8 * rate_hz);	// t8 < 0: no <<
 				int32_t v = isin((uint32_t)ph);
 				d->kernel[f][q][t] = (int8_t)((v * 127 + (v < 0 ? -16384 : 16384)) / 32768);
 			}
