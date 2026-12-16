@@ -1443,6 +1443,24 @@
     "YSF_POSITION"
    ]
   },
+  "ysf_current_room": {
+   "group": "tools",
+   "needs": [
+    "YSF"
+   ]
+  },
+  "ysf_current_room_connected": {
+   "group": "tools",
+   "needs": [
+    "YSF"
+   ]
+  },
+  "ysf_room_list": {
+   "group": "tools",
+   "needs": [
+    "YSF"
+   ]
+  },
   "home_dstar": {
    "group": "home",
    "needs": [

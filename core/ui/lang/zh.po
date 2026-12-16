@@ -6251,6 +6251,11 @@ msgid "Search"
 msgstr "搜索"
 
 #: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_ROOM_ID_FIRST"
+msgid "Type a room ID first"
+msgstr "请先输入房间 ID"
+
+#: core/ui/ui_rooms.c
 msgctxt "WX_VALUE_WAITING"
 msgid "Waiting..."
 msgstr "等待中..."
@@ -6264,11 +6269,6 @@ msgstr "无应答"
 msgctxt "WX_VALUE_LINK_UNKNOWN"
 msgid "Unknown"
 msgstr "不明"
-
-#: core/ui/ui_rooms.c
-msgctxt "WX_TOAST_ROOM_ID_FIRST"
-msgid "Type a room ID first"
-msgstr "请先输入房间 ID"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_BODY_ROOM_REPORTED"
