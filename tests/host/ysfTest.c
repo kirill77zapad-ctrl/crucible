@@ -16,6 +16,7 @@
 #include "dmr/ambe/ambeFec.h"
 #include "air/air_syms.h"
 #include "fec/crc16.h"
+#include "fuzz.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -783,6 +784,12 @@ static void send_data(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *d, uin
 					CHECK(ysf_csd_get(frame, NULL, 0, &work, c1) >= 0 &&
 					      ysf_csd_get(frame, NULL, 1, &work, c2) < 0, "only the second payload CRC fails");
 				}
+				if ((lose_fn == -5 || lose_fn == -6) && part == 1 && blk == 0 && fn == -lose_fn - 5) {
+					for (uint8_t b = 0; b < 5; b++)
+						memset(frame + YSF_BLOCK_SYM(b) / 4, 0, 9);
+					CHECK(ysf_csd_get(frame, NULL, 0, &work, c1) < 0 &&
+					      ysf_csd_get(frame, NULL, 1, &work, c2) >= 0, "only the first payload CRC fails");
+				}
 				for (uint16_t s0 = 0; s0 < YSF_FRAME_SYMS; s0 += 120) {
 					air_chunk_t c = { .sync_at = -1, .nsyms = 120 };
 					uint8_t chunk[30];
@@ -795,6 +802,32 @@ static void send_data(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *d, uin
 			blk++;
 		} while (part == 1 && at < len);
 	}
+}
+
+static void fuzz_room_replies(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *seed, uint16_t len)
+{
+	fuzz_t fuzz;
+	uint8_t bytes[1100];
+	long iterations = fuzz_iters(500);
+	bool bounded = true;
+
+	fuzz_init(&fuzz, 0x525F25u + len);
+	for (long i = 0; i < iterations; i++) {
+		memcpy(bytes, seed, len);
+		int n = fuzz_mutate(&fuzz, bytes, len, sizeof bytes - 2);
+		if (i % 2 == 0)
+			n = reply_end(bytes, (uint16_t)n);
+		uint8_t *payload = fuzz_exact(bytes, n);
+		if (!payload) {
+			CHECK(false, "allocate WIRES-X fuzz payload");
+			return;
+		}
+		wx_n = 0;
+		send_data(rx, fr, payload, (uint16_t)n, -1);
+		free(payload);
+		bounded &= wx_n <= 1 && wx_got.rooms <= YSF_WX_ROOMS;
+	}
+	CHECK(bounded, "WIRES-X fuzz replies remain bounded (%ld trials)", iterations);
 }
 
 static void testRooms(void)
@@ -875,6 +908,7 @@ static void testRooms(void)
 		      !strcmp(wx_got.node_name, "NODE-RPT") && !strcmp(wx_got.room_id, "27299") &&
 		      !strcmp(wx_got.room_name, "TEST-ROOM"), "a long status layout with fields");
 	}
+	fuzz_room_replies(&rx, &fr, d, len);
 	wx_n = 0;
 	len = reply_end(d, 74);
 	send_data(&rx, &fr, d, len, -1);
@@ -940,6 +974,10 @@ static void testRooms(void)
 	CHECK(wx_n == 0, "a lost frame drops the reply");
 	send_data(&rx, &fr, d, len, -4);
 	CHECK(wx_n == 0, "a valid FICH with bad payload CRC drops the reply");
+	send_data(&rx, &fr, d, len, -5);
+	CHECK(wx_n == 0, "bad address CRC on FN 0 drops the reply");
+	send_data(&rx, &fr, d, len, -6);
+	CHECK(wx_n == 0, "bad first channel CRC on FN 1 drops the reply");
 	send_data(&rx, &fr, d, len, -1);
 	CHECK(wx_n == 1 && wx_got.rooms == 20 && !strcmp(wx_got.room[19].name, "ROOM-19"),
 	      "a clean follow-up publishes the full page");
@@ -973,11 +1011,12 @@ static void testRooms(void)
 	memset(d, ' ', sizeof d);
 	d[0] = 0x00;
 	memcpy(d + 1, "\x5D\x46\x5F\x26", 4);
-	d[5] = '1';
+	put_text(d + 5, "21", 2);
 	put_text(d + 7, "22222", 5);
 	put_text(d + 12, "N9XYZ", 10);
 	put_text(d + 22, "001", 3);
 	put_text(d + 25, "001", 3);
+	d[28] = '\r';
 	d[29] = '5';
 	put_text(d + 30, "30001", 5);
 	put_text(d + 35, "OTHER-ROOM", 16);
@@ -989,6 +1028,31 @@ static void testRooms(void)
 	CHECK(wx_n == 1 && !strcmp(wx_got.node_call, "N9XYZ") && wx_got.node_name[0] == '\0' && !wx_got.connected &&
 	      wx_got.room_name[0] == '\0' && wx_got.rooms == 1 && !strcmp(wx_got.room[0].name, "OTHER-ROOM"),
 	      "a list from another node: '%s' name '%s' connected %d", wx_got.node_call, wx_got.node_name, wx_got.connected);
+
+	// YSFGateway fills short pages and searches with blank CR-terminated records, and reports the real total.
+	for (unsigned j = 1; j < 20; j++) {
+		memset(d + 29 + j * 50, ' ', 49);
+		d[29 + j * 50 + 49] = '\r';
+	}
+	memcpy(d + 22, "020021", 6);
+	wx_n = 0;
+	send_data(&rx, &fr, d, reply_end(d, 29 + 20 * 50), -1);
+	CHECK(wx_n == 1 && wx_got.rooms == 1 && wx_got.rooms_total == 21 && !wx_got.search,
+	      "a padded final page includes only populated rows");
+	d[5] = '0';
+	d[29] = '1';
+	memcpy(d + 22, "120001", 6);
+	wx_n = 0;
+	len = reply_end(d, 29 + 20 * 50);
+	send_data(&rx, &fr, d, len, -1);
+	CHECK(wx_n == 1 && wx_got.rooms == 1 && wx_got.rooms_total == 1 && wx_got.search,
+	      "a padded search includes only populated rows");
+	d[79] = 'X';
+	wx_n = 0;
+	send_data(&rx, &fr, d, reply_end(d, 29 + 20 * 50), -1);
+	CHECK(wx_n == 0, "a padded row with invalid data drops the reply");
+	d[79] = ' ';
+	fuzz_room_replies(&rx, &fr, d, reply_end(d, 29 + 20 * 50));
 }
 
 // ── VW and V/D mode 1 (ysf.md 3.5) ──

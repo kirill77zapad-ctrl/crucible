@@ -305,8 +305,13 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 			return;
 		break;
 	case YSF_FI_TERM:
-		if (c->wx.late && (f->fich.bn != (c->wx.blk & 3u) || f->fich.dgid != c->call.dgid))
-			c->wx.broken = true;
+		if (c->wx.late) {
+			uint8_t last = c->wx.blk & 3u;
+			bool next_block = c->wx.ft == 7 && f->fich.bn == ((last + 1u) & 3u);
+
+			if ((!next_block && f->fich.bn != last) || f->fich.dgid != c->call.dgid)
+				c->wx.broken = true;
+		}
 		break;
 	default:
 		return;

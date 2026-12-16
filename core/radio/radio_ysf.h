@@ -86,9 +86,10 @@ typedef struct {
 #include "ysf/ysf_wx.h"
 
 // Rooms (docs/spec/ysf.md 9): what the node said last, and what was asked of it
+#define RADIO_YSF_WX_WAIT_MS 8000u
 typedef struct {
 	uint32_t serial;		// moves at every reply (ysf_wx_t.serial)
-	uint32_t status_serial, list_serial;	// move independently for each type of reply
+	uint32_t status_serial, link_serial, list_serial;	// move independently for each type of reply
 	uint32_t asked;			// moves at every command sent
 	uint8_t asked_cmd;		// YSF_WX_* of the last one, YSF_WX_NONE before any
 	uint8_t kind;			// YSF_WX_* of the last reply

@@ -15489,6 +15489,43 @@ void ysf_radio_load(ysf_radio_t *out) { strcpy(out->callsign, "N0CALL"); }
 void ysf_radio_encode(const ysf_radio_t *r, uint8_t out[YSF_CP_CALL_LEN]) { memcpy(out, r->callsign, YSF_CP_CALL_LEN); }
 void ysf_callsign_from_name(const char *name, char out[YSF_CP_CALL_LEN + 1]) { (void)name; out[0] = '\0'; }
 
+// A one-room page from a fake repeater, delivered to the actual provider in four chunks per frame.
+static void ysf_wx_one_room(uint8_t seq, char total, char last_id)
+{
+	uint8_t data[100], frame[YSF_FRAME_BYTES];
+	uint8_t spaces[20];
+	ysf_fich_t fich = { .cs = 2, .cm = 1, .dt = YSF_DT_DATA };
+
+	memset(data, ' ', sizeof data);
+	memset(spaces, ' ', sizeof spaces);
+	memcpy(data, "\x00\x5D\x46\x5F\x25" "2154321N0RPT     001001\r" "510001TEST-ROOM       002", 54);
+	data[0] = seq;
+	data[27] = (uint8_t)total;
+	data[34] = (uint8_t)last_id;
+	data[78] = '\r';
+	data[79] = 3;
+	data[80] = 0;
+	for (unsigned i = 0; i < 80; i++)
+		data[80] += data[i];
+	for (unsigned i = 0; i < 6; i++) {
+		fich.fi = i == 0 ? YSF_FI_HEADER : i == 5 ? YSF_FI_TERM : YSF_FI_COMMS;
+		fich.fn = fich.fi == YSF_FI_COMMS ? i - 1 : 0;
+		fich.ft = fich.fi == YSF_FI_COMMS ? 3 : 0;
+		ysf_frame_begin(frame);
+		ysf_fich_put(frame, &fich);
+		if (i < 2 || i == 5)
+			ysf_csd_put(frame, (const uint8_t *)"ALL       N0RPT     ", spaces);
+		else if (i == 2)
+			ysf_csd_put(frame, spaces, data);
+		else
+			ysf_csd_put(frame, data + 20 + (i - 3) * 40, data + 40 + (i - 3) * 40);
+		for (size_t at = 0; at < sizeof frame; at += 30) {
+			fair[0].now_us += 25000;
+			air_deliver(&fair[0], frame + at, 120);
+		}
+	}
+}
+
 // Rooms (ysf.md 9): a command keys the radio for a short data transmission the far radio hears as one, and the
 // radio unkeys by itself; refused as PTT is (RX only), without the refusal state PTT's release would clear
 static void test_ysf_wx(void)
@@ -15555,6 +15592,30 @@ static void test_ysf_wx(void)
 	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
 		run(10);
 	CHECK(yfar.rx.stats.data_frames == data0 && yfar.rx.call.dt == YSF_DT_VD2 && yfar.rx.stats.voice > 0);
+	ysf_wx_room_t room;
+	radio_req_ysf_wx(YSF_WX_ALL, 1, NULL);
+	run(700);
+	ysf_wx_one_room(0x42, '1', '1');
+	radio_ysf_wx(&w);
+	CHECK(w.rooms == 1 && w.rooms_first == 1 && radio_ysf_wx_room(0, &room) && strcmp(room.id, "10001") == 0);
+	ysf_wx_one_room(0x43, '1', '2');
+	CHECK(radio_ysf_wx_room(0, &room) && strcmp(room.id, "10001") == 0);	// unsolicited page
+	radio_req_ysf_wx(YSF_WX_ALL, 2, NULL);
+	run(700);
+	CHECK(!radio_ysf_wx_room(0, &room));	// new request clears the former page
+	ysf_wx_one_room(0x42, '2', '1');
+	CHECK(!radio_ysf_wx_room(0, &room));	// repeated sequence does not answer a different page
+	ysf_wx_one_room(0x43, '2', '2');
+	radio_ysf_wx(&w);
+	CHECK(w.rooms == 1 && w.rooms_first == 2 && radio_ysf_wx_room(0, &room) && strcmp(room.id, "10002") == 0);
+	radio_req_ysf_wx(YSF_WX_SEARCH, 0, "TEST");
+	run(700);
+	ysf_wx_one_room(0x44, '1', '3');
+	CHECK(!radio_ysf_wx_room(0, &room));	// a directory cannot answer a search
+	radio_req_ysf_wx(YSF_WX_ALL, 1, NULL);
+	run(RADIO_YSF_WX_WAIT_MS);
+	ysf_wx_one_room(0x44, '1', '3');
+	CHECK(!radio_ysf_wx_room(0, &room));	// complete reply outside its window
 	// Not on a YSF channel: nothing
 	req(RREQ_ZONE_POS, 0);
 	run(200);

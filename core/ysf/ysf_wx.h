@@ -30,7 +30,8 @@ typedef struct {
 // What the node said last
 typedef struct {
 	uint32_t serial;		// moves at every reply taken
-	uint8_t kind;			// YSF_WX_*: what it answered (DX, CONNECT, DISCONNECT, ALL)
+	uint8_t kind;			// YSF_WX_*: what it answered
+	uint8_t sequence;		// the node's sequence byte, not an echo of the request
 	bool link_known;		// the status code establishes the link state
 	bool connected;			// the node is in a room
 	char node_id[6], node_call[11], node_name[15];
@@ -54,6 +55,7 @@ typedef struct {
 	uint16_t end;			// where a checked end marker was, + 1; 0 none
 	uint8_t hdr[75];		// the reply's first bytes
 	uint8_t rec[50];		// the room entry being filled
+	uint8_t rows, padding;		// consecutive valid records, then complete blank records
 	ysf_wx_t out;			// what it is being parsed into; it keeps the last reply taken, the room list too
 } ysf_wx_rx_t;
 

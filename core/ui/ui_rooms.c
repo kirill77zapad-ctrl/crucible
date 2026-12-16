@@ -13,7 +13,6 @@
 #include "fmt.h"
 #include "i18n.h"
 
-#define WX_WAIT_MS	8000u	// no reply this long after a command: "No answer"
 #define WX_ID_DIGITS	5
 #define WEAK		__attribute__((weak))
 
@@ -28,7 +27,7 @@ enum { WX_DGID, WX_NODE, WX_ROOM, WX_ROOM_ID, WX_CONNECT, WX_DISCONNECT, WX_ROOM
 	WX_COUNT };
 
 static radio_ysf_wx_t wx;		// the radio's state, read at each draw
-static char body[48];			// the body line of whichever page is drawn (one at a time)
+static char body[80];			// the body of whichever page is drawn (one at a time)
 static uint32_t asked_ms;
 static uint32_t asked_serial;
 static uint8_t asked_cmd = YSF_WX_NONE;
@@ -53,23 +52,28 @@ static bool asking_list(void)
 	return asked_cmd == YSF_WX_ALL || asked_cmd == YSF_WX_SEARCH;
 }
 
+static uint32_t reply_serial(void)
+{
+	return asking_list() ? wx.list_serial : asked_cmd == YSF_WX_DX ? wx.status_serial : wx.link_serial;
+}
+
 static bool pending(void)
 {
 	if (asked_cmd == YSF_WX_NONE)
 		return false;
 	if (asking_list())
-		return wx.list_serial == asked_serial || wx.search != (asked_cmd == YSF_WX_SEARCH);
-	return wx.status_serial == asked_serial;
+		return reply_serial() == asked_serial || wx.search != (asked_cmd == YSF_WX_SEARCH);
+	return reply_serial() == asked_serial;
 }
 
 static bool waiting(void)
 {
-	return pending() && ui_st.now_ms - asked_ms < WX_WAIT_MS;
+	return pending() && ui_st.now_ms - asked_ms < RADIO_YSF_WX_WAIT_MS;
 }
 
 static bool no_answer(void)
 {
-	return pending() && ui_st.now_ms - asked_ms >= WX_WAIT_MS;
+	return pending() && ui_st.now_ms - asked_ms >= RADIO_YSF_WX_WAIT_MS;
 }
 
 void ui_rooms_tick(void)
@@ -95,7 +99,7 @@ static bool send(uint8_t cmd, uint32_t arg, const char *text)
 	timeout_shown = false;
 	asked_cmd = cmd;
 	asked_row = asked_cmd == YSF_WX_ALL ? WX_ROOMS : (uint8_t)ui_frame()->focus;
-	asked_serial = asking_list() ? wx.list_serial : wx.status_serial;
+	asked_serial = reply_serial();
 	ui_dirty();
 	return true;
 }
@@ -132,16 +136,6 @@ static void wx_item(uint16_t i, ui_item_t *it)
 		break;
 	case WX_NODE:
 		sb_str(&b, wx.node_name[0] ? wx.node_name : wx.node_call[0] ? wx.node_call : "-");
-		break;
-	case WX_ROOM:
-		if (!wx.node_call[0] && !wx.node_name[0])
-			sb_str(&b, "-");
-		else if (!wx.link_known)
-			sb_str(&b, TR(WX_VALUE_LINK_UNKNOWN, "Unknown"));
-		else if (!wx.connected)
-			sb_str(&b, TR(VALUE_NONE, "None"));
-		else
-			sb_str(&b, wx.room_name[0] ? wx.room_name : wx.room_id);
 		break;
 	case WX_ROOM_ID:
 		if (id_editing) {
@@ -277,15 +271,26 @@ static bool wx_key(const input_event_t *ev)
 static const char *wx_body(void)
 {
 	sbuf_t b;
+	uint16_t focus = ui_frame()->focus;
+	const char *room = wx.room_name[0] ? wx.room_name : wx.room_id;
 
 	sb_init(&b, body, sizeof body);
-	if (ui_frame()->focus == asked_row && pending()) {
+	if (focus == asked_row && pending()) {
 		sb_str(&b, waiting() ? TR(WX_VALUE_WAITING, "Waiting...") : TR(WX_VALUE_NO_ANSWER, "No answer"));
 	} else if (!wx.node_call[0]) {
 		return NULL;
-	} else if (ui_frame()->focus == WX_ROOM && !wx.link_known && (wx.room_name[0] || wx.room_id[0])) {
-		sb_str(&b, TR(WX_BODY_ROOM_REPORTED, "Reported room: "));
-		sb_str(&b, wx.room_name[0] ? wx.room_name : wx.room_id);
+	} else if (focus == WX_ROOM || (focus == asked_row &&
+		   (asked_cmd == YSF_WX_CONNECT || asked_cmd == YSF_WX_DISCONNECT))) {
+		if (!wx.link_known) {
+			sb_str(&b, TR(WX_VALUE_LINK_UNKNOWN, "Unknown"));
+			if (*room) {
+				sb_chr(&b, '\n');
+				sb_str(&b, TR(WX_BODY_ROOM_REPORTED, "Reported room: "));
+				sb_str(&b, room);
+			}
+		} else {
+			sb_str(&b, wx.connected ? room : TR(VALUE_NONE, "None"));
+		}
 	} else {
 		sb_str(&b, TR(WX_BODY_NODE, "Node: "));
 		sb_str(&b, wx.node_call);

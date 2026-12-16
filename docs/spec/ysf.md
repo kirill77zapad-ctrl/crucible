@@ -557,7 +557,9 @@ the message checksum and all claimed rows pass. Bytes are parsed as they arrive 
 | Extended status, connect, disconnect | `5D 52 5F` (status), `5D 42 5F` (connect and disconnect) | Same fields 18 bytes later. `15` indicates a room, `12` indicates disconnection. A node can send `05` with a room ID and name. The link state remains unknown and the room is shown as reported |
 | Room list, search | `5D 46 5F` | [5] `0` for a search's result; [7..11] the node's ID, [12..21] its callsign; a list: [22..24] rooms on the page, [25..27] in all; a search: [23..24] the matches; from [29], 50 bytes a room: [1..5] its ID, [6..21] its name, [22..24] its users |
 
-Byte 4 is `25` or `26` in replies.
+Byte 4 is `25` or `26` in replies. A directory row starts with `5`, a search row with `1`. Each ends with
+CR. Some gateways pad out space for all 20 rows with 49 spaces and CR per unused row. Only the populated rows
+are shown.
 
 ### 9.4 On the radio
 
@@ -566,6 +568,7 @@ Byte 4 is `25` or `26` in replies.
 | Where | Tools > Rooms ([ui.md](ui.md) 2.7), # on Home and quick settings tile 3 on a YSF channel (Tone's place: YSF has no tones), a key set to Rooms (`KEYFN_YSF_ROOMS`). Off a YSF channel: "Rooms: on a YSF channel" |
 | The page | DG-ID (as quick settings tile 8: OK, two digits, OK sets both ways; BACK leaves it), Node (OK asks for the status), Current room (OK asks for the same status), Room ID (digits type it anywhere on the page, kept while the radio runs), Connect, Disconnect, Room list (20 a page), Search (text entry) |
 | Waiting | The selected action shows "Waiting..." and then "No answer" after 8 s. A status reply does not answer a list request. A new page request clears the previous rows so a missed reply cannot show them under the new page number |
+| Page matching | The reply must arrive during the request window and match the list or search request. When the total is below the protocol's 999 limit, the page must contain the number of populated rows expected at the requested offset. The reply does not identify the offset. A repeat of the previous sequence from the same node cannot fill a different page |
 | State | `radio_ysf_wx`: the last reply's fields, what was asked; `radio_ysf_wx_room`: the page of rooms. The provider's task writes them, the screens read them under a sequence count |
 | Memory | The parser fills scratch rows in the engine. The radio core copies verified rows into the published page under the same sequence count as its metadata |
 

@@ -858,6 +858,7 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "ysfpos:434540000,66971667,3200,45 wait:1000" },
 	{ "home_rx_ysf_where", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf ysfrx:N1ABC,12 ysfpos:434540000,66971667 wait:1000" },
 	{ "ysf_current_room", "dlmode:ysf quick 3 down down ok wxdx:unknown expect:focus=Current_room" },
+	{ "ysf_current_room_connected", "dlmode:ysf quick 3 down down ok wxdx:long expect:shows=TEST-ROOM-ABCDEF" },
 	{ "ysf_room_list", "dlmode:ysf quick 3 down down down down down down ok wxrooms:20 expect:screen=room-list" },
 	{ "home_dual_rx_m17", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "m17rx:N1ABC,M17-M17_A,0 wait:1000" },
