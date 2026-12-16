@@ -579,8 +579,8 @@ network): it asks the node where it is, connects it to a room, disconnects it, a
 
 | Row | What it does |
 |---|---|
-| Node | The node's name. **OK** asks the node; until it answers the row says "Waiting...", and "No answer" after 8 s |
-| Current room | **OK** asks for status and shows "Waiting..." or "No answer" after 8 s. If the node reports a room but its connection state is unknown, the row shows "Unknown" and the reported room is above the list |
+| Node | The node's name. **OK** asks for status. The area above the list shows "Waiting...", then "No answer" after 8 s |
+| Current room | **OK** asks for status. The area above the list shows the result. If the node reports a room and its connection state is unknown, it shows "Unknown" followed by the reported room |
 | Room ID | Type a room's 5-digit number with the digit keys (anywhere on the page); **Back** takes a digit back |
 | Connect | Connects the node to the room ID typed |
 | Disconnect | Takes the node out of its room |

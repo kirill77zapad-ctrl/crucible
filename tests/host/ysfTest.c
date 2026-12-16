@@ -722,7 +722,7 @@ static uint16_t reply_end(uint8_t *d, uint16_t n)
 }
 
 // A node's data transmission of d through the framer into a call layer: header, blocks of FN 0..FT, terminator
-static void send_data(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *d, uint16_t len, int lose_fn)
+static void send_data(air_framer_t *fr, FILE *out, const uint8_t *d, uint16_t len, int lose_fn)
 {
 	static uint8_t frame[YSF_FRAME_BYTES];
 	static ysf_fec_work_t work;
@@ -730,7 +730,6 @@ static void send_data(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *d, uin
 	uint8_t c1[20], c2[20];
 	uint16_t at = 0;
 	uint8_t last_bn = 0;
-	(void)rx;
 
 	for (int part = 0; part < 3; part++) {
 		uint8_t blk = 0;
@@ -790,6 +789,13 @@ static void send_data(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *d, uin
 					CHECK(ysf_csd_get(frame, NULL, 0, &work, c1) < 0 &&
 					      ysf_csd_get(frame, NULL, 1, &work, c2) >= 0, "only the first payload CRC fails");
 				}
+				if (out) {
+					if (fwrite(frame, sizeof frame, 1, out) != 1) {
+						perror("write WIRES-X fixture");
+						exit(1);
+					}
+					continue;
+				}
 				for (uint16_t s0 = 0; s0 < YSF_FRAME_SYMS; s0 += 120) {
 					air_chunk_t c = { .sync_at = -1, .nsyms = 120 };
 					uint8_t chunk[30];
@@ -804,7 +810,7 @@ static void send_data(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *d, uin
 	}
 }
 
-static void fuzz_room_replies(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t *seed, uint16_t len)
+static void fuzz_room_replies(air_framer_t *fr, const uint8_t *seed, uint16_t len)
 {
 	fuzz_t fuzz;
 	uint8_t bytes[1100];
@@ -823,11 +829,33 @@ static void fuzz_room_replies(ysf_call_rx_t *rx, air_framer_t *fr, const uint8_t
 			return;
 		}
 		wx_n = 0;
-		send_data(rx, fr, payload, (uint16_t)n, -1);
+		send_data(fr, NULL, payload, (uint16_t)n, -1);
 		free(payload);
 		bounded &= wx_n <= 1 && wx_got.rooms <= YSF_WX_ROOMS;
 	}
 	CHECK(bounded, "WIRES-X fuzz replies remain bounded (%ld trials)", iterations);
+}
+
+// Packed, synthetic WIRES-X status for the opt-in receiver test on the SDR bench.
+static int write_wx_status(const char *path)
+{
+	uint8_t d[77];
+	FILE *out = fopen(path, "wb");
+
+	if (!out) {
+		perror(path);
+		return 1;
+	}
+	memset(d, ' ', sizeof d);
+	memcpy(d, "\x00\x5D\x52\x5F\x25", 5);
+	put_text(d + 23, "54321", 5);
+	put_text(d + 28, "N0RPT", 10);
+	put_text(d + 38, "TEST-NODE", 14);
+	put_text(d + 52, "05", 2);
+	put_text(d + 54, "27299", 5);
+	put_text(d + 59, "TEST-ROOM", 16);
+	send_data(NULL, out, d, reply_end(d, 75), -1);
+	return fclose(out) != 0;
 }
 
 static void testRooms(void)
@@ -867,7 +895,7 @@ static void testRooms(void)
 	put_text(d + 41, "TEST-ROOM", 16);
 	len = reply_end(d, 57);
 	wx_n = 0;
-	send_data(&rx, &fr, d, len, -1);
+	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_n == 1 && wx_got.kind == YSF_WX_DX && wx_got.connected && !strcmp(wx_got.node_name, "NODE-RPT") &&
 	      !strcmp(wx_got.room_id, "27299") && !strcmp(wx_got.room_name, "TEST-ROOM") && !strcmp(wx_got.node_call, "N0RPT"),
 	      "DX reply: n %u kind %u '%s' '%s'", wx_n, wx_got.kind, wx_got.node_name, wx_got.room_name);
@@ -885,7 +913,7 @@ static void testRooms(void)
 		put_text(d + 34, st[i % 5], 2);
 		len = reply_end(d, 57);
 		wx_n = 0;
-		send_data(&rx, &fr, d, len, -1);
+		send_data(&fr, NULL, d, len, -1);
 		CHECK(wx_n == 1 && wx_got.connected == in &&
 		      wx_got.kind == (dx ? YSF_WX_DX : in ? YSF_WX_CONNECT : YSF_WX_DISCONNECT) &&
 		      !strcmp(wx_got.room_id, in ? "27299" : "") && !strcmp(wx_got.room_name, in ? "TEST-ROOM" : ""),
@@ -902,21 +930,21 @@ static void testRooms(void)
 		put_text(d + 52, "05", 2);
 		len = reply_end(d, 75);
 		wx_n = 0;
-		send_data(&rx, &fr, d, len, -1);
+		send_data(&fr, NULL, d, len, -1);
 		CHECK(wx_n == 1 && !wx_got.link_known && !wx_got.connected &&
 		      wx_got.kind == (i == 0 ? YSF_WX_DX : YSF_WX_LINK_UNKNOWN) && !strcmp(wx_got.node_id, "54321") &&
 		      !strcmp(wx_got.node_name, "NODE-RPT") && !strcmp(wx_got.room_id, "27299") &&
 		      !strcmp(wx_got.room_name, "TEST-ROOM"), "a long status layout with fields");
 	}
-	fuzz_room_replies(&rx, &fr, d, len);
+	fuzz_room_replies(&fr, d, len);
 	wx_n = 0;
 	len = reply_end(d, 74);
-	send_data(&rx, &fr, d, len, -1);
+	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_n == 0, "a truncated long status with a valid checksum is refused");
 
 	wx_n = 0;
 	d[4] = 0x27;
-	send_data(&rx, &fr, d, reply_end(d, 75), -1);
+	send_data(&fr, NULL, d, reply_end(d, 75), -1);
 	CHECK(wx_n == 0, "an unknown reply separator is refused");
 
 	// A room list of 20 rooms, in four blocks.
@@ -945,40 +973,40 @@ static void testRooms(void)
 	}
 	len = reply_end(d, 29 + 20 * 50);
 	wx_n = 0;
-	send_data(&rx, &fr, d, len, -1);
+	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_n == 1 && wx_got.kind == YSF_WX_ALL && !wx_got.search && wx_got.rooms == 20 && wx_got.rooms_total == 137,
 	      "list: n %u kind %u rooms %u total %u", wx_n, wx_got.kind, wx_got.rooms, wx_got.rooms_total);
 	CHECK(!strcmp(wx_got.room[0].id, "10000") && !strcmp(wx_got.room[19].name, "ROOM-19") && wx_got.room[19].users == 19,
 	      "list: rooms read");
 	// Without the header, FN 0 still identifies a complete data transmission; entry at FN 1 does not.
 	wx_n = 0;
-	send_data(&rx, &fr, d, len, -2);
+	send_data(&fr, NULL, d, len, -2);
 	CHECK(wx_n == 1 && wx_got.rooms == 20, "the complete list survives header-only loss");
 	wx_n = 0;
-	send_data(&rx, &fr, d, len, -3);
+	send_data(&fr, NULL, d, len, -3);
 	CHECK(wx_n == 0, "late entry without FN 0 cannot publish a page");
 
 	d[len - 1] ^= 1;
-	send_data(&rx, &fr, d, len, -1);
+	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_n == 0, "a bad message checksum cannot publish a page");
 	d[len - 1] ^= 1;
 	uint16_t cut = 29 + 19 * 50;
 	uint8_t saved[2] = { d[cut], d[cut + 1] };
-	send_data(&rx, &fr, d, reply_end(d, cut), -1);
+	send_data(&fr, NULL, d, reply_end(d, cut), -1);
 	CHECK(wx_n == 0, "a checksum-valid list missing a claimed row is refused");
 	memcpy(d + cut, saved, sizeof saved);
 
 	// A frame lost: the reply is dropped, not taken half
 	wx_n = 0;
-	send_data(&rx, &fr, d, len, 3);
+	send_data(&fr, NULL, d, len, 3);
 	CHECK(wx_n == 0, "a lost frame drops the reply");
-	send_data(&rx, &fr, d, len, -4);
+	send_data(&fr, NULL, d, len, -4);
 	CHECK(wx_n == 0, "a valid FICH with bad payload CRC drops the reply");
-	send_data(&rx, &fr, d, len, -5);
+	send_data(&fr, NULL, d, len, -5);
 	CHECK(wx_n == 0, "bad address CRC on FN 0 drops the reply");
-	send_data(&rx, &fr, d, len, -6);
+	send_data(&fr, NULL, d, len, -6);
 	CHECK(wx_n == 0, "bad first channel CRC on FN 1 drops the reply");
-	send_data(&rx, &fr, d, len, -1);
+	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_n == 1 && wx_got.rooms == 20 && !strcmp(wx_got.room[19].name, "ROOM-19"),
 	      "a clean follow-up publishes the full page");
 	// A status reply after the list: the list stays in the parser for the screens (the reply only sets its own fields)
@@ -991,7 +1019,7 @@ static void testRooms(void)
 	put_text(d + 34, "12", 2);
 	len = reply_end(d, 57);
 	wx_n = 0;
-	send_data(&rx, &fr, d, len, -1);
+	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_n == 1 && wx_got.kind == YSF_WX_DX && !wx_got.connected && wx_got.room_name[0] == '\0' &&
 	      !strcmp(wx_got.room[0].id, "10000") && !strcmp(wx_got.room[19].name, "ROOM-19"),
 	      "status after a list: the rooms stay, no room now");
@@ -1006,7 +1034,7 @@ static void testRooms(void)
 	put_text(d + 36, "27299", 5);
 	put_text(d + 41, "TEST-ROOM", 16);
 	len = reply_end(d, 57);
-	send_data(&rx, &fr, d, len, -1);
+	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_got.connected && !strcmp(wx_got.node_name, "NODE-RPT"), "status from N0RPT");
 	memset(d, ' ', sizeof d);
 	d[0] = 0x00;
@@ -1024,10 +1052,17 @@ static void testRooms(void)
 	d[78] = '\r';
 	len = reply_end(d, 29 + 50);
 	wx_n = 0;
-	send_data(&rx, &fr, d, len, -1);
+	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_n == 1 && !strcmp(wx_got.node_call, "N9XYZ") && wx_got.node_name[0] == '\0' && !wx_got.connected &&
 	      wx_got.room_name[0] == '\0' && wx_got.rooms == 1 && !strcmp(wx_got.room[0].name, "OTHER-ROOM"),
 	      "a list from another node: '%s' name '%s' connected %d", wx_got.node_call, wx_got.node_name, wx_got.connected);
+	memcpy(d + 51, "1X2", 3);
+	wx_n = 0;
+	send_data(&fr, NULL, d, reply_end(d, 29 + 50), -1);
+	CHECK(wx_n == 0, "a malformed user count cannot publish a row");
+	memcpy(d + 51, " 2 ", 3);
+	send_data(&fr, NULL, d, reply_end(d, 29 + 50), -1);
+	CHECK(wx_n == 1 && wx_got.room[0].users == 2, "a space-padded user count remains readable");
 
 	// YSFGateway fills short pages and searches with blank CR-terminated records, and reports the real total.
 	for (unsigned j = 1; j < 20; j++) {
@@ -1036,7 +1071,7 @@ static void testRooms(void)
 	}
 	memcpy(d + 22, "020021", 6);
 	wx_n = 0;
-	send_data(&rx, &fr, d, reply_end(d, 29 + 20 * 50), -1);
+	send_data(&fr, NULL, d, reply_end(d, 29 + 20 * 50), -1);
 	CHECK(wx_n == 1 && wx_got.rooms == 1 && wx_got.rooms_total == 21 && !wx_got.search,
 	      "a padded final page includes only populated rows");
 	d[5] = '0';
@@ -1044,15 +1079,15 @@ static void testRooms(void)
 	memcpy(d + 22, "120001", 6);
 	wx_n = 0;
 	len = reply_end(d, 29 + 20 * 50);
-	send_data(&rx, &fr, d, len, -1);
+	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_n == 1 && wx_got.rooms == 1 && wx_got.rooms_total == 1 && wx_got.search,
 	      "a padded search includes only populated rows");
 	d[79] = 'X';
 	wx_n = 0;
-	send_data(&rx, &fr, d, reply_end(d, 29 + 20 * 50), -1);
+	send_data(&fr, NULL, d, reply_end(d, 29 + 20 * 50), -1);
 	CHECK(wx_n == 0, "a padded row with invalid data drops the reply");
 	d[79] = ' ';
-	fuzz_room_replies(&rx, &fr, d, reply_end(d, 29 + 20 * 50));
+	fuzz_room_replies(&fr, d, reply_end(d, 29 + 20 * 50));
 }
 
 // ── VW and V/D mode 1 (ysf.md 3.5) ──
@@ -1836,8 +1871,12 @@ static void testTxPosition(void)
 	CHECK(near, "every position reads back");
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	if (argc == 3 && strcmp(argv[1], "--write-wx-status") == 0)
+		return write_wx_status(argv[2]);
+	if (argc != 1)
+		return 2;
 	testRid();
 	testReference();
 	testFec();

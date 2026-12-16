@@ -361,8 +361,8 @@ static void rooms_select(uint16_t i, bool hold)
 	for (const char *p = r.id; *p >= '0' && *p <= '9'; p++)
 		room_id = room_id * 10u + (uint32_t)(*p - '0');
 	if (room_id && send(YSF_WX_CONNECT, room_id, NULL)) {
-		asked_row = WX_ROOMS;
-		ui_pop();	// back on the page: Current room shows the answer
+		ui_pop();
+		asked_row = (uint8_t)ui_frame()->focus;	// Room list or Search shows the answer
 	}
 }
 

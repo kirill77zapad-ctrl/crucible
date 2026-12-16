@@ -46,9 +46,14 @@ radio): RX_FRAMES voice frames from RX_CALL on DG-ID RX_DGID. Pass criteria:
   `ysf.vd1_frames`) less what the first frame's path switch loses (VW) or the sync takes (RX_LOST);
 - VW: the IMBE path taken for the call and the DMR side's again after it (`ysf.path_switches` two more,
   `ysf.path_fails` none, `ysf.path=1`), and no more than MAX_VW_ERRS bits per frame corrected (`ysf.vw_fec_bits`).
+
+test_ysf_wiresx_status_rx uses the same opt-in bench setup. It sends the synthetic status from ysfTest and
+checks that the radio reports the node and room with the link state unknown.
 These check the radio's receive against our own transmit; a Yaesu radio's signal is the on-air check (ADR 005 5).
 """
 import os
+from pathlib import Path
+import subprocess
 import tempfile
 import json
 import time
@@ -392,16 +397,23 @@ def rx_from_bench(radio, sdr_bench, pytestconfig, mode):
             v0 = radio.wait_for(lambda x: x.get("mode") == "ysf" and x.get("ysf.on") == "1" and
                                 x.get("ysf.run.rx_dgid") == "0" and x.get("ysf.path") == str(PATH_AMBE), 3.0,
                                 sections=("core", "ysf"), what="YSF DN on the VFO")
-            with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
+            with tempfile.TemporaryDirectory() as tmp:
                 path = os.path.join(tmp, "call.dibits")
-                n = ysftool.gen(path, RX_CALL, RX_DGID, RX_FRAMES, mode)["syms"]
-                assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
+                if mode == "wx":
+                    host = Path(__file__).resolve().parents[1] / "host"
+                    subprocess.run(["make", "-s", "-C", str(host), "ysfTest"], check=True)
+                    subprocess.run([str(host / "ysfTest"), "--write-wx-status", path], check=True)
+                else:
+                    ysftool.gen(path, RX_CALL, RX_DGID, RX_FRAMES, mode)
                 with open(path, "rb") as f:
                     data = f.read()
+                n = len(data) * 4
+                assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
                 # clip_hz: a bench board's deviation limit, which the root raised cosine's overshoot passes
-                tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / BAUD + 2, symbols=n, hex=data.hex(), shape="rrc",
-                                        baud=BAUD, dev_hz=DEV_HZ, clip_hz=4064)
-                tx.wait(n / BAUD + 30)
+                with sdr_bench.lease():
+                    tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / BAUD + 2, symbols=n, hex=data.hex(),
+                                            shape="rrc", baud=BAUD, dev_hz=DEV_HZ, clip_hz=4064)
+                    tx.wait(n / BAUD + 30)
             v1 = radio.wait_for(lambda x: x.get("ysf.rx") != "1" and x.get("ysf.path") == str(PATH_AMBE), 3.0,
                                 sections=("core", "ysf"), what="the reception ended, the DMR side's path back")
         finally:
@@ -445,3 +457,17 @@ def test_ysf_vw_rx(radio, sdr_bench, pytestconfig):
 @pytest.mark.needs_switch("VFO")
 def test_ysf_vd1_rx(radio, sdr_bench, pytestconfig):
     rx_check(*rx_from_bench(radio, sdr_bench, pytestconfig, "vd1"), "vd1")
+
+
+@pytest.mark.feature("ysf", optional=True)
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO")
+def test_ysf_wiresx_status_rx(radio, sdr_bench, pytestconfig):
+    """Receive a synthetic long status reply. The bench transmits and the radio only listens."""
+    before, after = rx_from_bench(radio, sdr_bench, pytestconfig, "wx")
+    assert as_int(after.get("ysf.wx_serial")) == (as_int(before.get("ysf.wx_serial")) or 0) + 1
+    assert after.get("ysf.wx_node") == "TEST-NODE"
+    assert after.get("ysf.wx_room") == "27299 TEST-ROOM"
+    assert after.get("ysf.wx_link_known") == "0"

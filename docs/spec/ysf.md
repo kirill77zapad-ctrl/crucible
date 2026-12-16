@@ -558,8 +558,8 @@ the message checksum and all claimed rows pass. Bytes are parsed as they arrive 
 | Room list, search | `5D 46 5F` | [5] `0` for a search's result; [7..11] the node's ID, [12..21] its callsign; a list: [22..24] rooms on the page, [25..27] in all; a search: [23..24] the matches; from [29], 50 bytes a room: [1..5] its ID, [6..21] its name, [22..24] its users |
 
 Byte 4 is `25` or `26` in replies. A directory row starts with `5`, a search row with `1`. Each ends with
-CR. Some gateways pad out space for all 20 rows with 49 spaces and CR per unused row. Only the populated rows
-are shown.
+CR. The user count is decimal and may have surrounding spaces. A blank count reads as zero. Some gateways
+pad out space for all 20 rows with 49 spaces and CR per unused row. Only the populated rows are shown.
 
 ### 9.4 On the radio
 

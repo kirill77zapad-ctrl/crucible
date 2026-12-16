@@ -124,6 +124,18 @@ static bool all_chars(const uint8_t *s, unsigned n, uint8_t lo, uint8_t hi)
 	return true;
 }
 
+// Gateways can space-pad the count from their catalog. A blank count supplies no number.
+static bool room_users(const uint8_t s[3])
+{
+	unsigned first = 0, end = 3;
+
+	while (first < end && s[first] == ' ')
+		first++;
+	while (first < end && s[end - 1] == ' ')
+		end--;
+	return all_chars(s + first, end - first, '0', '9');
+}
+
 static void take(ysf_wx_rx_t *r, uint8_t b)
 {
 	uint16_t p = r->pos;
@@ -136,7 +148,7 @@ static void take(ysf_wx_rx_t *r, uint8_t b)
 		r->rec[i] = b;
 		if (i == ROOM_LEN - 1 && j < YSF_WX_ROOMS && r->rec[i] == '\r') {
 			if (j == r->rows && r->rec[0] == (r->hdr[5] == '0' ? '1' : '5') &&
-			    all_chars(r->rec + 1, 5, '0', '9')) {
+			    all_chars(r->rec + 1, 5, '0', '9') && room_users(r->rec + 22)) {
 				ysf_wx_room_t *room = &r->out.room[j];
 				unsigned u = num_of(r->rec + 22, 3);
 
