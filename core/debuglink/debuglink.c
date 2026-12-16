@@ -603,11 +603,7 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		uint32_t ip = (uint32_t)a[1] | ((uint32_t)a[2] << 8) | ((uint32_t)a[3] << 16) | ((uint32_t)a[4] << 24);
 		settings_t *st = settings_begin();
 
-		st->usb_mode = (a[0] & 1u) ? 1 : 0;
-		st->net_flags = (uint8_t)((st->net_flags & SETTINGS_NET_TFTP_NO_WRITE) |	// not this op's
-					  (CONFIG_DMR_CONTROL_STATION && (a[0] & 2u) ? SETTINGS_NET_PASSTHROUGH : 0) |
-					  (CONFIG_DMR_CONTROL_STATION && (a[0] & 4u) ? SETTINGS_NET_FIXED_LINK : 0));
-		st->net_link_ip = ip;
+		settings_usb_net_update(st, a[0], ip, CONFIG_DMR_CONTROL_STATION);
 		settings_end(now);
 		hostlink_settings_changed();
 		break;

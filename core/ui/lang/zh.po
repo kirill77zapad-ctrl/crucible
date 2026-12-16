@@ -4971,11 +4971,6 @@ msgid "Brightness"
 msgstr "亮度"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_LCD_CLOCK"
-msgid "LCD clock"
-msgstr "LCD 时钟"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BACKLIGHT_DIM_OFF"
 msgid "Backlight Dim/Off"
 msgstr "背光变暗/关闭"
@@ -5019,6 +5014,11 @@ msgstr "接收音频电平"
 msgctxt "SET_LABEL_SCAN_DISPLAY"
 msgid "Scan display"
 msgstr "扫描显示"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_LCD_CLOCK"
+msgid "LCD clock"
+msgstr "LCD 时钟"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"

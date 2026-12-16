@@ -175,6 +175,17 @@ wattmeter. Earlier versions had a 1 W level. A channel or a setting on 1 W is no
 | **Highlight color** | The color of the selected item. |
 | **Filled status bar** | On or off. The default is on. |
 
+## LCD clock and reset
+<!-- requires: LCD_CLOCK -->
+<!-- spec: docs/spec/hardware-md9600.md -->
+
+On {{boards/md9600}}, **Settings > Display > LCD clock** sets the screen's clock to **18 MHz** or **4.5 MHz**. The default is
+18 MHz. The radio saves your choice and uses it when you turn it on again.
+
+You can assign **LCD reset** to the push or hold action of any programmable key in **Settings > Keys**. The radio does
+not assign it to a key by default. If the screen goes blank, push the assigned key to restart the LCD controller and
+draw the screen again. The radio and its scan continue.
+
 ## Large callsigns
 <!-- requires: CALLER_BIG -->
 

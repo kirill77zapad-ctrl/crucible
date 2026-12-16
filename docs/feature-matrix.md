@@ -234,6 +234,7 @@ is `tools/bringup.py list --radio <id>`.
 | `home_colors` | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded | off | not recorded |
 | `menu_grid` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `home_keys` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `lcd_clock` | off | off | off | off | off | off | not recorded | off | off | off | off |
 | `sql_tone_hold` | off | off | off | off | off | off | off | off | off | off | off |
 <!-- end generated -->
 
@@ -383,6 +384,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `CLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `LCD_CLOCK` | ○ | ○ | ○ | ○ | ○ | ○ | ● | ○ | ○ | ○ | ○ |
 | `TX_POWER_MENU` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CHANNEL_LIST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
@@ -514,6 +516,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Contact editor: a new contact from Find or a call's actions (name, ID, type, timeslot) | `CONTACT_EDIT` | 1,728 | 1,892 | Needs `CHANNEL_EDIT` and `DMR` |
 | Volume bar when a knob the MCU reads turns (#354) | `VOLUME_BAR` | 520 | 492 | Shows only on a radio with such a knob. Off, the volume screen keeps the segment drawing it now shares (about 90 bytes) |
 | Key assignment (Settings > Keys, codeplug) | `KEY_ASSIGN` | 2,468 | 2,224 | Up to 9 keys |
+| LCD clock choice and programmable LCD reset | `LCD_CLOCK` | — | — | MD-9600 only. The default is 18 MHz; 4.5 MHz is a saved choice. The reset reinitializes the display controller and redraws the screen ([hardware-md9600.md](spec/hardware-md9600.md)). |
 | Scan, band scan, dual watch, nuisance delete | `SCAN` | 25,640 | 24,204 |  |
 | Dual watch: A and B in any zone or the VFO, PTT on the selected one, its screens, talk back | `DUAL_WATCH` | 20,876 | 20,640 | Needs `SCAN`. Without it, only the debug link's dual watch (two channels of one zone). |
 | Zone priority channel: a zone scan comes back to it and looks at it every 2 s during a hold elsewhere; Set as priority in the zone editor | `ZONE_PRIORITY` | 1,224 | — | Needs `SCAN`. About 136 B of RAM. Off: the codeplug's priority keys are kept but not read ([radio-features.md](spec/radio-features.md) 2). Measured 2026-12-03 |

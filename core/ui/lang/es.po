@@ -4969,11 +4969,6 @@ msgid "Brightness"
 msgstr "Brillo"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_LCD_CLOCK"
-msgid "LCD clock"
-msgstr "Reloj LCD"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BACKLIGHT_DIM_OFF"
 msgid "Backlight Dim/Off"
 msgstr "Luz tenue/apagada"
@@ -5017,6 +5012,11 @@ msgstr "Niveles audio RX"
 msgctxt "SET_LABEL_SCAN_DISPLAY"
 msgid "Scan display"
 msgstr "Vista de escaneo"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_LCD_CLOCK"
+msgid "LCD clock"
+msgstr "Reloj LCD"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"

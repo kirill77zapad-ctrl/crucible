@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// LCD reset remains optional, and a stored assignment works on either MD-9600 home key.
+// LCD reset remains optional, and a stored assignment works on either home key.
 #include <stdio.h>
 #include <string.h>
 #include "board.h"

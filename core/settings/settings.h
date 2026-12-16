@@ -683,12 +683,20 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 #define SETTINGS_AUDIO_MASK			0xC0u
 #define SETTINGS_AUDIO_SHIFT			6
 
-// settings_t.net_flags (the USB network personality; 0 = as before)
+// settings_t.net_flags (USB network and LCD choices; 0 = as before)
 #define SETTINGS_NET_TFTP_NO_WRITE	0x01u	// TFTP refuses codeplug writes (0: allowed, as the CPS over USB; docs/spec/tftp.md)
 #define SETTINGS_NET_PASSTHROUGH	0x02u	// the PC is the endpoint of the radio's own IP data (docs/spec/usb-network.md 5.2)
 #define SETTINGS_NET_FIXED_LINK		0x04u	// the link is a fixed private pair (net_link_ip), not 12.<ID> / 13.<ID>/32 (5.3)
+#define SETTINGS_NET_USB_MASK		(SETTINGS_NET_PASSTHROUGH | SETTINGS_NET_FIXED_LINK)
 #define SETTINGS_NET_LCD_CLOCK_MASK	0x18u	// display clock: 0 default 18 MHz, 0x08 4.5 MHz; other values default
 #define SETTINGS_NET_LCD_CLOCK_SLOW	0x08u
+static inline void settings_usb_net_update(settings_t *st, uint8_t requested, uint32_t ip, bool control_station)
+{
+	st->usb_mode = (requested & 1u) ? 1 : 0;
+	st->net_flags = (uint8_t)((st->net_flags & ~SETTINGS_NET_USB_MASK) |
+		(control_station ? requested & SETTINGS_NET_USB_MASK : 0));
+	st->net_link_ip = ip;
+}
 static inline bool settings_lcd_clock_slow(const settings_t *s)
 {
 	return (s->net_flags & SETTINGS_NET_LCD_CLOCK_MASK) == SETTINGS_NET_LCD_CLOCK_SLOW;

@@ -2799,10 +2799,30 @@ static void test_lcd_clock_choice(void)
 	boot();
 	settings_read(&s);
 	CHECK(settings_lcd_clock_slow(&s));
+	// The Debug Link USB network operation changes only its two network bits.
+	w = settings_begin();
+	settings_usb_net_update(w, 7u, 0x010aa8c0u, true);
+	settings_end(2);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(settings_lcd_clock_slow(&s));
+	CHECK(s.usb_mode == 1 && s.net_link_ip == 0x010aa8c0u);
+	CHECK((s.net_flags & SETTINGS_NET_USB_MASK) == SETTINGS_NET_USB_MASK);
+	w = settings_begin();
+	settings_usb_net_update(w, 0, 0, true);
+	settings_end(3);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(settings_lcd_clock_slow(&s));
+	CHECK(s.usb_mode == 0 && s.net_link_ip == 0 && !(s.net_flags & SETTINGS_NET_USB_MASK));
+	settings_usb_net_update(&s, 7u, 1u, false);
+	CHECK(s.usb_mode == 1 && s.net_link_ip == 1u && s.net_flags == SETTINGS_NET_LCD_CLOCK_SLOW);
 	// A stray or future clock code must use the 18 MHz default.
 	w = settings_begin();
 	w->net_flags |= 0x10u;
-	settings_end(2);
+	settings_end(4);
 	CHECK(settings_flush());
 	boot();
 	settings_read(&s);
