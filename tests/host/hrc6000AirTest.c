@@ -1630,49 +1630,53 @@ static void test_fusion_ptt_contention(void)
 	const dmr_voice_source_t *voice = ambeVoiceSource();
 	uint8_t frame[DMR_AMBE_FRAME_BYTES], bits[VOCODER_BITS];
 	air_tx_chunk_t header = chunk(0x54, 144, AIR_TX_LAST);
-	ambeVoiceTxProfile(AMBE_TX_YSF);
-	voice->begin(voice->ctx);	// the real YSF call begins audio before asking the provider to start
-	fusion.mic[0] = 301;
-	CHECK(hrc6000_air_tx_queue(AIR, &header));
-	bool started = fusion_begin(fusion_wait);
-	printf("Fusion PTT model: start %s at %u ms, watchdog capture age %u ms, settle dispatches %u, RX jobs %d, encodes %u\n",
-	       started ? "accepted" : "refused", fusion.elapsed, fusion_hang_ms, fusion.radio_pieces,
-	       smg.calls - 1, fusion.encodes);
-	CHECK(started && fusion_hang_ms == 0 && fusion.elapsed >= FUSION_SETTLE_MS && fusion.elapsed < 65);
-	if (!started) {
-		voice->end(voice->ctx);
-		hrc6000_air_close(AIR, true);
-		return;
-	}
-	CHECK(smg.calls == 1 && fusion.restores == 0 && rf_on == 0);
-	CHECK(voice->next(frame, voice->ctx) && ambeFecDecode(frame, bits, NULL) == 0 && bits[0] == 1);
-	for (unsigned n = 0; n < 5; n++) {
+	// Finish two calls in the same session. Keep a third start to exercise an abort after key-up.
+	for (int call = 1; call <= 3; call++) {
+		if (call > 1) {
+			copy_half(0, false);	// the same pending receive half as on the first press
+			memset(fusion.left, 0, sizeof(fusion.left));
+			fusion.origin = t_us;
+			fusion.mic_due = fusion.half_due = 1;
+			fusion.next_half = 1;
+			fusion.next_worker = 0;
+			vApplicationIdleHook();
+		}
+		ambeVoiceTxProfile(AMBE_TX_YSF);
+		voice->begin(voice->ctx);	// YSF starts audio before asking the provider to start
+		fusion.mic[0] = 301;
+		fusion.mic[1] = (int16_t)(300 + call);	// alternate a bit to distinguish this call from the previous one
+		CHECK(hrc6000_air_tx_queue(AIR, &header));
+		int delivered = smg.calls;
+		unsigned encodes = fusion.encodes;
+		bool started = fusion_begin(fusion_wait);
+		printf("Fusion PTT model: start %s at %u ms, watchdog capture age %u ms, settle dispatches %u, RX jobs %d, encodes %u\n",
+		       started ? "accepted" : "refused", fusion.elapsed, fusion_hang_ms, fusion.radio_pieces,
+		       smg.calls - delivered, fusion.encodes - encodes);
+		CHECK(started && fusion_hang_ms == 0 && fusion.elapsed >= FUSION_SETTLE_MS && fusion.elapsed < 65);
+		if (!started) {
+			voice->end(voice->ctx);
+			hrc6000_air_close(AIR, true);
+			return;
+		}
+		CHECK(smg.calls == delivered && fusion.restores == 0 && rf_on == call - 1);
+		CHECK(voice->next(frame, voice->ctx) && ambeFecDecode(frame, bits, NULL) == 0 &&
+		      bits[0] == 1 && bits[1] == (call & 1));
 		tick();
+		tick();
+		CHECK(got.n_started == call && got.n_done == call - 1 && rf_on == call && rf_off == call - 1);
+		if (call == 3) {
+			hrc6000_air_tx_abort(AIR);
+			hrc6000_air_poll(AIR);
+		} else {
+			tick();
+			tick();
+			tick();
+		}
+		CHECK(rf_off == call && got.n_done == call && got.t_done == t_us && !hrc6000_air_tx_active(AIR));
+		CHECK(got.done_arg == 0 && got.n_underrun == 0 && AIR->st.stalls == 0);
+		voice->end(voice->ctx);
+		fusion_rx_returns();
 	}
-	CHECK(rf_on == 1 && rf_off == 1 && got.n_done == 1 && !hrc6000_air_tx_active(AIR));
-	voice->end(voice->ctx);
-	fusion_rx_returns();
-
-	// Key again, this time abort after the PA has started. The new call gets a fresh first voice block.
-	memset(fusion.left, 0, sizeof(fusion.left));
-	fusion.origin = t_us;
-	fusion.elapsed = fusion.radio_pieces = 0;
-	fusion.mic_due = fusion.half_due = 1;
-	vApplicationIdleHook();
-	ambeVoiceTxProfile(AMBE_TX_YSF);
-	voice->begin(voice->ctx);
-	fusion.mic[0] = 301;
-	CHECK(hrc6000_air_tx_queue(AIR, &header));
-	CHECK(fusion_begin(fusion_wait));
-	CHECK(voice->next(frame, voice->ctx) && ambeFecDecode(frame, bits, NULL) == 0 && bits[0] == 1);
-	tick();
-	tick();
-	CHECK(rf_on == 2);
-	hrc6000_air_tx_abort(AIR);
-	hrc6000_air_poll(AIR);
-	CHECK(rf_off == 2 && got.n_done == 2 && !hrc6000_air_tx_active(AIR));
-	voice->end(voice->ctx);
-	fusion_rx_returns();
 
 	// Leave the same callback costs and input rates running after TX has finished.
 	unsigned feeds = watchdog_state()->feeds;
