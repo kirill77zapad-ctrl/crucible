@@ -30,6 +30,7 @@ static radio_ysf_wx_t wx;		// the radio's state, read at each draw
 static char body[80];			// the body of whichever page is drawn (one at a time)
 static uint32_t asked_ms;
 static uint32_t asked_serial;
+static uint16_t asked_list_first;
 static uint8_t asked_cmd = YSF_WX_NONE;
 static uint8_t asked_row;
 static bool timeout_shown;
@@ -98,6 +99,8 @@ static bool send(uint8_t cmd, uint32_t arg, const char *text)
 	asked_ms = ui_st.now_ms;
 	timeout_shown = false;
 	asked_cmd = cmd;
+	if (cmd == YSF_WX_ALL)
+		asked_list_first = (uint16_t)arg;
 	asked_row = asked_cmd == YSF_WX_ALL ? WX_ROOMS : (uint8_t)ui_frame()->focus;
 	asked_serial = reply_serial();
 	ui_dirty();
@@ -317,11 +320,16 @@ static bool more(void)
 	return !wx.search && wx.rooms && wx.rooms_first + wx.rooms - 1u < wx.rooms_total;
 }
 
+static bool retry_list(void)
+{
+	return asked_cmd == YSF_WX_ALL && no_answer();
+}
+
 static uint16_t rooms_count(void)
 {
 	wx_read();
 	if (asking_list() && pending())
-		return 0;	// an earlier page cannot fill a request that did not get an answer
+		return retry_list() ? 1 : 0;	// an earlier page cannot fill a request that did not get an answer
 	return (uint16_t)(wx.rooms + (more() ? 1 : 0));
 }
 
@@ -330,6 +338,10 @@ static void rooms_item(uint16_t i, ui_item_t *it)
 	ysf_wx_room_t r;
 	sbuf_t b;
 
+	if (retry_list()) {
+		str_copy(it->label, sizeof it->label, TR(WX_ROW_RETRY, "Retry"));
+		return;
+	}
 	if (i >= wx.rooms) {
 		str_copy(it->label, sizeof it->label, TR(WX_ROW_NEXT_PAGE, "Next page"));
 		return;
@@ -348,9 +360,13 @@ static void rooms_select(uint16_t i, bool hold)
 {
 	ysf_wx_room_t r;
 
-	(void)hold;
 	if (i >= rooms_count())
 		return;
+	if (retry_list()) {
+		if (!hold)
+			send(YSF_WX_ALL, asked_list_first, NULL);
+		return;
+	}
 	if (i == wx.rooms) {
 		send(YSF_WX_ALL, (uint32_t)wx.rooms_first + wx.rooms, NULL);
 		return;
@@ -387,9 +403,15 @@ static const char *rooms_body(void)
 	return body;
 }
 
+static const char *rooms_hint(void)
+{
+	return retry_list() || more() ? TR(HINT_OK_CHOOSE_BACK, "OK choose  Back") :
+		TR(HINT_OK_CONNECT_BACK, "OK connect  Back");
+}
+
 const ui_scr_def_t ui_room_list_screen = {
-	.name = "room-list", .flags = SF_LIST | SF_FIELD, .prefix = TRN(WX_ROW_ROOM_LIST, "Room list"),
-	.hint = TRN(HINT_OK_CONNECT_BACK, "OK connect  Back"),
+	.name = "room-list", .flags = SF_LIST | SF_FIELD | SF_HINT_FN, .prefix = TRN(WX_ROW_ROOM_LIST, "Room list"),
+	.hint_fn = rooms_hint,
 	.count = rooms_count, .item = rooms_item, .select = rooms_select, .body = rooms_body,
 };
 

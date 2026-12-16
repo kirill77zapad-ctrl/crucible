@@ -61,6 +61,7 @@ typedef struct {
 } ysf_wx_rx_t;
 
 void ysf_wx_rx_begin(ysf_wx_rx_t *r);
+bool ysf_wx_rx_room_list(const ysf_wx_rx_t *r);
 // A frame of a data transmission: its FN, BN and FT and the two 20-byte channels (ok bit 0: the first decoded, bit 1
 // the second). True when the reply is whole (FN = FT of a block that isn't full)
 bool ysf_wx_rx_frame(ysf_wx_rx_t *r, uint8_t fn, uint8_t bn, uint8_t ft, const uint8_t c1[20], const uint8_t c2[20],

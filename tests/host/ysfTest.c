@@ -722,7 +722,21 @@ static uint16_t reply_end(uint8_t *d, uint16_t n)
 }
 
 // A node's data transmission of d through the framer into a call layer: header, blocks of FN 0..FT, terminator
-static void send_data(air_framer_t *fr, FILE *out, const uint8_t *d, uint16_t len, int lose_fn)
+enum room_fault {
+	ROOM_CLEAN, ROOM_BURST40, ROOM_OTHER_BURST40, ROOM_BURST41, ROOM_WRONG_GROUP, ROOM_CSD1, ROOM_CSD2,
+	ROOM_DROP, ROOM_SECOND_FAILURE,
+	ROOM_FOLLOW_GROUP, ROOM_FOLLOW_ROUTE, ROOM_FOLLOW_MODE, ROOM_FOLLOW_BLOCK, ROOM_FOLLOW_FRAME,
+	ROOM_FOLLOW_TIME, ROOM_NO_TERM,
+};
+
+static void room_burst(uint8_t *frame, unsigned span)
+{
+	for (unsigned j = YSF_FICH_SYM + 23; j < YSF_FICH_SYM + 23 + span; j++)
+		air_sym_put(frame, (uint16_t)j, air_sym_get(frame, (uint16_t)j) ^ 3u);
+}
+
+static void send_room_frames(air_framer_t *fr, FILE *out, const uint8_t *d, uint16_t len, int lose_fn,
+			     enum room_fault fault)
 {
 	static uint8_t frame[YSF_FRAME_BYTES];
 	static ysf_fec_work_t work;
@@ -730,10 +744,13 @@ static void send_data(air_framer_t *fr, FILE *out, const uint8_t *d, uint16_t le
 	uint8_t c1[20], c2[20];
 	uint16_t at = 0;
 	uint8_t last_bn = 0;
+	uint32_t now_us = 0;
 
 	for (int part = 0; part < 3; part++) {
 		uint8_t blk = 0;
 
+		if (fault == ROOM_NO_TERM && part == 2)
+			break;
 		do {
 			uint8_t ft = 1;
 			if (part == 1) {
@@ -771,6 +788,50 @@ static void send_data(air_framer_t *fr, FILE *out, const uint8_t *d, uint16_t le
 						c2[k] = d[at++];
 				}
 				ysf_csd_put(frame, c1, c2);
+				bool first_fault = fault != ROOM_CLEAN && fault != ROOM_OTHER_BURST40 && blk == 2 && fn == 5;
+				bool second_fault = (fault == ROOM_OTHER_BURST40 || fault == ROOM_SECOND_FAILURE) &&
+						    blk == 3 && fn == 3;
+
+				if (part == 1 && (first_fault || second_fault)) {
+					if (fault == ROOM_DROP) {
+						now_us += 100000;
+						continue;
+					}
+					if (fault == ROOM_WRONG_GROUP) {
+						ysf_fich_t wrong = f;
+
+						wrong.dgid = 2;
+						ysf_fich_put(frame, &wrong);
+					}
+					room_burst(frame, fault == ROOM_BURST41 ? 41 : 40);
+					ysf_fich_t decoded;
+
+					CHECK(ysf_fich_get(frame, NULL, &work, &decoded) < 0,
+					      "impaired room frame really fails FICH (fault %d)", fault);
+					if (fault == ROOM_CSD1 || fault == ROOM_CSD2) {
+						uint8_t channel = fault == ROOM_CSD1 ? 0 : 1;
+
+						for (uint8_t b = 0; b < 5; b++)
+							memset(frame + (YSF_BLOCK_SYM(b) + channel * 36) / 4, 0, 9);
+						CHECK(ysf_csd_get(frame, NULL, channel, &work, c1) < 0 &&
+						      ysf_csd_get(frame, NULL, channel ^ 1u, &work, c2) >= 0,
+						      "the impaired room frame fails only payload channel %u", channel + 1u);
+					}
+				}
+				if (part == 1 && blk == 2 && fn == 6 && fault >= ROOM_FOLLOW_GROUP && fault <= ROOM_FOLLOW_TIME) {
+					ysf_fich_t wrong = f;
+
+					switch (fault) {
+					case ROOM_FOLLOW_GROUP: wrong.dgid = 2; break;
+					case ROOM_FOLLOW_ROUTE: wrong.mr = 1; break;
+					case ROOM_FOLLOW_MODE: wrong.dt = YSF_DT_VD2; break;
+					case ROOM_FOLLOW_BLOCK: wrong.bn = 3; break;
+					case ROOM_FOLLOW_FRAME: wrong.fn = 7; break;
+					case ROOM_FOLLOW_TIME: now_us += 10000; break;
+					default: break;
+					}
+					ysf_fich_put(frame, &wrong);
+				}
 				if ((lose_fn == -2 || lose_fn == -3) && part == 0)
 					continue;	// no transmission header
 				if (lose_fn == -3 && part == 1 && blk == 0 && fn == 0)
@@ -797,17 +858,77 @@ static void send_data(air_framer_t *fr, FILE *out, const uint8_t *d, uint16_t le
 					continue;
 				}
 				for (uint16_t s0 = 0; s0 < YSF_FRAME_SYMS; s0 += 120) {
-					air_chunk_t c = { .sync_at = -1, .nsyms = 120 };
+					air_chunk_t c = { .sync_at = -1, .nsyms = 120, .t_us = now_us };
 					uint8_t chunk[30];
 
 					air_syms_copy(chunk, 0, frame, s0, 120);
 					c.hard = chunk;
 					air_framer_rx(fr, &c);
+					now_us += 25000;
 				}
 			}
 			blk++;
 		} while (part == 1 && at < len);
 	}
+}
+
+static void send_data(air_framer_t *fr, FILE *out, const uint8_t *d, uint16_t len, int lose_fn)
+{
+	send_room_frames(fr, out, d, len, lose_fn, ROOM_CLEAN);
+}
+
+static void room_control_recovery(air_framer_t *fr, ysf_call_rx_t *rx, uint8_t *d, uint16_t len)
+{
+	ysf_wx_t expected = wx_got;
+
+	for (int header = -1; header >= -2; header--) {
+		for (unsigned fault = ROOM_BURST40; fault <= ROOM_NO_TERM; fault++) {
+			wx_n = 0;
+			uint32_t recovered = rx->stats.wx_recovered, failed = rx->stats.fich_fail;
+
+			send_room_frames(fr, NULL, d, len, header, (enum room_fault)fault);
+			if (fault == ROOM_BURST40 || fault == ROOM_OTHER_BURST40) {
+				CHECK(wx_n == 1 && wx_got.rooms == expected.rooms &&
+				      wx_got.rooms_total == expected.rooms_total &&
+				      memcmp(wx_got.room, expected.room, sizeof expected.room) == 0,
+				      "recover all 20 room records from a 40-symbol burst (fault %u, header %d)", fault, header);
+				CHECK(rx->stats.wx_recovered == recovered + 1 && rx->stats.fich_fail == failed + 1,
+				      "one FICH failure and one completed recovery (header %d)", header);
+			} else {
+				CHECK(wx_n == 0 && rx->stats.wx_recovered == recovered,
+				      "room recovery rejects fault %u (header %d)", fault, header);
+			}
+			const air_chunk_t loss = { .flags = AIR_CHUNK_NO_SIGNAL };
+
+			air_framer_rx(fr, &loss);
+		}
+	}
+	d[len - 1] ^= 1;
+	wx_n = 0;
+	send_room_frames(fr, NULL, d, len, -1, ROOM_BURST40);
+	CHECK(wx_n == 0, "an otherwise recoverable room frame cannot bypass the message checksum");
+	d[len - 1] ^= 1;
+
+	d[5] = '0';
+	d[22] = '1';
+	for (unsigned j = 0; j < 20; j++)
+		d[29 + j * 50] = '1';
+	reply_end(d, len - 2);
+	wx_n = 0;
+	send_data(fr, NULL, d, len, -1);
+	CHECK(wx_n == 1 && wx_got.search && wx_got.rooms == 20, "the clean search fixture decodes");
+	wx_n = 0;
+	send_room_frames(fr, NULL, d, len, -1, ROOM_BURST40);
+	CHECK(wx_n == 0, "the same burst in a search reply cannot be repaired");
+	d[5] = '2';
+	d[22] = '0';
+	for (unsigned j = 0; j < 20; j++)
+		d[29 + j * 50] = '5';
+	reply_end(d, len - 2);
+	wx_n = 0;
+	send_data(fr, NULL, d, len, -1);
+	CHECK(wx_n == 1 && !wx_got.search && memcmp(wx_got.room, expected.room, sizeof expected.room) == 0,
+	      "a clean room page still works after rejected recovery");
 }
 
 static void fuzz_room_replies(air_framer_t *fr, const uint8_t *seed, uint16_t len)
@@ -985,6 +1106,7 @@ static void testRooms(void)
 	      "list: n %u kind %u rooms %u total %u", wx_n, wx_got.kind, wx_got.rooms, wx_got.rooms_total);
 	CHECK(!strcmp(wx_got.room[0].id, "10000") && !strcmp(wx_got.room[19].name, "ROOM-19") && wx_got.room[19].users == 19,
 	      "list: rooms read");
+	room_control_recovery(&fr, &rx, d, len);
 	// Without the header, FN 0 still identifies a complete data transmission; entry at FN 1 does not.
 	wx_n = 0;
 	send_data(&fr, NULL, d, len, -2);

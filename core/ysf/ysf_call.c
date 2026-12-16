@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "../air/air_syms.h"
 
 // ── Fields ──
 #define CM_RADIO_ID	1	// call mode a radio sends with a destination of "*****" and its radio ID (ysf.md 4.2)
@@ -257,6 +258,74 @@ static void on_vd1_dch(ysf_call_rx_t *c, uint8_t fn, const uint8_t d[YSF_CSD_BYT
 		changed(c);
 }
 
+enum { WX_REPAIR_NONE, WX_REPAIR_WAIT, WX_REPAIR_CONFIRMED };
+
+static void wx_begin(ysf_call_rx_t *c, bool late)
+{
+	ysf_wx_rx_begin(&c->wx);
+	c->wx.late = late;
+	c->wx_prev.fi = YSF_FI_HEADER;
+	c->wx_repair = WX_REPAIR_NONE;
+}
+
+static bool wx_adjacent(const ysf_call_rx_t *c, const ysf_rx_frame_t *f)
+{
+	uint32_t elapsed = f->t_us - c->wx_prev_us;
+
+	return !(f->flags & AIR_FRAME_NO_SYNC) && elapsed >= 95000u && elapsed <= 105000u;
+}
+
+static bool wx_next_matches(const ysf_call_rx_t *c, const ysf_rx_frame_t *f)
+{
+	const ysf_fich_t *p = &c->wx_prev, *n = &f->fich;
+
+	return f->fich_errs >= 0 && wx_adjacent(c, f) && n->fn == p->fn + 2u &&
+	       n->fi == p->fi && n->cs == p->cs && n->cm == p->cm && n->bn == p->bn && n->bt == p->bt &&
+	       n->ft == p->ft && n->dev == p->dev && n->mr == p->mr && n->voip == p->voip &&
+	       n->dt == p->dt && n->sql == p->sql && n->dgid == p->dgid;
+}
+
+static bool wx_repair_frame(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
+{
+	ysf_wx_rx_t *r = &c->wx;
+	ysf_fich_t expected = c->wx_prev;
+
+	if (c->wx_repair != WX_REPAIR_NONE || !c->active || c->call.dt != YSF_DT_DATA ||
+	    !r->on || r->broken || r->complete || r->hold_rooms || !ysf_wx_rx_room_list(r) ||
+	    expected.fi != YSF_FI_COMMS || expected.dgid != c->call.dgid ||
+	    r->fn < 2 || r->fn >= r->ft || expected.fn + 1u != r->fn ||
+	    expected.bn != (r->blk & 3u) || expected.ft != r->ft || !wx_adjacent(c, f))
+		return false;
+
+	// Reuse FEC scratch before either payload decode. Two distinct CRC-valid FICH codewords cannot both agree
+	// with these symbols outside their own 40-symbol windows (ysf.md 9.3).
+	uint8_t *encoded = (uint8_t *)c->rx.work.soft;
+	uint16_t first = YSF_HEAD_SYMS;
+
+	expected.fn++;
+	memset(encoded, 0, YSF_HEAD_SYMS / 4);
+	ysf_fich_put(encoded, &expected);
+	for (uint16_t i = YSF_FICH_SYM; i < YSF_HEAD_SYMS; i++) {
+		if (air_sym_get(encoded, i) == air_sym_get(f->hard, i))
+			continue;
+		if (first == YSF_HEAD_SYMS)
+			first = i;
+		if (i - first >= 40)
+			return false;
+	}
+
+	uint8_t c1[YSF_CSD_BYTES], c2[YSF_CSD_BYTES];
+
+	if (ysf_csd_get(f->hard, f->soft, 0, &c->rx.work, c1) < 0 ||
+	    ysf_csd_get(f->hard, f->soft, 1, &c->rx.work, c2) < 0)
+		return false;
+	(void)ysf_wx_rx_frame(r, expected.fn, expected.bn, expected.ft, c1, c2, 3);
+	c->stats.data_frames++;
+	c->wx_repair = WX_REPAIR_WAIT;
+	c->wx_prev_us = f->t_us;
+	return true;
+}
+
 static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 {
 	uint8_t c1[YSF_CSD_BYTES], c2[YSF_CSD_BYTES], ok = 0;
@@ -286,26 +355,29 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 	}
 	switch (f->fich.fi) {
 	case YSF_FI_HEADER:
-		ysf_wx_rx_begin(&c->wx);
+		wx_begin(c, false);
 		return;
 	case YSF_FI_COMMS:
 		if (!c->wx.on) {
 			// FN 0 of block 0 repeats the addressing. A later start could omit payload.
 			if (!opening || f->fich.fn != 0 || f->fich.bn != 0)
 				return;
-			ysf_wx_rx_begin(&c->wx);
-			c->wx.late = true;
+			wx_begin(c, true);
 		}
 		if (f->fich.dgid != c->call.dgid)
 			c->wx.broken = true;
 		ok = (uint8_t)((ysf_csd_get(f->hard, f->soft, 0, &c->rx.work, c1) >= 0) |
 			       (ysf_csd_get(f->hard, f->soft, 1, &c->rx.work, c2) >= 0) << 1);
 		whole = ysf_wx_rx_frame(&c->wx, f->fich.fn, f->fich.bn, f->fich.ft, c1, c2, ok);
-		if (!whole)
+		c->wx_prev = f->fich;
+		c->wx_prev_us = f->t_us;
+		if (f->flags & AIR_FRAME_NO_SYNC)
+			c->wx_prev.fi = YSF_FI_HEADER;
+		if (!whole || c->wx_repair != WX_REPAIR_NONE)
 			return;
 		break;
 	case YSF_FI_TERM:
-		if (c->wx.late) {
+		if (c->wx.late || c->wx_repair != WX_REPAIR_NONE) {
 			uint8_t last = c->wx.blk & 3u;
 			bool next_block = c->wx.ft == 7 && f->fich.bn == ((last + 1u) & 3u);
 
@@ -318,6 +390,8 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 	}
 	if (ysf_wx_rx_end(&c->wx)) {
 		c->stats.wx_replies++;
+		if (c->wx_repair == WX_REPAIR_CONFIRMED)
+			c->stats.wx_recovered++;
 		if (c->sink->wx)
 			c->sink->wx(&c->wx.out, c->ctx);
 	}
@@ -335,10 +409,16 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 	c->stats.frames++;
 	if (f->rssi_dbm)
 		c->call.rssi_dbm = f->rssi_dbm;
+	if (c->wx_repair == WX_REPAIR_WAIT) {
+		if (wx_next_matches(c, f))
+			c->wx_repair = WX_REPAIR_CONFIRMED;
+		else
+			c->wx.broken = true;
+	}
 	if (f->fich_errs < 0) {
-		// A frame placed by the call's order: a communications frame, its FN the next (in a data transmission the
-		// reply lost a frame)
 		c->stats.fich_fail++;
+		if (wx_repair_frame(c, f))
+			return;
 		c->wx.broken = true;
 		if (!c->active)
 			return;
@@ -416,6 +496,7 @@ static void on_lost(void *ctx)
 	ysf_call_rx_t *c = ctx;
 
 	c->wx.on = false;
+	c->wx_repair = WX_REPAIR_NONE;
 	call_end(c);
 }
 

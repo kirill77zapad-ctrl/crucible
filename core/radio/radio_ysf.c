@@ -613,6 +613,7 @@ static void count(const ysf_engine_view_t *ev)
 	radio_air_count(&stats.air, &air_base, ev->rx_calls, ev->tx_calls, ev->tx_filler, &eng->av.session.stats);
 	stats.frames += c->frames - call_base.frames;
 	stats.fich_fail += c->fich_fail - call_base.fich_fail;
+	stats.wx_recovered += c->wx_recovered - call_base.wx_recovered;
 	stats.csd_fail += c->csd_fail - call_base.csd_fail;
 	stats.dch_fail += c->dch_fail - call_base.dch_fail;
 	stats.voice += c->voice - call_base.voice;

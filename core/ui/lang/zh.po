@@ -1285,7 +1285,7 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "数据包"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK 选  返回"
@@ -6284,6 +6284,11 @@ msgstr "节点： "
 msgctxt "HINT_TYPE_OK_SEND_BACK"
 msgid "0-9 room  OK send  Back"
 msgstr "0-9 房间  OK 发送  返回"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_RETRY"
+msgid "Retry"
+msgstr "重试"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_NEXT_PAGE"

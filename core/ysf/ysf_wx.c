@@ -116,6 +116,13 @@ static bool is_list(const uint8_t *h)
 	return h[1] == 0x5D && h[2] == 0x46 && h[3] == 0x5F;
 }
 
+bool ysf_wx_rx_room_list(const ysf_wx_rx_t *r)
+{
+	const uint8_t *h = r->hdr;
+
+	return r->pos >= 6 && is_list(h) && (h[4] == 0x25 || h[4] == 0x26) && h[5] != '0';
+}
+
 static bool all_chars(const uint8_t *s, unsigned n, uint8_t lo, uint8_t hi)
 {
 	for (unsigned i = 0; i < n; i++)

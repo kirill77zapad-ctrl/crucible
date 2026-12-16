@@ -74,6 +74,7 @@ typedef struct {
 typedef struct {
 	radio_air_counts_t air;		// rx_calls, tx_calls, tx_filler; the session's rx_chunks, tx_underruns, tx_syms
 	uint32_t frames, fich_fail, csd_fail, dch_fail, voice, voice_held, fec_bits, vch_fixed;	// the call layer's
+	uint32_t wx_recovered;	// complete room lists recovered after one FICH failure
 	uint32_t begins, begin_fails;
 	uint32_t vd1_frames, vw_frames, vw_fec_bits;	// the call layer's: V/D mode 1 and VW voice frames, VW bits fixed
 	// The voice path (CONFIG_YSF_VW): switches made, switches to IMBE that found no memory, VCH dropped while a

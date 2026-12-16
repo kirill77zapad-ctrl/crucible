@@ -548,8 +548,16 @@ before the sum:
 The end is the last 0x03 followed by the byte sum of everything before that sum (the sum may itself be 0x03, and
 frames are padded past it). The decoder checks the communications frame order and payload CRCs. Without a header it
 can start only at block 0, FN 0, with both addressing CRCs valid. It then needs all communications frames and a
-matching terminator. A missing or bad communications frame drops the entire reply. A list is published only after
+matching terminator. Missing frames and bad payload CRCs drop the entire reply. A list is published only after
 the message checksum and all claimed rows pass. Bytes are parsed as they arrive (`core/ysf/ysf_wx.c`).
+
+For a Room list, the decoder may recover one received interior frame with an invalid FICH. The receiver must have
+seen sync and the preceding and following controls must agree on group, route, mode and block, with consecutive
+frame numbers. The adjacent frames must be 95 to 105 ms apart. The received control must match the expected
+re-encoded FICH outside one span of at most 40 of its 100 symbols. For the FICH code with its CRC, the code has
+rank 32 outside the union of any two such spans, so at most one valid control fits this model. Both payload CRCs,
+the matching terminator and the usual message checks still apply. `ysf.fich_fail` counts the failure and
+`ysf.wx_recovered` counts the complete pages decoded after recovery.
 
 | Reply | Bytes 1–3 | Fields |
 |---|---|---|
@@ -567,7 +575,7 @@ pad out space for all 20 rows with 49 spaces and CR per unused row. Only the pop
 |---|---|
 | Where | Tools > Rooms ([ui.md](ui.md) 2.7), # on Home and quick settings tile 3 on a YSF channel (Tone's place: YSF has no tones), a key set to Rooms (`KEYFN_YSF_ROOMS`). Off a YSF channel: "Rooms: on a YSF channel" |
 | The page | DG-ID (as quick settings tile 8: OK, two digits, OK sets both ways; BACK leaves it), Node (OK asks for the status), Current room (OK asks for the same status), Room ID (digits type it anywhere on the page, kept while the radio runs), Connect, Disconnect, Room list (20 a page), Search (text entry) |
-| Waiting | The selected action shows "Waiting..." and then "No answer" after 8 s. A status reply does not answer a list request. A new page request clears the previous rows so a missed reply cannot show them under the new page number |
+| Waiting | The selected action shows "Waiting..." and then "No answer" after 8 s. Select Retry to request the same Room list page again. A status reply does not answer a list request. A new page request clears the previous rows so a missed reply cannot show them under the new page number |
 | Page matching | The reply must arrive during the request window and match the list or search request. When the total is below the protocol's 999 limit, the page must contain the number of populated rows expected at the requested offset. The reply does not identify the offset. A repeat of the previous sequence from the same node cannot fill a different page |
 | State | `radio_ysf_wx`: the last reply's fields, what was asked; `radio_ysf_wx_room`: the page of rooms. The provider's task writes them, the screens read them under a sequence count |
 | Memory | The page lives in the engine. The parser leaves published rows alone until the radio core starts a new list request. The core clears the old row count before the parser can reuse its storage. Readers use the same sequence count for rows and metadata |

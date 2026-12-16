@@ -584,7 +584,7 @@ network): it asks the node where it is, connects it to a room, disconnects it, a
 | Room ID | Type a room's 5-digit number with the digit keys (anywhere on the page); **Back** takes a digit back |
 | Connect | Connects the node to the room ID typed |
 | Disconnect | Takes the node out of its room |
-| Room list | **OK** requests up to 20 rooms and opens the list. Select a room to connect, or **Next page** for more. If the node does not answer, the page shows "No answer" |
+| Room list | **OK** requests up to 20 rooms and opens the list. Select a room to connect, or **Next page** for more. If the page shows "No answer", select **Retry** to ask for the same page |
 | Search | Type a name or its start: the rooms that match, as a list |
 
 Each command is a short transmission (about half a second) with your callsign and radio ID, refused where PTT would be

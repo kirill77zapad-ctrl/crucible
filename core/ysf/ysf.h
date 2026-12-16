@@ -204,6 +204,7 @@ typedef struct {
 	uint32_t fec_bits;	// bits the FICH, CSD and DCH decoders corrected
 	uint32_t vch_fixed;	// VCH bits the vote corrected
 	uint32_t data_frames, wx_replies;	// frames of data transmissions; room replies parsed from them
+	uint32_t wx_recovered;	// complete room lists recovered after one FICH failure
 } ysf_call_stats_t;
 
 typedef struct {
@@ -217,6 +218,9 @@ typedef struct {
 	ysf_pos_rx_t pos;		// the position record being received
 	ysf_call_stats_t stats;
 	ysf_wx_rx_t wx;			// a data transmission being received
+	ysf_fich_t wx_prev;		// last synchronized communications control in this reply
+	uint32_t wx_prev_us;		// time of that frame, or of the frame being repaired
+	uint8_t wx_repair;
 } ysf_call_rx_t;
 
 void ysf_call_rx_init(ysf_call_rx_t *c, const ysf_call_sink_t *sink, void *ctx);
