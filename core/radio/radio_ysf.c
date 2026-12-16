@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "hal_time.h"
 #include "radio/radio_ysf.h"
 #include "radio/radio_bands.h"
 #include "ysf/ysf_engine.h"
@@ -17,7 +18,6 @@
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/call/dmr_call.h"
 #if CONFIG_YSF_POSITION
-#include "hal_time.h"
 #include "dmr/call/dmr_lc.h"
 #include "position/position.h"
 #endif
