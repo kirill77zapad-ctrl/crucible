@@ -55,3 +55,4 @@ endif
 ifneq ($(DM32_DMR_AF_LEVEL),)
 MCU_DEFS += -DFD6818_DMR_AF_LEVEL=$(DM32_DMR_AF_LEVEL)
 endif
+BOARD_UNSUPPORTED += LCD_CLOCK	# the display and data flash do not share an SPI bus

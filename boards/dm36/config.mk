@@ -17,3 +17,4 @@ BOARD_UNSUPPORTED += NAND_STORAGE # 16 MiB SPI NOR data flash
 BOARD_UNSUPPORTED += SPEAKER_SELECT # no speaker besides the one in the radio
 BOARD_NOT_WRITTEN += VOX # the board has no microphone level hook
 BOARD_NOT_WRITTEN += AUDIO_PROBE # the board has no audio tap hook
+BOARD_UNSUPPORTED += LCD_CLOCK	# the display and data flash do not share an SPI bus

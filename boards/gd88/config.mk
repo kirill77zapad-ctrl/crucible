@@ -62,3 +62,4 @@ BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't
 # DMR needs the codec merged for voice, so FM stays the one mode every configuration needs
 BOARD_REQUIRED := FM
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
+BOARD_UNSUPPORTED += LCD_CLOCK	# the display and data flash do not share an SPI bus

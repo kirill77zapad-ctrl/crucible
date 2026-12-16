@@ -73,3 +73,4 @@ CONFIG_NXDN := n
 CONFIG_P25 := n
 CONFIG_YSF := n
 endif
+BOARD_UNSUPPORTED += LCD_CLOCK	# the display and data flash do not share an SPI bus
