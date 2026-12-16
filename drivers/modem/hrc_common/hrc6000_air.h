@@ -236,10 +236,18 @@ bool hrc6000_air_tx_begin(hrc6000_air_t *a);
 // A start refused before it reached tx_begin or tx_prepare (the board left the mode): the queue is dropped, as their
 // own refusals drop it
 void hrc6000_air_tx_refused(hrc6000_air_t *a, uint32_t session);
-// The open session's identity, new at each open. A caller that gives up the lock between looking at a session and
-// starting it passes this back: a session closed and opened again meanwhile is left alone
+// The open session's identity, new at each open
 uint32_t hrc6000_air_session(const hrc6000_air_t *a);
-bool hrc6000_air_tx_begin_in(hrc6000_air_t *a, uint32_t session);
+// The board's side of a start, for a board with one synthesizer
+typedef struct {
+	void (*prepare)(void);	// the synthesizer to TX, with the lock held; NULL: the board switches per burst, start at once
+	void (*wait)(void);	// its settle time, without the lock; NULL: none
+	void (*restore)(void);	// the receiver back, with the lock held
+} hrc6000_air_synth_t;
+// A board's whole start: tx_prepare, the synthesizer, its wait, tx_finish. Entered with the ops lock held once,
+// returns with it released. A session closed during the wait is left to whoever has its memory now: nothing restored,
+// started or dropped
+bool hrc6000_air_tx_key(hrc6000_air_t *a, const hrc6000_air_synth_t *s);
 // For FM copy RX on a single synthesizer: discard obsolete samples before tuning. The board can then settle
 // unlocked. After checking the session is still current, finish starts TX or calls restore before rearming RX.
 bool hrc6000_air_tx_prepare(hrc6000_air_t *a);

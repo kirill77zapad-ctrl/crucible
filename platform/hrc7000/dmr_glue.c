@@ -621,10 +621,12 @@ HRC_FLASHFUNC static void air_close(void)
 	if (!air_on || !AIR->open) {
 		return;
 	}
+	vTaskSuspendAll();	// not inside another task's start (air_tx_begin)
 	lock(NULL);
 	hrc7000_air_close(AIR, active);
 	air_cb = NULL;
 	air_give();
+	(void)xTaskResumeAll();
 }
 
 HRC_FLASHFUNC static void air_rx_restart(void)
@@ -634,23 +636,30 @@ HRC_FLASHFUNC static void air_rx_restart(void)
 	}
 }
 
+// The hotspot starts from the host link task, which the radio task preempts, and lock() holds off the modem's
+// interrupts only: the scheduler too, so no other task closes or opens a session between a check and its use
 HRC_FLASHFUNC static bool air_tx_begin(void)
 {
+	vTaskSuspendAll();
 	lock(NULL);
 	if (!active || !air_on) {
 		if (air_on) {
 			hrc7000_air_tx_refused(AIR, hrc7000_air_session(AIR));
 		}
 		unlock(NULL);
+		(void)xTaskResumeAll();
 		return false;
 	}
 	uint32_t session = hrc7000_air_session(AIR);
 	unlock(NULL);
+	(void)xTaskResumeAll();
 	hrc_audio_pcm_tx_gate();	// the prompt FIFO also feeds the modulator (as tx_begin)
+	vTaskSuspendAll();
 	lock(NULL);
 	// A session closed meanwhile, or closed and opened again, is not this start's to begin or to drop
 	bool started = air_on && hrc7000_air_tx_begin_in(AIR, session);
 	unlock(NULL);
+	(void)xTaskResumeAll();
 	return started;
 }
 

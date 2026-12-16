@@ -1042,7 +1042,9 @@ receive set-up's slot clock runs on; about 28.7 ms after a stop with 0x40 = 0x03
 
 A refused start drops what was queued for it, with any pending end, so the next transmission sends only its own chunks.
 This holds for a refusal by `tx_begin`, by the preparation a one-synthesizer board does first, and by the board itself
-(it has left DMR). A start refused while another one prepares or transmits leaves that one's queue alone.
+(it has left DMR). A start refused while another one prepares or transmits leaves that one's queue alone. On a
+one-synthesizer board every start goes through the preparation (`hrc6000_air_tx_key`). A session closed during the
+synthesizer's wait is left alone when the old start returns: nothing restored, started or dropped.
 
 ### 10.5 Checked on air and not
 

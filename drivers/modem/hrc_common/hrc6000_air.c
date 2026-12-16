@@ -912,6 +912,7 @@ void hrc6000_air_close(hrc6000_air_t *a, bool chip)
 			dmr_setup(a);
 		}
 		a->open = false;
+		sessions++;	// a start still waiting for the synthesizer is no longer ours
 		a->tx_preparing = false;
 		a->cb = NULL;
 		a->ev_tail = a->ev_head;
@@ -1102,23 +1103,17 @@ void hrc6000_air_tx_refused(hrc6000_air_t *a, uint32_t session)
 	unlock(a);
 }
 
-bool hrc6000_air_tx_begin_in(hrc6000_air_t *a, uint32_t session)
+bool hrc6000_air_tx_begin(hrc6000_air_t *a)
 {
 	lock(a);
-	bool mine = session == a->session;
-	bool ok = mine && !a->tx_preparing && tx_ready(a);
+	bool ok = !a->tx_preparing && tx_ready(a);
 	if (ok) {
 		tx_start(a);
-	} else if (mine) {
+	} else {
 		refused(a);
 	}
 	unlock(a);
 	return ok;
-}
-
-bool hrc6000_air_tx_begin(hrc6000_air_t *a)
-{
-	return hrc6000_air_tx_begin_in(a, a->session);
 }
 
 bool hrc6000_air_tx_prepare(hrc6000_air_t *a)
@@ -1155,6 +1150,33 @@ bool hrc6000_air_tx_finish(hrc6000_air_t *a, void (*restore)(void))
 		}
 	}
 	unlock(a);
+	return ok;
+}
+
+bool hrc6000_air_tx_key(hrc6000_air_t *a, const hrc6000_air_synth_t *s)
+{
+	// Kept here: once the session closes, its memory is another owner's
+	const hrc6000_dmr_ops_t *ops = a->ops;
+	uint32_t session = a->session;
+
+	if (s->prepare == NULL) {
+		bool ok = hrc6000_air_tx_begin(a);
+		ops->unlock(ops->ctx);
+		return ok;
+	}
+	if (!hrc6000_air_tx_prepare(a)) {
+		ops->unlock(ops->ctx);
+		return false;
+	}
+	s->prepare();
+	ops->unlock(ops->ctx);
+	if (s->wait != NULL) {
+		s->wait();
+	}
+	ops->lock(ops->ctx);
+	// Closed meanwhile (and perhaps opened again): close gave the receiver back, and nothing here is this start's
+	bool ok = session == sessions && hrc6000_air_tx_finish(a, s->restore);
+	ops->unlock(ops->ctx);
 	return ok;
 }
 

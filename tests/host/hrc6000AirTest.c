@@ -1853,7 +1853,7 @@ static void test_refused_start(void)
 	hrc6000_air_close(AIR, true);
 }
 
-// An old session's refusal or start that arrives after the session was closed and another opened and filled
+// An old session's refusal that arrives after the session was closed and another opened and filled
 static void test_delayed_refusal(void)
 {
 	air_profile_t p;
@@ -1865,16 +1865,81 @@ static void test_delayed_refusal(void)
 	CHECK(hrc6000_air_session(AIR) != old && hrc6000_air_tx_queue(AIR, &c));
 	hrc6000_air_suspend(AIR);	// the new session is not ready: a refusal of its own would drop its chunk
 	hrc6000_air_tx_refused(AIR, old);
-	CHECK(!hrc6000_air_tx_begin_in(AIR, old));
 	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 1);
 	hrc6000_air_rx_restart(AIR);
-	CHECK(!hrc6000_air_tx_begin_in(AIR, old));	// nor does it start the new session's transmission
-	CHECK(!hrc6000_air_tx_active(AIR) && hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 1);
-	CHECK(hrc6000_air_tx_begin_in(AIR, hrc6000_air_session(AIR)));
+	CHECK(hrc6000_air_tx_begin(AIR));
 	tick();
 	tick();
 	CHECK(half_is(half_of_slot(2), 0x44));
 	hrc6000_air_close(AIR, true);
+}
+
+// A one-synthesizer board's start on a correlator profile (no FM copy), with another start inside its wait
+static struct {
+	air_profile_t p;
+	bool synth_tx;
+	int prepares, restores;
+	bool reopen;	// ... or the session only closes
+} key;
+
+static void key_prepare(void)
+{
+	CHECK(lock_depth > 0);
+	key.synth_tx = true;
+	key.prepares++;
+}
+
+static void key_restore(void)
+{
+	CHECK(lock_depth > 0);
+	key.synth_tx = false;
+	key.restores++;
+}
+
+// The old start waits: its session closes (the board gives the receiver back), and a new one gets as far as its own
+// wait for the synthesizer
+static void key_wait_replaced(void)
+{
+	CHECK(lock_depth == 0);
+	hrc6000_air_close(AIR, true);
+	key.synth_tx = false;
+	if (key.reopen) {
+		air_tx_chunk_t c = chunk(0x55, 144, 0);
+		CHECK(hrc6000_air_open(AIR, &key.p, on_event, NULL));
+		CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_prepare(AIR));
+		ops.lock(NULL);
+		key_prepare();
+		ops.unlock(NULL);
+	}
+}
+
+static void test_start_replaced_during_wait(void)
+{
+	static const hrc6000_air_synth_t synth = { key_prepare, key_wait_replaced, key_restore };
+
+	for (int reopen = 0; reopen < 2; reopen++) {
+		memset(&key, 0, sizeof(key));
+		key.reopen = reopen != 0;
+		open_p25(&key.p);
+		CHECK(!AIR->rx_copy);
+		air_tx_chunk_t c = chunk(0x44, 144, 0);
+		CHECK(hrc6000_air_tx_queue(AIR, &c));
+		ops.lock(NULL);
+		CHECK(!hrc6000_air_tx_key(AIR, &synth));
+		CHECK(lock_depth == 0 && key.restores == 0);
+		if (!reopen) {
+			CHECK(!hrc6000_air_tx_active(AIR) && key.prepares == 1);
+			continue;
+		}
+		// The new start is still waiting, its synthesizer on TX, nothing keyed, its chunk queued
+		CHECK(key.synth_tx && AIR->tx_preparing && !hrc6000_air_tx_active(AIR));
+		CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ - 1);
+		CHECK(hrc6000_air_tx_finish(AIR, key_restore));
+		tick();
+		tick();
+		CHECK(half_is(half_of_slot(2), 0x55) && key.restores == 0);
+		hrc6000_air_close(AIR, true);
+	}
 }
 
 static void test_fusion_watchdog_negative_control(void)
@@ -1907,6 +1972,7 @@ int main(void)
 	test_fusion_ptt_refusal();
 	test_refused_start();
 	test_delayed_refusal();
+	test_start_replaced_during_wait();
 	test_fusion_watchdog_negative_control();
 	printf("hrc6000AirTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

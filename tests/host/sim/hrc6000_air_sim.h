@@ -10,7 +10,7 @@ typedef enum {
 	HRC_SIM_ACCEPT,
 	HRC_SIM_REFUSE_BOARD,	// the board left the mode: the glue refuses before the driver's entry
 	HRC_SIM_REFUSE_ENTRY,	// the session suspended before preparation
-	HRC_SIM_REFUSE_DURING,	// the board leaves the mode after the synthesizer switched to TX, before the start
+	HRC_SIM_REFUSE_DURING,	// the board leaves the mode while the synthesizer settles
 } hrc_sim_refuse_t;
 
 extern const hal_air_t hrc_sim_air;
@@ -23,7 +23,7 @@ void hrc_sim_step(void);	// 30 ms of modem time: the slot interrupt, a copy half
 
 // What a transmission did: chunks queued since hrc_sim_mark, and the TX RAM halves written
 typedef struct {
-	unsigned begins, refusals, prepared;	// prepared: starts that went through tx_prepare / tx_finish (FM copy)
+	unsigned begins, refusals, prepared;	// prepared: starts that got as far as the synthesizer's wait
 	unsigned queued, sent;			// chunks taken by tx_queue, and found in TX RAM in the same order
 	unsigned stray;				// halves that were neither idle nor the next chunk: stale or reordered data
 	unsigned switched;		// times the synthesizer went to TX

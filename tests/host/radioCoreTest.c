@@ -18521,11 +18521,8 @@ static void test_refused_start_modes(void)
 			CHECK(hrc_sim_stats()->refusals == refusals + 1 && hrc_sim_stats()->queued > 0);
 			CHECK(sm.view.tx_deny == TXDENY_REFUSED);
 			CHECK(hrc_sim_queued() == 0);
-			// Where the start was refused: the synthesizer switched only past the checks before it. On the FM copy
-			// path a suspended session is refused before preparation; P25 has no preparation in the driver, so
-			// there the switch comes first
-			CHECK(hrc_sim_stats()->switched - switched ==
-			      (how == HRC_SIM_REFUSE_DURING || (how == HRC_SIM_REFUSE_ENTRY && m->mode == RADIO_MODE_P25)));
+			// Only a refusal during preparation gets as far as switching the synthesizer
+			CHECK(hrc_sim_stats()->switched - switched == (how == HRC_SIM_REFUSE_DURING));
 			req(RREQ_PTT, 0);
 			hrc_sim_resume();
 			run(500);
@@ -18536,8 +18533,7 @@ static void test_refused_start_modes(void)
 			}
 			hrc_call(m, how_name[how]);
 		}
-		// Fusion DN and NXDN receive through the FM copy, so their starts go through tx_prepare; P25's don't
-		CHECK(hrc_sim_stats()->prepared == (m->mode == RADIO_MODE_P25 ? 0u : 5u));
+		CHECK(hrc_sim_stats()->prepared == 5u);	// four calls and the refusal during the wait
 		printf("  %s: %u starts tried, %u refused, %u through preparation\n", m->name, hrc_sim_stats()->begins,
 		       hrc_sim_stats()->refusals, hrc_sim_stats()->prepared);
 		if (m->mode == RADIO_MODE_P25) {

@@ -236,8 +236,6 @@ static void sim_rx_restart(void)
 	}
 }
 
-static void restored(void) { synth_rx = true; }
-
 // The board's mode leaves DMR (stm32_hrc_dmr_leave): the glue inactive, the session suspended
 static void leave(void)
 {
@@ -245,48 +243,42 @@ static void leave(void)
 	hrc6000_air_suspend(&air);
 }
 
-// The synthesizer to TX (the board's tx_prepare). HRC_SIM_REFUSE_DURING: the mode leaves while it does
-static void synth_tx(hrc_sim_refuse_t how)
+// The board's synthesizer, as the glue hands it to hrc6000_air_tx_key
+static hrc_sim_refuse_t in_wait;
+static void synth_tx(void)
 {
 	synth_rx = false;
 	st.switched++;
-	if (how == HRC_SIM_REFUSE_DURING) {
-		leave();
+}
+static void synth_wait(void)
+{
+	st.prepared++;
+	if (in_wait == HRC_SIM_REFUSE_DURING) {
+		leave();	// the mode leaves while the synthesizer settles
 	}
 }
+static void restored(void) { synth_rx = true; }
 
 // As air_tx_begin in the STM32F4 glue
 static bool sim_tx_begin(void)
 {
-	hrc_sim_refuse_t how = refuse;
-	bool ok;
+	static const hrc6000_air_synth_t synth = { synth_tx, synth_wait, restored };
+	bool ok = false;
 
+	in_wait = refuse;
 	refuse = HRC_SIM_ACCEPT;
 	st.begins++;
-	if (how == HRC_SIM_REFUSE_BOARD) {
+	if (in_wait == HRC_SIM_REFUSE_BOARD) {
 		leave();
-	} else if (how == HRC_SIM_REFUSE_ENTRY) {
+	} else if (in_wait == HRC_SIM_REFUSE_ENTRY) {
 		hrc6000_air_suspend(&air);	// the glue's own check passes; the driver refuses
 	}
 	if (!active || !opened) {
 		if (opened) {
 			hrc6000_air_tx_refused(&air, hrc6000_air_session(&air));
 		}
-		ok = false;
-	} else if (air.rx_copy) {
-		ok = hrc6000_air_tx_prepare(&air);
-		if (ok) {
-			synth_tx(how);
-			ok = hrc6000_air_tx_finish(&air, restored);
-			st.prepared++;
-		}
 	} else {
-		uint32_t session = hrc6000_air_session(&air);
-		synth_tx(how);
-		ok = hrc6000_air_tx_begin_in(&air, session);
-		if (!ok) {
-			restored();
-		}
+		ok = hrc6000_air_tx_key(&air, &synth);
 	}
 	st.refusals += !ok;
 	return ok;

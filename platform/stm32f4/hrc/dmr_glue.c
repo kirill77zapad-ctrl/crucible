@@ -961,9 +961,6 @@ const hal_dmr_modem_t stm32_hrc_dmr = {
 #if CONFIG_AIR
 // --- hal_air_t: the physical layer pipe (hrc6000_air.c) ---
 
-// The host link can prepare a raw TX while the radio task closes the session and reuses the engine queue.
-static uint32_t air_generation;
-
 // A one-synthesizer board (tx_prepare) puts its receiver back at the end of a transmission, as after a DMR one
 static void air_tx_done(void)
 {
@@ -1055,7 +1052,6 @@ static void air_close(void)
 	}
 	bool was_tx = hrc6000_air_tx_active(AIR) || AIR->tx_preparing;
 	hrc6000_air_close(AIR, active);
-	air_generation++;
 	air_on = false;
 	eng.txq_head = eng.txq_tail = 0;	// the soft modem's memory is the engine's queue again
 	air_cb = NULL;
@@ -1078,6 +1074,15 @@ static void air_rx_restart(void)
 	}
 }
 
+// The synthesizer to TX for an air transmission (under the lock)
+static void air_synth_tx(void)
+{
+	rf_on_rx = false;
+	hooks->tx_prepare();
+}
+
+// The host link can start a transmission while the radio task closes the session and reuses the engine queue:
+// hrc6000_air_tx_key leaves a session closed during the synthesizer's wait alone
 static bool air_tx_begin(void)
 {
 	lock(NULL);
@@ -1088,39 +1093,12 @@ static bool air_tx_begin(void)
 		unlock(NULL);
 		return false;
 	}
-	if (hooks->tx_prepare != NULL && AIR->rx_copy) {
-		if (!hrc6000_air_tx_prepare(AIR)) {
-			unlock(NULL);
-			return false;
-		}
-		uint32_t generation = air_generation;
-		tx_rf_due = true;
-		rf_on_rx = false;
-		hooks->tx_prepare();
-		unlock(NULL);
-		if (hooks->tx_wait_lock != NULL) {
-			hooks->tx_wait_lock();
-		}
-		lock(NULL);
-		// Close has already restored the board. Do not touch memory that may belong to another session.
-		bool started = air_on && air_generation == generation && hrc6000_air_tx_finish(AIR, air_tx_done);
-		unlock(NULL);
-		return started;
-	}
-	uint32_t session = hrc6000_air_session(AIR);
-	unlock(NULL);
-
+	const hrc6000_air_synth_t synth = {
+		.prepare = hooks->tx_prepare != NULL ? air_synth_tx : NULL,
+		.wait = hooks->tx_wait_lock, .restore = air_tx_done,
+	};
 	tx_rf_due = true;
-	stm32_hrc_dmr_tx_prepare();
-	lock(NULL);
-	// A session closed meanwhile, or closed and opened again, is not this start's to begin or to drop
-	bool started = air_on && hrc6000_air_tx_begin_in(AIR, session);
-	// The receiver back, unless a newer session's transmission has the synthesizer
-	if (!started && !(air_on && (hrc6000_air_tx_active(AIR) || AIR->tx_preparing))) {
-		air_tx_done();
-	}
-	unlock(NULL);
-	return started;
+	return hrc6000_air_tx_key(AIR, &synth);	// releases the lock
 }
 
 static bool air_tx_queue(const air_tx_chunk_t *c)
