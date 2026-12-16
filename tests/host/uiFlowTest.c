@@ -6191,10 +6191,11 @@ int main(int argc, char **argv)
 	const sim_geom_t *lcd_g = sim_geom_find("128x64");
 	const flow_t lcd_flows[] = {
 		{ "LCD reset is unassigned", "", "bsk1", "lcdresets=0", 1, false },
-		{ "LCD reset on P3", "keyfn:0,39", "bsk1", "lcdresets=1", 1, false },
-		{ "LCD reset remapped to P4", "keyfn:0,0 keyfn:2,39", "bsk1 bsk2", "lcdresets=1", 2, false },
-		{ "LCD reset on P1", "keyfn:14,39", "p1", "lcdresets=1", 1, false },
-		{ "LCD reset on P2 hold", "keyfn:17,39", "long:p2", "lcdresets=1", 1, false },
+		{ "legacy LCD redraw uses default", "keyfn:0,39", "bsk1", "lcdresets=0", 1, false },
+		{ "LCD reset on P3", "keyfn:0,40", "bsk1", "lcdresets=1", 1, false },
+		{ "LCD reset remapped to P4", "keyfn:0,0 keyfn:2,40", "bsk1 bsk2", "lcdresets=1", 2, false },
+		{ "LCD reset on P1", "keyfn:14,40", "p1", "lcdresets=1", 1, false },
+		{ "LCD reset on P2 hold", "keyfn:17,40", "long:p2", "lcdresets=1", 1, false },
 	};
 	for (size_t i = 0; i < sizeof lcd_flows / sizeof lcd_flows[0]; i++)
 		run_flow(&lcd_flows[i], lcd_g, SIM_MAP_P, "P MD-9600 panel");

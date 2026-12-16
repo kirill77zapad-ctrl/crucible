@@ -3259,6 +3259,7 @@
  "editor.keys.fn.say_status": "播报状态",
  "editor.keys.fn.ysf_dgid_up": "下一 DG-ID",
  "editor.keys.fn.ysf_dgid_down": "上一 DG-ID",
+ "editor.keys.fn.lcd_redraw": "LCD 重绘（旧版）",
  "editor.keys.fn.lcd_reset": "重置 LCD",
  "screen.aes_recovery": "AES 恢复选项",
  "screen.aes_recovery_keep": "确认已核实的 AES 计数器",

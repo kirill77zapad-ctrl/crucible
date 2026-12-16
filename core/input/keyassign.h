@@ -61,6 +61,7 @@ typedef enum {
 	KEYFN_SPLIT,		// a duplex channel's repeat, talkaround, reverse in turn, for now (radio-features.md 6.3)
 	KEYFN_YSF_DGID_UP,	// YSF: the next DG-ID, 99 wraps to 0 (CONFIG_YSF; on a YSF channel)
 	KEYFN_YSF_DGID_DOWN,	// YSF: the previous DG-ID, 0 wraps to 99
+	KEYFN_LCD_REDRAW,	// retired v0.15.4 diagnostic; keep its saved ID
 	KEYFN_LCD_RESET,	// reinitialize and redraw the display, when the board offers it
 	KEYFN_COUNT
 } keyfn_t;

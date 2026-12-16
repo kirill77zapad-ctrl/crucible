@@ -12,6 +12,7 @@
 #include "hal_time.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
+#include "debuglink/debuglink_usb_net.h"
 #include "debuglink/debuglink_air.h"
 #include "debuglink/dl_chip.h"
 #include "debuglink/dl_shot.h"
@@ -600,12 +601,7 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 #endif
 	case DL_OP_USB_NET_SETTINGS: {	// bit 0 network at power-on, 1 passthrough, 2 fixed link; the link IP (0 = default)
 #if CONFIG_USB_NETWORK
-		uint32_t ip = (uint32_t)a[1] | ((uint32_t)a[2] << 8) | ((uint32_t)a[3] << 16) | ((uint32_t)a[4] << 24);
-		settings_t *st = settings_begin();
-
-		settings_usb_net_update(st, a[0], ip, CONFIG_DMR_CONTROL_STATION);
-		settings_end(now);
-		hostlink_settings_changed();
+		debuglink_usb_net_settings(req, now);
 		break;
 #else
 		return status_only(out, DL_ST_UNAVAILABLE);

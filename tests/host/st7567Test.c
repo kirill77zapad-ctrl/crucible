@@ -46,6 +46,7 @@ static void clear_log(void)
 {
 	n_cmds = 0;
 	data_calls = 0;
+	n_resets = 0;
 	memset(page_sent, 0, sizeof page_sent);
 	cur_page = -1;
 }

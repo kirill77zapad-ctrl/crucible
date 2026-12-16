@@ -3367,6 +3367,8 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		case ACT_SCAN_SKIP:
 			ui_scan_skip();
 			return;
+		case ACT_LCD_REDRAW:
+			return;	// retired diagnostic action; never turn it into an LCD reset
 #if CONFIG_LCD_CLOCK
 		case ACT_LCD_RESET:
 			if (board.display != NULL && board.display->request_reset != NULL) {

@@ -539,6 +539,8 @@ holds the SPI2 mutex, saves CR1, uses PCLK1 / 8 while the LCD is selected and re
 flash remains at 18 MHz. New, older, invalid and factory-reset settings select 18 MHz. A key assigned LCD reset
 reinitializes the ST7567 controller, then redraws its contents at the selected speed; redraw alone does not reset it.
 The key is never assigned by default, and the controller reset does not stop a scan.
+The v0.15.4 LCD redraw function ID 39 and action ID 63 remain reserved. A saved redraw assignment reads as Default;
+the v0.15.4 LCD reset IDs 40 and 64 retain their reset behavior.
 
 ### 7.2 Init, orientation, contrast
 

@@ -254,6 +254,7 @@ stops tracking as **Back** does there ([Satellite](18-satellite.md#track-a-satel
 tracking.
 
 On a radio that offers **LCD reset**, assign it under **Settings > Keys** to any programmable key or hold. It resets the display controller and redraws the screen without restarting the radio or stopping a scan. No key is assigned to it by default.
+A saved **LCD redraw** assignment from v0.15.4 now uses that key's default action. A saved **LCD reset** assignment from that version still resets the display.
 
 ### Key lock (key 9, 1)
 

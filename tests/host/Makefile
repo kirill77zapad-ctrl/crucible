@@ -1888,12 +1888,14 @@ run-split: splitDuplexTest mmdvmTestSplit hotspotSfrTestSplit hrc6000BsTest hrc6
 # The debug link's portable parts: printf subset, CRC, frame parser / dispatcher, dlog ring, packed screenshots
 # (core/debuglink)
 DLINK   := debuglinkTest.c $(CORE)/debuglink/dl_frame.c $(CORE)/debuglink/dl_fmt.c $(CORE)/debuglink/dlog.c \
-	$(CORE)/debuglink/dl_chip.c $(CORE)/debuglink/dl_shot.c $(CORE)/cps/cps_lz4.c
+	$(CORE)/debuglink/dl_chip.c $(CORE)/debuglink/dl_shot.c $(CORE)/debuglink/debuglink_usb_net.c \
+	$(CORE)/settings/settings.c $(CORE)/storage/storage.c sim/sim_flash.c $(CORE)/cps/cps_lz4.c
 TESTS   += debuglinkTest
 
 debuglinkTest: $(DLINK) $(wildcard $(CORE)/debuglink/*.h) $(ROOT)/platform/stm32f4/mem_window.h \
 		$(ROOT)/platform/hrc7000/mem_window.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DDLOG_NO_RTOS -o $@ $(DLINK)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DDLOG_NO_RTOS -DCONFIG_USB_NETWORK=1 \
+		-DCONFIG_DMR_CONTROL_STATION=1 -o $@ $(DLINK)
 
 run: run-debuglink
 run-debuglink: debuglinkTest dlDmripTest

@@ -120,6 +120,26 @@ test("keys: the model keeps the slots, and writes them only when they changed", 
 	assert.deepEqual(decode(CodeplugImage.from(out)).general.keySlots, m.general.keySlots);
 });
 
+test("keys: released LCD IDs keep their stored values through editor changes", () => {
+	const img = CodeplugImage.blank();
+	const slots = [MARKER, 0x2827, ...new Array(SLOTS - 2).fill(0)];
+	writeSlots(img.bytes, slots);
+	const model = decode(img);
+	assert.equal(rawGet(model.general.keySlots, 0, false), 39);
+	assert.equal(rawGet(model.general.keySlots, 0, true), 40);
+	assert.equal(get(model.general.keySlots, 0, false), 0);
+	assert.equal(get(model.general.keySlots, 0, true), 40);
+	assert.equal(fnById(39).name, "LCD_REDRAW");
+	assert.ok(!offered({}).some((f) => f.id === 39));
+	assert.ok(offered({}).some((f) => f.id === 40));
+	assert.deepEqual(readSlots(encode(model).bytes), slots);
+	model.general = { ...model.general, keySlots: set(model.general.keySlots, 1, false, 40) };
+	const after = readSlots(encode(model).bytes);
+	assert.equal(after[1], 0x2827);
+	assert.equal(rawGet(after, 1, false), 40);
+	assert.equal(rawGet(set(after, 2, false, 39), 2, false), 0);
+});
+
 test("keys: what a slot offers follows the firmware's rules and the radio's switches", () => {
 	const names = (o) => o.map((f) => f.name);
 	const press = names(offered({}));

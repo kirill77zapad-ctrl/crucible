@@ -31,6 +31,15 @@ int main(void)
 	if (keyassign_get(slots, 0, false) != KEYFN_DEFAULT) return 2;
 #else
 	if (!keyassign_allowed(KEYFN_LCD_RESET, false) || !keyassign_home_allowed(KEYFN_LCD_RESET, true)) return 1;
+	if (keyassign_allowed(KEYFN_LCD_REDRAW, false) || keyassign_home_allowed(KEYFN_LCD_REDRAW, true) ||
+	    keyassign_action(KEYFN_LCD_REDRAW) != ACT_NONE) return 8;
+	slots[1] = (uint16_t)(KEYFN_LCD_REDRAW | (KEYFN_LCD_RESET << 8));
+	if (keyassign_get(slots, 0, false) != KEYFN_DEFAULT || keyassign_get(slots, 0, true) != KEYFN_LCD_RESET) return 9;
+	keyassign_build(base, 2, home, 2, slots, map);
+	if (map[0].short_action != ACT_QUICK || map[0].long_action != ACT_LCD_RESET) return 10;
+	keyassign_set(slots, 1, false, KEYFN_LCD_REDRAW);
+	if (slots[1] != (uint16_t)(KEYFN_LCD_REDRAW | (KEYFN_LCD_RESET << 8)) || slots[2] != KEYFN_DEFAULT) return 11;
+	slots[1] = 0;
 	keyassign_set(slots, 0, false, KEYFN_LCD_RESET);
 	keyassign_build(base, 2, home, 2, slots, map);
 	if (map[0].short_action != ACT_LCD_RESET || map[1].short_action != ACT_CONTEXT) return 2;

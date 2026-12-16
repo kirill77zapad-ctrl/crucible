@@ -20,6 +20,7 @@ const V1_ROLES = 3;
 // site/tests/keys.test.mjs checks this table against keyassign.h and ui_menus.c, so a new function must be added here
 export const FUNCTIONS = [
 	{ id: 0, name: "DEFAULT", press: true, hold: true },
+	{ id: 39, name: "LCD_REDRAW", press: false, hold: false },
 	{ id: 1, name: "NONE", press: true, hold: true },
 	{ id: 2, name: "MONITOR", press: true, hold: false },
 	{ id: 35, name: "MONITOR_HOLD", press: true, hold: false },
@@ -56,12 +57,12 @@ export const FUNCTIONS = [
 	{ id: 34, name: "SAY_STATUS", press: true, hold: true, needs: ["VOICE_PROMPTS"] },
 	{ id: 37, name: "YSF_DGID_UP", press: true, hold: true, needs: ["YSF"] },
 	{ id: 38, name: "YSF_DGID_DOWN", press: true, hold: true, needs: ["YSF"] },
-	{ id: 39, name: "LCD_RESET", press: true, hold: true, needs: ["LCD_CLOCK"] },
+	{ id: 40, name: "LCD_RESET", press: true, hold: true, needs: ["LCD_CLOCK"] },
 ];
 // What a radio that doesn't say (VERSION without keys=, a firmware before the editor offered keys) knows: 0.8.0's
 export const KEYS_BEFORE_REPORT = 29;
 // Retired: read as Default (keyassign.h KEYFN_HEAR_ALL, KEYFN_MONITOR_LATCH)
-const RETIRED = new Set([9, 10]);
+const RETIRED = new Set([9, 10, 39]);
 const BY_ID = new Map(FUNCTIONS.map((f) => [f.id, f]));
 
 export const fnById = (id) => BY_ID.get(id) ?? null;

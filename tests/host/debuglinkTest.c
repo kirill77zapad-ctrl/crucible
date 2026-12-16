@@ -5,10 +5,16 @@
 #include <stdio.h>
 #include <string.h>
 #include "debuglink/debuglink_proto.h"
+#include "debuglink/debuglink.h"
 #include "debuglink/dl_fmt.h"
 #include "debuglink/dlog.h"
 #include "debuglink/dl_chip.h"
 #include "debuglink/dl_shot.h"
+#include "debuglink/debuglink_usb_net.h"
+#include "settings/settings.h"
+#include "storage/storage.h"
+#include "sim/sim_flash.h"
+#include "board.h"
 #include "cps/cps_lz4.h"
 #include "../../platform/stm32f4/mem_window.h"
 // As a board with more program flash sets it (board.mk): nothing else in the header may depend on it being unset
@@ -31,6 +37,18 @@ static int failures, checks;
 // --- fakes ---
 
 static uint32_t fake_ms;
+static int usb_settings_changed;
+static const hal_flash_map_t settings_map = {
+	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+	.openfw_flash = 0x20000u, .openfw_end = 0x40000u,
+	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+};
+const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5 };
+void storage_lock(void) {}
+void storage_unlock(void) {}
+void storage_quick_lock(void) {}
+void storage_quick_unlock(void) {}
+void hostlink_settings_changed(void) { usb_settings_changed++; }
 uint32_t hal_millis(void)
 {
 	return fake_ms;
@@ -492,6 +510,41 @@ static void test_chip(void)
 	CHECK(dl_reboot_check(HAL_REBOOT_ROM_DFU, 0x9ABCDEF0u, &h, false) == DL_REBOOT_RDP, "HR_C7000 no ROM DFU");
 }
 
+static void test_usb_net_settings_preserve_lcd(void)
+{
+	settings_t s;
+	uint8_t request[6] = { DL_OP_USB_NET_SETTINGS, 7, 1, 2, 3, 4 };
+	sim_flash_create(0x40000u, &settings_map);
+	sim_flash_power_on();
+	CHECK(storage_init(), "settings storage init");
+	settings_init();
+	settings_t *w = settings_begin();
+	w->net_flags |= SETTINGS_NET_LCD_CLOCK_SLOW | SETTINGS_NET_TFTP_NO_WRITE;
+	settings_end(1);
+	CHECK(settings_flush(), "save LCD clock");
+	debuglink_usb_net_settings(request, 2);
+	CHECK(usb_settings_changed == 1, "USB settings notified");
+	CHECK(settings_flush(), "save USB network request");
+	sim_flash_power_on();
+	CHECK(storage_init(), "settings storage restart");
+	settings_init();
+	settings_read(&s);
+	CHECK(settings_lcd_clock_slow(&s) && (s.net_flags & SETTINGS_NET_TFTP_NO_WRITE), "LCD clock and TFTP survive");
+	CHECK((s.net_flags & SETTINGS_NET_USB_MASK) == SETTINGS_NET_USB_MASK && s.usb_mode == 1 &&
+	      s.net_link_ip == 0x04030201u, "USB choices survive");
+	request[1] = 0;
+	memset(request + 2, 0, 4);
+	debuglink_usb_net_settings(request, 3);
+	CHECK(settings_flush(), "save cleared USB network request");
+	sim_flash_power_on();
+	CHECK(storage_init(), "settings storage second restart");
+	settings_init();
+	settings_read(&s);
+	CHECK(settings_lcd_clock_slow(&s) && (s.net_flags & SETTINGS_NET_TFTP_NO_WRITE), "LCD choice still saved");
+	CHECK(!(s.net_flags & SETTINGS_NET_USB_MASK) && s.usb_mode == 0 && s.net_link_ip == 0, "USB choices cleared");
+	sim_flash_free();
+}
+
 int main(void)
 {
 	test_fmt();
@@ -501,6 +554,7 @@ int main(void)
 	test_dlog();
 	test_chip();
 	test_shot();
+	test_usb_net_settings_preserve_lcd();
 	printf("# debuglinkTest: %d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;
 }

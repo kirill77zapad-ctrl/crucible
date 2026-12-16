@@ -185,6 +185,8 @@ On {{boards/md9600}}, **Settings > Display > LCD clock** sets the screen's clock
 You can assign **LCD reset** to the push or hold action of any programmable key in **Settings > Keys**. The radio does
 not assign it to a key by default. If the screen goes blank, push the assigned key to restart the LCD controller and
 draw the screen again. The radio and its scan continue.
+An earlier **LCD redraw** key assignment now uses that key's default action. A saved **LCD reset** assignment
+still resets the display.
 
 ## Large callsigns
 <!-- requires: CALLER_BIG -->

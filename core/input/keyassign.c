@@ -47,7 +47,7 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 	if (fn >= KEYFN_COUNT) {
 		return false;
 	}
-	if (fn == KEYFN_MONITOR_LATCH || fn == KEYFN_HEAR_ALL) {
+	if (fn == KEYFN_MONITOR_LATCH || fn == KEYFN_HEAR_ALL || fn == KEYFN_LCD_REDRAW) {
 		return false;	// retired
 	}
 #if CONFIG_LCD_CLOCK
