@@ -425,7 +425,8 @@ def rx_from_bench(radio, sdr_bench, pytestconfig, mode):
                 with sdr_bench.lease():
                     if rooms:
                         assert v0.get("tx_hz") == str(hz), v0
-                        radio.lowest_power()
+                        radio.go_home()
+                        radio.lowest_power(absolute=True)
                         radio.press("quick")
                         radio.press("3")
                         radio.wait_for(lambda x: x.get("ui.screen") == "rooms",
