@@ -570,5 +570,5 @@ pad out space for all 20 rows with 49 spaces and CR per unused row. Only the pop
 | Waiting | The selected action shows "Waiting..." and then "No answer" after 8 s. A status reply does not answer a list request. A new page request clears the previous rows so a missed reply cannot show them under the new page number |
 | Page matching | The reply must arrive during the request window and match the list or search request. When the total is below the protocol's 999 limit, the page must contain the number of populated rows expected at the requested offset. The reply does not identify the offset. A repeat of the previous sequence from the same node cannot fill a different page |
 | State | `radio_ysf_wx`: the last reply's fields, what was asked; `radio_ysf_wx_room`: the page of rooms. The provider's task writes them, the screens read them under a sequence count |
-| Memory | The parser fills scratch rows in the engine. The radio core copies verified rows into the published page under the same sequence count as its metadata |
+| Memory | The page lives in the engine. The parser leaves published rows alone until the radio core starts a new list request. The core clears the old row count before the parser can reuse its storage. Readers use the same sequence count for rows and metadata |
 

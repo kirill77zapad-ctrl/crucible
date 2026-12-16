@@ -36,12 +36,11 @@ static radio_ysf_settings_t *vfo_memory;
 static uint32_t vfo_target;
 static radio_ysf_settings_t vfo_active;	// RAM-only edits also use this copy
 // Rooms: the command armed for the next transmission, and the node's last reply as published (the provider's task
-// writes it, any task reads it: wx_seq odd while it writes). Keep published rows separate from the parser's
-// scratch rows, which may already be receiving another, not yet verified, page.
+// writes it, any task reads it: wx_seq odd while it writes). The parser holds the published rows until a new
+// request clears the published count and gives it permission to fill them again.
 static uint8_t wx_buf[YSF_WX_CMD_MAX], wx_len, wx_cmd = YSF_WX_NONE;
 static uint32_t wx_arg;
 static radio_ysf_wx_t wx_state = { .asked_cmd = YSF_WX_NONE };
-static ysf_wx_room_t wx_rooms[YSF_WX_ROOMS];
 static uint16_t wx_requested_first;
 static bool wx_requested_search;
 static uint32_t wx_requested_ms;
@@ -347,7 +346,7 @@ static void v_wx(const ysf_wx_t *w, void *ctx)
 		wx_requested_first = 0;
 		wx_page_sequence = w->sequence;
 		memcpy(wx_page_node, w->node_call, sizeof wx_page_node);
-		memcpy(wx_rooms, w->room, w->rooms * sizeof wx_rooms[0]);
+		eng->rx.wx.hold_rooms = true;
 		wx_state.list_serial++;
 	} else if (w->kind == YSF_WX_DX) {
 		wx_state.status_serial++;
@@ -398,9 +397,10 @@ bool radio_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 
 	do {
 		s = wx_seq;
-		ok = i < wx_state.rooms;
+		const ysf_engine_t *e = eng;
+		ok = e != NULL && i < wx_state.rooms;
 		if (ok)
-			*out = wx_rooms[i];
+			*out = e->rx.wx.out.room[i];
 	} while ((s & 1) || s != wx_seq);
 	return ok;
 }
@@ -552,6 +552,7 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number, const char *radio_nam
 		stats.begin_fails++;
 		return false;
 	}
+	eng->rx.wx.hold_rooms = true;
 	path_home();
 	memset(&call_base, 0, sizeof call_base);
 	memset(&air_base, 0, sizeof air_base);
@@ -736,6 +737,7 @@ static bool ysf_tx_prepare(void)
 		wx_state.asked_cmd = cmd;
 		if (cmd == YSF_WX_ALL || cmd == YSF_WX_SEARCH) {
 			wx_state.rooms = wx_state.rooms_total = 0;
+			eng->rx.wx.hold_rooms = false;
 			wx_requested_first = (uint16_t)(cmd == YSF_WX_ALL && wx_arg >= 1 && wx_arg <= 999 ? wx_arg : 1);
 			wx_requested_search = cmd == YSF_WX_SEARCH;
 			wx_requested_ms = hal_millis();

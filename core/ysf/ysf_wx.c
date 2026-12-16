@@ -142,7 +142,7 @@ static void take(ysf_wx_rx_t *r, uint8_t b)
 
 	if (p < sizeof r->hdr)
 		r->hdr[p] = b;
-	if (p >= ROOMS_AT && is_list(r->hdr)) {
+	if (!r->hold_rooms && p >= ROOMS_AT && is_list(r->hdr)) {
 		unsigned j = (unsigned)(p - ROOMS_AT) / ROOM_LEN, i = (unsigned)(p - ROOMS_AT) % ROOM_LEN;
 
 		r->rec[i] = b;
@@ -226,7 +226,7 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 		unsigned total = num_of(h + 25, 3);
 		char call[sizeof w->node_call];
 
-		if (h[28] != '\r' || !all_chars(h + count_at, 28u - count_at, '0', '9') ||
+		if (r->hold_rooms || h[28] != '\r' || !all_chars(h + count_at, 28u - count_at, '0', '9') ||
 		    n > YSF_WX_ROOMS || end != ROOMS_AT + n * ROOM_LEN ||
 		    r->rows > total || r->rows + r->padding != n)
 			return false;

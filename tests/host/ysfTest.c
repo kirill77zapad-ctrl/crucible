@@ -846,6 +846,13 @@ static int write_wx_status(const char *path)
 		perror(path);
 		return 1;
 	}
+	uint8_t preamble[YSF_FRAME_BYTES];
+	memset(preamble, 0x77, sizeof preamble);
+	if (fwrite(preamble, sizeof preamble, 1, out) != 1) {
+		perror(path);
+		fclose(out);
+		return 1;
+	}
 	memset(d, ' ', sizeof d);
 	memcpy(d, "\x00\x5D\x52\x5F\x25", 5);
 	put_text(d + 23, "54321", 5);
