@@ -925,8 +925,11 @@ void hrc6000_air_rx_restart(hrc6000_air_t *a)
 		if (!a->copy) {
 			copy_on(a);
 		}
-	} else if (a->open && !a->tx_preparing) {
-		if (a->tx == HRC6000_AIR_RX) {
+	} else if (a->open) {
+		if (a->tx_preparing) {
+			a->end_req = true;	// a retune invalidates the pending start
+			a->rx_paused = false;	// the board is ready for RX when preparation returns
+		} else if (a->tx == HRC6000_AIR_RX) {
 			rx_setup(a);
 		} else {
 			a->gap = true;	// receive starts again at the end of the transmission (tx_stop)
@@ -945,6 +948,9 @@ void hrc6000_air_suspend(hrc6000_air_t *a)
 		a->copy = false;	// the board's mode entry rewrote what copy_on changed; rx_restart sets it up again
 		copy_forget(a);
 		a->rx_paused = true;
+		if (a->tx_preparing) {
+			a->end_req = true;	// a subsequent RX restart still cancels the pending transmission
+		}
 	}
 	unlock(a);
 	notify(a);
@@ -1079,43 +1085,39 @@ bool hrc6000_air_tx_begin(hrc6000_air_t *a)
 	return ok;
 }
 
-bool hrc6000_air_tx_begin_prepared(hrc6000_air_t *a, void (*prepare)(void), void (*restore)(void))
+bool hrc6000_air_tx_prepare(hrc6000_air_t *a)
 {
 	lock(a);
-	if (a->tx_preparing || !tx_ready(a)) {
-		unlock(a);
-		return false;
-	}
-	a->tx_preparing = true;
-	a->copy = false;
-	// The modem task has higher priority than this caller. It cannot be suspended inside rx_samples here.
-	// Drop the samples from before the switch instead of replaying them when RX resumes.
-	a->rtail = a->rhead;
-	unlock(a);
-
-	prepare();
-
-	lock(a);
-	if (a->tx_preparing && tx_ready(a)) {
-		a->tx_preparing = false;
-		tx_start(a);
-		unlock(a);
-		return true;
+	bool ok = !a->tx_preparing && tx_ready(a);
+	if (ok) {
+		a->tx_preparing = true;
+		a->copy = false;
+		// The modem task has higher priority than this caller. It cannot be suspended inside rx_samples here.
+		a->rtail = a->rhead;
 	}
 	unlock(a);
+	return ok;
+}
 
-	restore();
+bool hrc6000_air_tx_finish(hrc6000_air_t *a, void (*restore)(void))
+{
 	lock(a);
+	bool ok = a->tx_preparing && tx_ready(a);
 	if (a->tx_preparing) {
 		a->tx_preparing = false;
-		a->txq_tail = a->txq_head;
-		a->end_req = false;
-		if (!a->rx_paused && a->rx_copy) {
-			copy_on(a);
+		if (ok) {
+			tx_start(a);
+		} else {
+			restore();
+			a->txq_tail = a->txq_head;
+			a->end_req = false;
+			if (!a->rx_paused && a->rx_copy) {
+				copy_on(a);
+			}
 		}
 	}
 	unlock(a);
-	return false;
+	return ok;
 }
 
 bool hrc6000_air_tx_queue(hrc6000_air_t *a, const air_tx_chunk_t *c)

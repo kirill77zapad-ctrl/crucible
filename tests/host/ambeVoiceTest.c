@@ -708,7 +708,11 @@ static void testTxProfiles(void)
 	ambeVoiceTxProfile(AMBE_TX_YSF);
 	ncap = 0;
 	src->begin(src->ctx);
-	for (int b = 0; b < 40; b++) block();	// the gain rises at most 0.5 dB a block
+	uint8_t frame[DMR_AMBE_FRAME_BYTES];
+	for (int b = 0; b < 40; b++) {	// the gain rises at most 0.5 dB a block
+		block();
+		CHECK(src->next(frame, src->ctx), "consumer pulls each block while gain settles");
+	}
 	ambeVoiceGetStats(&st);
 	CHECK(st.tx_profile == AMBE_TX_YSF && st.tx_target_rms == 3277, "YSF transmission takes its target");
 	CHECK((cap_opts[0] & VOCODER_OPT_AGC) == 0, "codec AGC off while the leveler sets the level");
@@ -761,6 +765,7 @@ static void testTxDcBlock(void)
 	ambeVoiceInit(&audio, &cap_vocoder);
 	const dmr_voice_source_t *src = ambeVoiceSource();
 	ambe_voice_stats_t st;
+	uint8_t frame[DMR_AMBE_FRAME_BYTES];
 	int32_t mean, rms;
 	for (unsigned i = 0; i < 160; i++) mic[i] = (int16_t)(1100 + tone[i & 7]);
 	ambeVoiceSetMicGain(5);
@@ -768,7 +773,10 @@ static void testTxDcBlock(void)
 	ambeVoiceSetTxTarget(AMBE_TX_DMR, 1642);	// -26 dBFS
 	ncap = 0;
 	src->begin(src->ctx);
-	for (int b = 0; b < 60; b++) block();	// the gain rises at most 0.5 dB a block
+	for (int b = 0; b < 60; b++) {	// the gain rises at most 0.5 dB a block
+		block();
+		CHECK(src->next(frame, src->ctx), "consumer pulls each block while gain settles");
+	}
 	ambeVoiceGetStats(&st);
 	blockLevel(cap_pcm[ncap - 1], &mean, &rms);
 	CHECK(mean > -50 && mean < 50, "leveled: offset removed, mean %d", (int)mean);
@@ -785,7 +793,10 @@ static void testTxDcBlock(void)
 	ambeVoiceSetMicGainQ8(mic_gain_db_q8(12));
 	ncap = 0;
 	src->begin(src->ctx);
-	for (int b = 0; b < 20; b++) block();
+	for (int b = 0; b < 20; b++) {
+		block();
+		CHECK(src->next(frame, src->ctx), "consumer pulls each block during DC removal");
+	}
 	ambeVoiceGetStats(&st);
 	blockLevel(cap_pcm[ncap - 1], &mean, &rms);
 	CHECK(mean > -50 && mean < 50, "manual: offset removed, mean %d", (int)mean);

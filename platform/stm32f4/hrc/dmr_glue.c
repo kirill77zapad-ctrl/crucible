@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The HR_C6000 / HR_C5000 DMR glue the STM32F4 radios share (dmr_glue.h): the slot engine on the chip's three
 // interrupt lines and the deferred event task that calls the DMR stack (docs/spec/dmr-modem.md 6).
 //
@@ -960,6 +961,9 @@ const hal_dmr_modem_t stm32_hrc_dmr = {
 #if CONFIG_AIR
 // --- hal_air_t: the physical layer pipe (hrc6000_air.c) ---
 
+// The host link can prepare a raw TX while the radio task closes the session and reuses the engine queue.
+static uint32_t air_generation;
+
 // A one-synthesizer board (tx_prepare) puts its receiver back at the end of a transmission, as after a DMR one
 static void air_tx_done(void)
 {
@@ -1044,19 +1048,21 @@ static bool air_open(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 
 static void air_close(void)
 {
+	lock(NULL);
 	if (!air_on) {
+		unlock(NULL);
 		return;
 	}
-	bool was_tx = hrc6000_air_tx_active(AIR);
-	lock(NULL);
+	bool was_tx = hrc6000_air_tx_active(AIR) || AIR->tx_preparing;
 	hrc6000_air_close(AIR, active);
+	air_generation++;
 	air_on = false;
 	eng.txq_head = eng.txq_tail = 0;	// the soft modem's memory is the engine's queue again
-	unlock(NULL);
 	air_cb = NULL;
 	if (was_tx) {
 		air_tx_done();
 	}
+	unlock(NULL);
 	if (active) {
 		hrc6000_dmr_run(&eng);
 		if (sys_line_low(NULL)) {
@@ -1072,21 +1078,41 @@ static void air_rx_restart(void)
 	}
 }
 
-static void air_tx_prepare(void)
-{
-	tx_rf_due = true;
-	stm32_hrc_dmr_tx_prepare();	// a one-synthesizer board's transmitter on the carrier, locked
-}
-
 static bool air_tx_begin(void)
 {
+	lock(NULL);
 	if (!active || !air_on) {
+		unlock(NULL);
 		return false;
 	}
-	if (hooks->tx_prepare != NULL) {
-		return hrc6000_air_tx_begin_prepared(AIR, air_tx_prepare, air_tx_done);
+	if (hooks->tx_prepare != NULL && AIR->rx_copy) {
+		if (!hrc6000_air_tx_prepare(AIR)) {
+			unlock(NULL);
+			return false;
+		}
+		uint32_t generation = air_generation;
+		tx_rf_due = true;
+		rf_on_rx = false;
+		hooks->tx_prepare();
+		unlock(NULL);
+		if (hooks->tx_wait_lock != NULL) {
+			hooks->tx_wait_lock();
+		}
+		lock(NULL);
+		// Close has already restored the board. Do not touch memory that may belong to another session.
+		bool started = air_on && air_generation == generation && hrc6000_air_tx_finish(AIR, air_tx_done);
+		unlock(NULL);
+		return started;
 	}
-	return hrc6000_air_tx_begin(AIR);
+	unlock(NULL);
+
+	tx_rf_due = true;
+	stm32_hrc_dmr_tx_prepare();
+	bool started = hrc6000_air_tx_begin(AIR);
+	if (!started) {
+		air_tx_done();
+	}
+	return started;
 }
 
 static bool air_tx_queue(const air_tx_chunk_t *c)

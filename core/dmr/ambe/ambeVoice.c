@@ -545,11 +545,6 @@ static void tx_block(const int16_t *mic)
 	if (!cb_tx_on) {
 		return;	// not transmitting
 	}
-	uint8_t h = tx_head;
-	if ((uint8_t)(h - LOAD(tx_tail)) >= AMBE_VOICE_QUEUE) {
-		stats.tx_overflows++;
-		return;
-	}
 	if (seq != cb_tx_seq) {
 		cb_tx_seq = seq;
 #if CONFIG_AUDIO_PROBE
@@ -693,6 +688,11 @@ static void tx_block(const int16_t *mic)
 	}
 	if (enc_peak > stats.tx_enc_peak) {
 		stats.tx_enc_peak = enc_peak;
+	}
+	uint8_t h = tx_head;
+	if ((uint8_t)(h - LOAD(tx_tail)) >= AMBE_VOICE_QUEUE) {
+		stats.tx_overflows++;
+		return;
 	}
 	if (voc_ok()) {
 		voc->encode(mic, bits);

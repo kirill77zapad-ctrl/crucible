@@ -232,9 +232,10 @@ uint32_t hrc6000_air_tap_time(const hrc6000_air_t *a);	// the next sample tap_re
 void hrc6000_air_tap_stop(hrc6000_air_t *a, bool chip);
 
 bool hrc6000_air_tx_begin(hrc6000_air_t *a);
-// For a single synthesizer, stop taking FM halves before prepare (which may wait, unlocked). If TX is
-// cancelled during the wait, restore puts the synthesizer back before sampling starts again. Same task as tx_begin.
-bool hrc6000_air_tx_begin_prepared(hrc6000_air_t *a, void (*prepare)(void), void (*restore)(void));
+// For FM copy RX on a single synthesizer: discard obsolete samples before tuning. The board can then settle
+// unlocked. After checking the session is still current, finish starts TX or calls restore before rearming RX.
+bool hrc6000_air_tx_prepare(hrc6000_air_t *a);
+bool hrc6000_air_tx_finish(hrc6000_air_t *a, void (*restore)(void));
 bool hrc6000_air_tx_queue(hrc6000_air_t *a, const air_tx_chunk_t *c);
 uint8_t hrc6000_air_tx_space(const hrc6000_air_t *a);
 void hrc6000_air_tx_end(hrc6000_air_t *a);

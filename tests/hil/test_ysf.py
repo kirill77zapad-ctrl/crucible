@@ -31,7 +31,8 @@ for the host) decodes the symbols. Pass criteria:
 - voice frames handed on; at most MAX_FICH_FAIL FICH failures;
 - on the radio: ysf.tx_calls one more, no ysf.tx_underruns.
 Skipped where the radio's air interface can't transmit YSF (`ysf.fit` without TX) or the radio has no callsign
-(`ysf.callsign` empty: PTT is refused, ysf.md 5.2).
+(`ysf.callsign` empty: PTT is refused, ysf.md 5.2). The repeat DN check keeps the same VFO open. It requires fresh
+FM copy samples between calls and verifies continuous uptime and watchdog feeds.
 
 test_ysf_vw_tx, test_ysf_vd1_tx (opt-in as test_ysf_tx_off_air): the same with the VFO's voice mode VW or V/D mode 1
 (op 44's voice, ysf.md 4.4). The call decodes as that data type (VW 3, V/D mode 1 0) with its voice frames: IMBE for
@@ -275,7 +276,7 @@ def ysf_decode(job, done=None):
             pytest.fail(f"ysftool: {e}")
 
 
-def tx_off_air(radio, sdr_bench, pytestconfig, mode):
+def tx_off_air(radio, sdr_bench, pytestconfig, mode, repeats=1):
     """The VFO on --ysf-mhz in YSF, voice mode mode, keyed for PTT_S while the bench's 4FSK receiver slices it; asserts
     the module docstring's pass criteria"""
     import ysftool
@@ -291,8 +292,10 @@ def tx_off_air(radio, sdr_bench, pytestconfig, mode):
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
     old = settings_of(v)
     want_set = {"tx_dgid": TEST_DGID, "rx_dgid": 0}
-    if mode != "dn":
+    if "voice" in old:
         want_set.update(bench=old["bench"], voice=VOICE[mode], narrow=False)
+    if repeats > 1 and "voice" not in old:
+        skip("not_built", "the debug link cannot verify wide DN")
     with radio.vfo_session():
         L = radio.link
         try:
@@ -306,21 +309,44 @@ def tx_off_air(radio, sdr_bench, pytestconfig, mode):
             def ready(x):
                 return (x.get("mode") == "ysf" and x.get("ysf.on") == "1" and
                         x.get("ysf.run.tx_dgid") == str(TEST_DGID) and
-                        (mode == "dn" or (x.get("ysf.run.voice_mode") == str(VOICE[mode]) and
-                                          x.get("ysf.path") == str(home))))
+                        ("voice" not in old or (x.get("ysf.run.voice_mode") == str(VOICE[mode]) and
+                                                x.get("ysf.run.narrow") == "0" and x.get("ysf.path") == str(home))))
             v0 = radio.wait_for(ready, 3.0, sections=("core", "ysf"), what=f"YSF {mode} on the VFO")
             assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
             radio.lowest_power()
+            before_time = time.monotonic()
+            if repeats > 1:
+                before = radio.view(["link", "watchdog"])
+                if before.get("watchdog.built") != "1":
+                    skip("not_built", "the watchdog counters are unavailable")
+                if "airp.rx_span_us" not in radio.view(["air"]):
+                    skip("no_hw", "wide DN is not receiving through the FM copy")
             with sdr_bench.lease():
-                job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=BAUD, shape="rrc", sync=YSF_SYNC,
-                                              sync_len=SYNC_LEN, nominal_dev_hz=DEV_HZ)
-                time.sleep(0.5)
-                radio.ptt_for(PTT_S)
-                radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
-                done = job.wait(PTT_S + 20)
-            v1 = radio.view(["ysf"])
+                for _ in range(repeats):
+                    job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=BAUD, shape="rrc", sync=YSF_SYNC,
+                                                  sync_len=SYNC_LEN, nominal_dev_hz=DEV_HZ)
+                    time.sleep(0.5)
+                    radio.ptt_for(PTT_S)
+                    v1 = radio.wait_for(lambda x: x.get("state") != "tx" and ready(x), timeout=3,
+                                        sections=("core", "ysf"), what="TX ended in the same YSF session")
+                    if repeats > 1:
+                        # Take the baseline after PTT release, so the next count proves fresh receive work.
+                        span = as_int(radio.view(["air"]).get("airp.rx_span_us")) or 0
+                        radio.wait_for(lambda x: (as_int(x.get("airp.rx_span_us")) or 0) > span, timeout=3,
+                                       sections=("air",), what="fresh FM copy samples processed after PTT")
+                    done = job.wait(PTT_S + 20)
+                    check_off_air(ysftool, job, done, v0, v1, mode)
+                    v0 = v1
+            if repeats > 1:
+                after = radio.view(["link", "watchdog"])
+                elapsed_ms = (time.monotonic() - before_time) * 1000
+                assert int(after["uptime_ms"]) - int(before["uptime_ms"]) >= elapsed_ms - 1000, (before, after)
+                assert int(after["watchdog.feeds"]) > int(before["watchdog.feeds"]), (before, after)
         finally:
             L.ysf_settings(**old)
+
+
+def check_off_air(ysftool, job, done, v0, v1, mode):
     grew = {k: (as_int(v1.get(f"ysf.{k}")) or 0) - (as_int(v0.get(f"ysf.{k}")) or 0) for k in ("tx_calls", "tx_underruns")}
     lines = ysf_decode(job, done)
     calls = [x for x in lines if x["ev"] in ("call_start", "call_update")]
@@ -351,17 +377,9 @@ def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.needs_switch("VFO")
-def test_md9600_fusion_repeat_tx(radio, sdr_bench, pytestconfig):
+def test_ysf_repeat_dn_tx(radio, sdr_bench, pytestconfig):
     """Two opt-in off-air DN calls, with a return to receive and no watchdog reset."""
-    if not radio.version().get("board", "").startswith("MD-9600"):
-        skip("no_hw", "this check covers the MD-9600's synthesizer settling")
-    before = radio.view(["link", "watchdog"])
-    assert before.get("watchdog.built") == "1", before
-    for _ in range(2):
-        tx_off_air(radio, sdr_bench, pytestconfig, "dn")
-    after = radio.view(["link", "watchdog"])
-    assert int(after["uptime_ms"]) > int(before["uptime_ms"]), (before, after)
-    assert int(after["watchdog.feeds"]) > int(before["watchdog.feeds"]), (before, after)
+    tx_off_air(radio, sdr_bench, pytestconfig, "dn", repeats=2)
 
 
 @pytest.mark.feature("ysf_vw")

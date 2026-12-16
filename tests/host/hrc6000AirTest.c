@@ -1450,7 +1450,7 @@ static void test_fuzz(void)
 	CHECK(!AIR->pa);
 }
 
-// MD-9600 V5 PTT with work charged to the actual callbacks. These costs model contention, not measured CPU times.
+// Single-synthesizer Fusion PTT with work charged to the actual callbacks. These costs model contention, not measured CPU times.
 // Virtual 1 ms ticks dispatch the modem and audio at equal priority above the radio. A settle piece uses the wall
 // clock while preempted, just as on STM32, but the radio must run to start the next piece. The codec is synthetic.
 enum { FUSION_SETTLE_MS = 13, FUSION_WATCHDOG_MS = 5000, FUSION_BENCH_MS = 4100 };
@@ -1585,8 +1585,11 @@ static void fusion_wait(void)
 			hrc6000_air_tx_abort(AIR);
 			return;
 		}
-		if (radio_ready && fusion.radio_pieces++ == FUSION_SETTLE_MS) {
-			return;
+		if (radio_ready) {
+			if (fusion.radio_pieces == FUSION_SETTLE_MS) {
+				return;
+			}
+			fusion.radio_pieces++;
 		}
 	}
 }
@@ -1594,7 +1597,16 @@ static void fusion_wait(void)
 static void fusion_restore(void)
 {
 	fusion.restores++;
-	CHECK(lock_depth == 0 && rf_on == rf_off);
+	CHECK(lock_depth > 0 && rf_on == rf_off);
+}
+
+static bool fusion_begin(void (*prepare)(void))
+{
+	if (!hrc6000_air_tx_prepare(AIR)) {
+		return false;
+	}
+	prepare();
+	return hrc6000_air_tx_finish(AIR, fusion_restore);
 }
 
 static void fusion_rx_returns(void)
@@ -1607,7 +1619,7 @@ static void fusion_rx_returns(void)
 	copy_half(0, true);
 	copy_half(1, true);
 	CHECK(smg.calls == delivered + 1 && smg.resets == resets + 1 && AIR->st.halves == stored + 1);
-	CHECK(smg.s[index] == first - 3000);
+	CHECK(index < SM_MAX && smg.n > index && smg.s[index] == first - 3000);
 }
 
 static void fusion_receive_for_watchdog_interval(void);
@@ -1622,7 +1634,7 @@ static void test_fusion_ptt_contention(void)
 	voice->begin(voice->ctx);	// the real YSF call begins audio before asking the provider to start
 	fusion.mic[0] = 301;
 	CHECK(hrc6000_air_tx_queue(AIR, &header));
-	bool started = hrc6000_air_tx_begin_prepared(AIR, fusion_wait, fusion_restore);
+	bool started = fusion_begin(fusion_wait);
 	printf("Fusion PTT model: start %s at %u ms, watchdog capture age %u ms, settle dispatches %u, RX jobs %d, encodes %u\n",
 	       started ? "accepted" : "refused", fusion.elapsed, fusion_hang_ms, fusion.radio_pieces,
 	       smg.calls - 1, fusion.encodes);
@@ -1651,7 +1663,7 @@ static void test_fusion_ptt_contention(void)
 	voice->begin(voice->ctx);
 	fusion.mic[0] = 301;
 	CHECK(hrc6000_air_tx_queue(AIR, &header));
-	CHECK(hrc6000_air_tx_begin_prepared(AIR, fusion_wait, fusion_restore));
+	CHECK(fusion_begin(fusion_wait));
 	CHECK(voice->next(frame, voice->ctx) && ambeFecDecode(frame, bits, NULL) == 0 && bits[0] == 1);
 	tick();
 	tick();
@@ -1691,10 +1703,25 @@ static void fusion_suspend_wait(void)
 	hrc6000_air_suspend(AIR);
 }
 
+static void fusion_suspend_restart_wait(void)
+{
+	hrc6000_air_suspend(AIR);
+	hrc6000_air_rx_restart(AIR);
+	copy_half(1, true);
+	CHECK(!AIR->copy);
+}
+
+static void fusion_retune_wait(void)
+{
+	hrc6000_air_rx_restart(AIR);
+	copy_half(1, true);
+	CHECK(!AIR->copy);
+}
+
 static void test_fusion_ptt_refusal(void)
 {
 	fusion_start_fixture();
-	CHECK(!hrc6000_air_tx_begin_prepared(AIR, fusion_wait, fusion_restore));	// nothing queued
+	CHECK(!fusion_begin(fusion_wait));	// nothing queued
 	CHECK(AIR->copy && fusion.prepare_calls == 0 && fusion.restores == 0);
 	hrc6000_air_poll(AIR);
 	CHECK(smg.calls == 2 && smg.resets == 1);
@@ -1703,17 +1730,35 @@ static void test_fusion_ptt_refusal(void)
 	fusion_start_fixture();
 	air_tx_chunk_t c = chunk(0x54, 144, AIR_TX_LAST);
 	CHECK(hrc6000_air_tx_queue(AIR, &c));
-	CHECK(!hrc6000_air_tx_begin_prepared(AIR, fusion_abort_wait, fusion_restore));
+	CHECK(!fusion_begin(fusion_abort_wait));
 	CHECK(fusion.restores == 1 && AIR->copy && rf_on == 0 && got.n_done == 0);
 	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ);
 	fusion_rx_returns();
 
 	CHECK(hrc6000_air_tx_queue(AIR, &c));
-	CHECK(!hrc6000_air_tx_begin_prepared(AIR, fusion_suspend_wait, fusion_restore));
+	CHECK(!fusion_begin(fusion_suspend_wait));
 	CHECK(fusion.restores == 2 && !AIR->copy && AIR->rx_paused && rf_on == 0 && got.n_done == 0);
 	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ);
 	hrc6000_air_rx_restart(AIR);
 	fusion_rx_returns();
+
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	CHECK(!fusion_begin(fusion_suspend_restart_wait));
+	CHECK(fusion.restores == 3 && AIR->copy && !AIR->rx_paused && rf_on == 0 && got.n_done == 0);
+	CHECK(hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ);
+	fusion_rx_returns();
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	CHECK(!fusion_begin(fusion_retune_wait));
+	CHECK(fusion.restores == 4 && AIR->copy && !AIR->rx_paused && rf_on == 0 && got.n_done == 0);
+	fusion_rx_returns();
+
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	CHECK(hrc6000_air_tx_prepare(AIR));
+	const air_profile_t *profile = AIR->p;
+	hrc6000_air_close(AIR, true);
+	CHECK(hrc6000_air_open(AIR, profile, on_event, NULL));
+	CHECK(!hrc6000_air_tx_finish(AIR, fusion_restore));
+	CHECK(fusion.restores == 4 && AIR->copy && !AIR->rx_paused && rf_on == 0 && got.n_done == 0);
 	hrc6000_air_close(AIR, true);
 }
 
