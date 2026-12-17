@@ -64,9 +64,9 @@ steps = [
 ]
 
 # The STM32F4 flash stub's board record (docs/spec/stub-stm32f4.md 5.2): the data flash on SPI2 in mode 3, its pins in
-# pins.h, the LCD's chip select held high so the panel ignores the bus. Writes checked on a V1-V3 radio (2026-11-05) and on a V4A/V5 radio (2026-12-17:
-# backup, then application writes over USB; recovery from a failed write and restore not run, hardware-md9600.md 14.4).
-# Not run on V4
+# pins.h, the LCD's chip select held high so the panel ignores the bus. Writes checked on a V1-V3 radio (2026-11-05)
+# and on a V4A/V5 radio (2026-12-17: backup, then application writes over USB; recovery from a failed write and restore
+# not run, hardware-md9600.md 14.4). Not run on V4
 [flash.stub]
 id = 3
 tested = true
