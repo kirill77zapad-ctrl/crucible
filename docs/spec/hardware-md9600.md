@@ -791,11 +791,11 @@ the V16.45 ones 0x20001BB0.
 | TYT bootloader | the first install, a radio on stock firmware, or a radio whose application is not committed | keys at power-up (14.1), then `rfoundry flash build/md9600/rfoundry_md9600.bin --board md9600` ([rfoundry](../../tools/rfoundry/README.md)), with `--stock FILE` when the computer has no saved codec copy or key |
 | Flash stub | a radio already running RadioFoundry built with `CONFIG_STUB_ENTRY=y` | `stub/stubtool.py PORT --rfoundry-enter --write-app build/md9600/rfoundry_md9600.bin` ([stub-stm32f4.md](stub-stm32f4.md)) |
 
-rfoundry keeps the codec when RadioFoundry on the radio checked it, or when you pass `--codec keep`. `--codec keep`
-is unchecked: if the radio doesn't hold the codec, DMR voice stays off. Otherwise rfoundry writes the codec from a saved
-copy or your original firmware file, and stops when it can do neither. Don't use `tools/stm32_dfu.py` with a plain image on this radio: it erases every application sector (3-11),
-the codec's included, and writes only the image. This comes from the two tools' source. Neither bootloader route was
-run in the checks below.
+rfoundry keeps the codec when RadioFoundry on the radio checked it, or when you pass `--codec keep`. `--codec keep` is
+unchecked: if the radio doesn't hold the codec, DMR voice stays off. Otherwise rfoundry writes the codec from a saved
+copy or your original firmware file, and stops when it can do neither. Don't use `tools/stm32_dfu.py` with a plain image
+on this radio: it erases every application sector (3-11), the codec's included, and writes only the image. This comes
+from the two tools' source. Neither bootloader route was run in the checks below.
 
 The stub is the DM-1701's and MD-380's image. The host sends it this radio's board record: SPI flash on SPI2 (PB13
 SCK, PB14 MISO, PB15 MOSI, AF5), chip select PB12, mode 3, at most 4.5 MHz, the LCD's chip select PD14 held high while
