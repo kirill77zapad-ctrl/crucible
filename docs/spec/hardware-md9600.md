@@ -786,25 +786,53 @@ the V16.45 ones 0x20001BB0.
 
 ### 14.4 Flashing: stock bootloader and stub
 
-Nothing below has run on an MD-9600 yet: every row is unverified.
-
 | Route | When | How |
 |---|---|---|
-| TYT bootloader | the first install, a radio on stock firmware, or a radio whose application is not committed | keys at power-up (14.1), then DFU with the MD-9600 key (14.2): `tools/stm32_dfu.py --model md9600` |
+| TYT bootloader | the first install, a radio on stock firmware, or a radio whose application is not committed | keys at power-up (14.1), then `rfoundry flash build/md9600/rfoundry_md9600.bin --board md9600` ([rfoundry](../../tools/rfoundry/README.md)), with `--stock FILE` when the computer has no saved codec copy or key |
 | Flash stub | a radio already running RadioFoundry built with `CONFIG_STUB_ENTRY=y` | `stub/stubtool.py PORT --rfoundry-enter --write-app build/md9600/rfoundry_md9600.bin` ([stub-stm32f4.md](stub-stm32f4.md)) |
+
+rfoundry keeps the codec when RadioFoundry on the radio checked it, or when you pass `--codec keep`. `--codec keep` is
+unchecked: if the radio doesn't hold the codec, DMR voice stays off. Otherwise rfoundry writes the codec from a saved
+copy or your original firmware file, and stops when it can do neither. Don't use `tools/stm32_dfu.py` with a plain image
+on this radio: it erases every application sector (3-11), the codec's included, and writes only the image. This comes
+from the two tools' source. Neither bootloader route was run in the checks below.
 
 The stub is the DM-1701's and MD-380's image. The host sends it this radio's board record: SPI flash on SPI2 (PB13
 SCK, PB14 MISO, PB15 MOSI, AF5), chip select PB12, mode 3, at most 4.5 MHz, the LCD's chip select PD14 held high while
 the stub runs, an 8 MHz crystal, the bootloader ending at 0x0800C000. The stub never touches SPI1 / PD7, the HR_C6000's
 voice port here.
 
-An update with the stub writes the changed sectors of 3-8 only. It leaves the codec in sectors 9-11 alone unless the
+An update with the stub writes the changed sectors of 3-9 only. It leaves the codec in sectors 10-11 alone unless the
 image is merged with the codec (`rfoundry_md9600_codec.bin`), and never touches the bootloader in 0-2. Sector 3 is erased
 first and its first word written last, so an interrupted update leaves the application invalid. Whether the TYT
 bootloader then stays in DFU on its own, as the DM-1701's does, is unverified. If it doesn't, the key combination of
 14.1 still reaches DFU. The stub also backs up and verifies the whole internal flash and the 16 MB SPI flash
 (`--progmem`, `--q128`), which covers the backup 12.2 asks for once RadioFoundry runs. Before the first install the
 web flasher backs up what the original firmware or the bootloader gives (15.2).
+
+Checked with `stub/stubtool.py` on radios:
+
+| Radio | Checked |
+|---|---|
+| V1-V3 | Stub writes (2026-11-05) |
+| V4A/V5 | 2026-12-17, over USB from the running firmware, with no keys or power cycle (below) |
+| V4 | Nothing |
+
+On the V4A/V5 radio:
+
+| Step | Result |
+|---|---|
+| Backup | The internal flash and the SPI flash were read, and a second pass found both identical. Security registers 1-3 (calibration) were read, each block CRC checked, and matched an earlier read |
+| Application write | Three writes of sectors 3-9, each verified by CRC. The radio restarted into the new firmware (`--boot reset`) |
+| Codec and bootloader | A full internal flash read after the first write showed both unchanged. The radio still reported the codec after the second and third |
+
+Not checked on a V4A/V5 radio:
+
+- an interrupted or failed write, and finishing it with `--attach`
+- whether the TYT bootloader waits in DFU after a failed write, and recovery through it
+- restoring any part of a backup
+- writing an image merged with the codec
+- the update from the web flasher
 
 ---
 
@@ -1173,7 +1201,7 @@ supply, and the receiver tuned when the revision is driven. It never transmits a
 | TYT's CPS | not supported: its command set is unknown (17 #21). Nothing of it is implemented |
 | ROM DFU | debug link REBOOT mode 1 ([debuglink.md](debuglink.md) 3.11), only at RDP level 0, with the same safe pin levels as at power-up first (`board_sysboot_prepare`) |
 | TYT bootloader | the stock route (14.1, 14.2): keys held at power-up, then DFU with the MD-9600 key |
-| Flash stub | `CONFIG_STUB_ENTRY` (off by default, as on the DM-1701; in the maximal configuration): `board_stub_prepare` switches the transmitter off first, then the shared STM32F4 stub runs with this radio's board record (14.4). Not tried on this radio |
+| Flash stub | `CONFIG_STUB_ENTRY` (on with the host link): `board_stub_prepare` switches the transmitter off first, then the shared STM32F4 stub runs with this radio's board record (14.4, which lists what has been checked) |
 
 The rfoundry board entry, the web flasher's radio entry and the release images come from `boards/md9600/board.toml`.
 
