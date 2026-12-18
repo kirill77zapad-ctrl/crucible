@@ -85,7 +85,8 @@
 	</figure>
 	<div class="hero-copy">
 		<h1 id="hero-title">{{name}}</h1>
-		<p class="hero-lead">Experimental DMR firmware for curious operators.</p>
+		<!-- the whole sentence is in the page for no-JS, crawlers and screen readers; hero-lead.js adds an animated slot beside it -->
+		<p class="hero-lead" id="hero-lead">Experimental <span class="modes">DMR YSF NXDN P25 M17 FM</span> firmware for curious operators.</p>
 		<!-- phones: the simulator is what works here, so it leads; computers get the text link under the tip -->
 		<a class="btn hot big hero-try-phone" href="try/index.html"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1.5v13L14.5 8z"/></svg>Try it in your browser</a>
 		<p class="hero-need">Install and update need Chrome or Edge on a computer, and the programming cable of the radio. On a phone, try {{name}} in a simulation.</p>
@@ -225,6 +226,7 @@
 	<p>{{built}}</p>
 </div></footer>
 
+<script type="module" src="crucible/installer/hero-lead.js?v={{assets}}"></script>
 <script type="module" src="crucible/installer/installer.js?v={{assets}}"></script>
 </body>
 </html>
