@@ -26,3 +26,11 @@ test("the page text reads as the whole sentence with no script", () => {
 	assert.equal(m[1].replace(/<[^>]+>/g, ""), "Experimental DMR YSF NXDN P25 M17 FM firmware for curious operators.");
 	assert.ok(!m[1].includes("Multimode"), "Multimode is added by the script, aria-hidden");
 });
+
+test("the front page carries a current-release line right under the tagline, filled by the build", () => {
+	const html = readFileSync(new URL("../crucible/installer/page.html", import.meta.url), "utf8");
+	const css = readFileSync(new URL("../crucible/installer/installer.css", import.meta.url), "utf8");
+	assert.match(html, /<\/p>\s*(<!--.*?-->\s*)?\{\{release\}\}\s*<!--/s, "the placeholder follows the tagline");
+	assert.ok(!/Current release: v\d/.test(html), "the number is never typed in the template");
+	assert.match(css, /\.hero-release \{[^}]*font-size/);
+});

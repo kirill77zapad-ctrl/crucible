@@ -98,6 +98,11 @@ main { flex: 1; }
    script, reduced motion) the static list shows and the slot does not exist. The words share one grid cell, so the slot
    is as wide as the widest and the line around it never moves; only opacity and a line's scale change. */
 .hero-lead .slot { display: none; }
+/* The current full release, one quiet line under the tagline (crucible_site.py release_line). It is plain text from the
+   build, so nothing loads or moves after paint. */
+.hero-release { margin: .55rem 0 0; font-size: .95rem; line-height: 1.3; color: var(--cream-dim); }
+.hero-release a { color: var(--cream-ink); font-weight: 650; font-variant-numeric: tabular-nums; text-underline-offset: .2em; }
+.hero-release a:hover { color: var(--flame); }
 .hero-lead.anim .modes { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hero-lead.anim .slot { display: inline-grid; justify-items: center; font-weight: 700; }
 .slot .w { grid-area: 1 / 1; position: relative; padding: 0 .08em; color: var(--flame); opacity: 0; transition: opacity .2s ease-in, color .35s ease-out; }
