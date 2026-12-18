@@ -685,6 +685,26 @@ def newest(index):
     return ((full or rels)[0].get('name') or (full or rels)[0].get('tag')) if rels else None
 
 
+def current_release(index):
+    """The release the front page names: the newest full release in the index, the one the update page selects for a
+    radio. None when there is none: a test release is never "current"."""
+    for r in (index or {}).get('releases') or []:
+        if not r.get('prerelease') and r.get('tag'):
+            return r
+    return None
+
+
+def release_line(index):
+    """The front page's "Current release: vX.Y.Z" line, linked to the release's notes (the GitHub release when the index
+    knows it, else the Releases page of the documentation); empty when no full release is offered."""
+    r = current_release(index)
+    if not r:
+        return ''
+    name = html.escape(r['tag'])
+    href = html.escape(r.get('url') or 'docs/releases.html', quote=True)
+    return f'<p class="hero-release">Current release: <a href="{href}">{name}</a></p>'
+
+
 def one(pattern, text, what, flags=re.S):
     found = re.findall(pattern, text, flags)
     if len(found) != 1:
@@ -1499,7 +1519,7 @@ def image_texts(radios, variants, catalogs=None):
         r.setdefault('images', []).append({'id': v['id'], 'title': v['title'], 'note': v['note']})
 
 
-def front_page(template, project, radios, assets, built, news='', news_more=''):
+def front_page(template, project, radios, assets, built, news='', news_more='', release=''):
     """Crucible's front page (site/crucible/installer/page.html): the browser gate, the terms, the Install and Update
     doors and the news (the newest posts as HTML; news_more the More button's markup, or empty when every post is shown)."""
     items = []
@@ -1515,7 +1535,7 @@ def front_page(template, project, radios, assets, built, news='', news_more=''):
         items.append(f'\t\t\t<li{cls}>{html.escape(model)}{tag} <small>{small}</small>{line}</li>')
     fill = {k: html.escape(project[k]) for k in ('name', 'tagline', 'repo', 'issues', 'upstream', 'maintainer', 'community')}
     fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav('', extra=f'<a class="band-out" href="{html.escape(project["repo"])}">GitHub'
-                                 '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#out"/></svg></a>'), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
+                                 '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#out"/></svg></a>'), news=news, news_more=news_more, release=release, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
                 repo_slug=html.escape(project['repo'].removeprefix('https://github.com/')))
     if project.get('support'):
         fill.update(support_line=f'<p class="support-line">{support_line(project)}</p>',
@@ -1610,8 +1630,7 @@ def build(out, packages, github, site_out=None):
         (out / 'news.xml').write_text(news_atom(posts, items, project))
         more = ('<button class="btn quiet" type="button" id="news-more" data-feed="data/news.json">More notes</button>'
                 if len(items) > NEWS_FIRST else '')
-        (out / 'index.html').write_text(front_page(template, project, radios['radios'], assets, built,
-                                                   '\n'.join(items[:NEWS_FIRST]), more))
+        front = (template, '\n'.join(items[:NEWS_FIRST]), more)
     releases = [local_release(p) for p in packages]
     tools = read_tools()
     published = {}		# fails closed: without GitHub no tool counts as released (tools_page)
@@ -1633,6 +1652,8 @@ def build(out, packages, github, site_out=None):
     read = {}
     index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT),
                                      crucible.variants(ROOT), testlinks.unlisted(links), read)
+    (out / 'index.html').write_text(front_page(front[0], project, radios['radios'], assets, built, front[1], front[2],
+                                               release_line(index)))
     test_links(out, links, read, index, project, radios['radios'], assets, built)
     docs(out, project, boards, radios['radios'], assets, built, index, features)
     write_matrix(out, project, boards, {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image'])))
@@ -2245,6 +2266,17 @@ def self_test():
             else:
                 raise AssertionError('a radio without words or a backend passed')
     real_front = front_page(tpl_real, proj, [{'name': 'M X', 'maker': 'M', 'model': 'X'}], '1', 'v')
+    # the front page names the newest full release only: test releases and an index with none leave it out
+    idx = {'releases': [{'tag': 'v0.2.0', 'name': 'v0.2.0', 'prerelease': True, 'url': ''},
+                        {'tag': 'v0.1.1', 'name': 'v0.1.1', 'prerelease': False, 'url': 'https://x.test/r/v0.1.1'},
+                        {'tag': 'v0.1.0', 'name': 'v0.1.0', 'prerelease': False, 'url': ''}]}
+    assert release_line(idx) == '<p class="hero-release">Current release: <a href="https://x.test/r/v0.1.1">v0.1.1</a></p>'
+    assert 'docs/releases.html' in release_line({'releases': [dict(idx['releases'][2])]}), 'no release page: the docs page'
+    assert release_line({'releases': idx['releases'][:1]}) == '' and release_line(None) == ''
+    assert 'v0.2.0' not in front_page(tpl_real, proj, [{'name': 'M X', 'maker': 'M', 'model': 'X'}], '1', 'v', '', '',
+                                      release_line(idx)), 'a test release is not current'
+    assert 'Current release' in front_page(tpl_real, proj, [{'name': 'M X', 'maker': 'M', 'model': 'X'}], '1', 'v', '', '',
+                                           release_line(idx))
     front_band = one(r'<nav class="cx-nav".*?</nav>', real_front, 'front band').group(0).count('<a ')
     assert front_band == len(NAV) + 1, f'the front page band has {front_band} links: one alone on a phone row (#506)'
     home = re.search(r'<div data-screen="home".*?<!-- /home -->', tpl_real, re.S).group(0)

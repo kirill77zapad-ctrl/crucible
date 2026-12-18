@@ -94,11 +94,23 @@ main { flex: 1; }
 }
 .hero-lead { margin: clamp(.9rem, 1.6vw, 1.6rem) 0 0; max-width: 17em; font-size: clamp(1.3rem, 2.35vw, 2.35rem); line-height: 1.2;
 	font-weight: 500; color: var(--cream-ink); text-wrap: balance; }
-/* The tagline's slot (hero-lead.js): one mode at a time, struck through, then "Multimode" underlined. Without .anim (no
-   script, reduced motion) the static list shows and the slot does not exist. The words share one grid cell, so the slot
-   is as wide as the widest and the line around it never moves; only opacity and a line's scale change. */
+/* The tagline. .vis is what people see: "Experimental Multimode firmware for curious operators.", Multimode underlined,
+   the same look as the animation's last frame, so a page with no script or with reduced motion reads as that frame, and
+   the slot (hero-lead.js), which is as wide as Multimode, takes its place without moving anything. .sr is the whole
+   sentence with the mode list, hidden from the eye only (clipped, not display:none) so it is read once. The slot's
+   words share one grid cell; only opacity and a line's scale change. */
+.hero-lead .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hero-lead .multi, .slot .w.end { font-weight: 700; color: var(--cream-ink); position: relative; padding: 0 .08em; }
+/* a box of its own, like the slot's grid cell, so the underline sits at the same place on every line wrap */
+.hero-lead .multi { display: inline-block; }
+.hero-lead .multi::after { content: ""; position: absolute; left: 0; right: 0; bottom: .04em; height: .075em; background: var(--flame); }
 .hero-lead .slot { display: none; }
-.hero-lead.anim .modes { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hero-lead.anim .multi { display: none; }
+/* The current full release, one quiet line under the tagline (crucible_site.py release_line). It is plain text from the
+   build, so nothing loads or moves after paint. */
+.hero-release { margin: .55rem 0 0; font-size: .95rem; line-height: 1.3; color: var(--cream-dim); }
+.hero-release a { color: var(--cream-ink); font-weight: 650; font-variant-numeric: tabular-nums; text-underline-offset: .2em; }
+.hero-release a:hover { color: var(--hot-lift); }
 .hero-lead.anim .slot { display: inline-grid; justify-items: center; font-weight: 700; }
 .slot .w { grid-area: 1 / 1; position: relative; padding: 0 .08em; color: var(--flame); opacity: 0; transition: opacity .2s ease-in, color .35s ease-out; }
 .slot .w.cur { opacity: 1; transition: opacity .25s ease-out .2s, color .35s ease-out; }
@@ -107,7 +119,6 @@ main { flex: 1; }
 .slot .w:not(.end)::after { top: 56%; }
 .slot .w.x { color: var(--cream-dim); }
 .slot .w.x::after { transform: scaleX(1); }
-.slot .w.end { color: var(--cream-ink); }
 .slot .w.end::after { bottom: .04em; background: var(--flame); transform: scaleX(1); transition-delay: .3s; }
 @media (prefers-reduced-motion: reduce) { .slot .w, .slot .w::after { transition: none; } }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: clamp(1.25rem, 1.9vw, 1.9rem); }

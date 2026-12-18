@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 David Behnke
 // The front page's tagline. The page holds the whole sentence, "Experimental DMR YSF NXDN P25 M17 FM firmware for
-// curious operators." Here one slot in it plays each mode in turn (DMR, struck through; YSF, struck through; and so on)
-// and rests on "Multimode", underlined. The run repeats every 30 s. The static sentence stays in the page, hidden from
-// the eye only, so screen readers read it once and never hear a step; the slot is aria-hidden. With reduced motion, a
-// hidden tab or no script, nothing plays and the static sentence shows.
+// curious operators.", hidden from the eye only (.sr, where the mode names are), and the sentence people see, "Experimental
+// Multimode firmware for curious operators." with Multimode underlined (.vis, aria-hidden). Here one slot takes the place of
+// Multimode, plays each mode in turn (DMR, struck through; YSF, struck through; and so on) and rests on "Multimode",
+// underlined. The run repeats every 30 s. Screen readers read .sr once and never hear a step; the slot is aria-hidden.
+// With reduced motion or no script nothing plays and the static Multimode shows, the same as the run's last frame.
 
 export const PERIOD = 30000;	// from the start of one run to the start of the next
 const SHOW = 850;		// a mode is shown this long before it is struck
@@ -20,9 +21,9 @@ export function plan(n) {
 
 export function start(el, win = window) {
 	const doc = win.document;
-	const box = el.querySelector(".modes");
+	const box = el.querySelector(".modes"), multi = el.querySelector(".multi");
 	const names = box ? box.textContent.trim().split(/\s+/) : [];
-	if (!names.length) return () => {};
+	if (!names.length || !multi) return () => {};
 	const reduce = win.matchMedia("(prefers-reduced-motion: reduce)");
 	// every word sits in one grid cell, so the slot is as wide as the widest (Multimode) and nothing around it moves
 	const slot = doc.createElement("span");
@@ -36,7 +37,7 @@ export function start(el, win = window) {
 		return s;
 	});
 	words[words.length - 1].classList.add("end");
-	box.after(slot);
+	multi.after(slot);
 	let timers = [], loop = null;
 	const clear = () => { timers.forEach(clearTimeout); timers = []; clearTimeout(loop); loop = null; };
 	const act = (what, i) => {
