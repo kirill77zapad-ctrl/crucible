@@ -13491,7 +13491,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 	case RREQ_SCAN_VFO:
 		if (!busy && !sm->ptt) {
-			scan_start(sm, SCAN_VFO, (uint32_t)req->arg, req->arg2, now_ms);
+			scan_start(sm, SCAN_VFO, (uint32_t)req->arg, req->arg2, 1, now_ms);
 		}
 		break;
 #endif
