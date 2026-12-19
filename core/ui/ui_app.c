@@ -1684,10 +1684,29 @@ bool ui_home_key(const input_event_t *ev)
 	if (is_nav(ev)) {
 		bool arrows = ev->action != ACT_ENC_STEP;
 #if CONFIG_SCAN
+#if defined(MD9600_REVERSE_SCAN_KEYS)
+		// MD-9600: long Up/Down starts or reverses the scan; a short press stops it while scanning.
+		// The input engine's repeats after LONG are consumed too, so they cannot step a channel.
+		if (arrows && sp == 0 && !ui_st.entry) {
+			if (ev->gesture == GESTURE_LONG) {
+				ui_scan_direction(nav_dir(ev));
+				return true;
+			}
+			if (ev->gesture == GESTURE_REPEAT)
+				return true;
+			if (press && ui_st.scanning) {
+				ui_svc_scan(false);
+				ui_st.scanning = false;
+				ui_toast(TR(SCAN_TOAST_STOPPED, "Scan stopped"));
+				return true;
+			}
+		}
+#else
 		// Home only (the bottom of the stack, no frequency being typed), the arrows only: the knob always steps.
 		// Dual watch took its arrows above (ui_dual_home_key) and keeps stepping: a scan would end the watch
 		if (arrows && sp == 0 && !ui_st.entry && hold_updown_key(ev))
 			return true;
+#endif
 #endif
 		if (ui_st.entry)
 			entry_cancel();
