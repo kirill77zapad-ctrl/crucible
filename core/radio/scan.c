@@ -329,7 +329,9 @@ int scan_next_pos(scan_t *s, uint16_t count, scan_usable_fn usable, void *ctx)
 		return s->priority_pos;
 	}
 	for (uint16_t i = 1; i <= count; i++) {
-		uint16_t p = (uint16_t)((s->sweep_pos + i) % count);
+		uint16_t p = s->direction < 0 ?
+			(uint16_t)((s->sweep_pos + count - (i % count)) % count) :
+			(uint16_t)((s->sweep_pos + i) % count);
 		if (s->cfg.priority && p == s->priority_pos && count > 1) {
 			continue;	// visited by the priority revisits
 		}
