@@ -6634,6 +6634,7 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->hi_hz = hi_hz;
 	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
 	scan_begin(sc, kind, &cfg, now_ms);
+	sc->direction = direction < 0 ? -1 : 1;
 	// The zone's priority channel (zone_t.priority), if it can be scanned: priority revisits go there whatever the
 	// Priority setting, and a hold elsewhere looks at it every SCAN_PEEK_MS. Started on it: the others come first
 #if CONFIG_ZONE_PRIORITY
