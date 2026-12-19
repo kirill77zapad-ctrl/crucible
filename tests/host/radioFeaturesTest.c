@@ -707,6 +707,36 @@ static void test_scan_watch_engine(void)
 	CHECK(scan_nuisance_pos(&s, 4) && !scan_peek_due(&s, 1, 10000 + SCAN_PEEK_MS));
 }
 
+// Reverse zone and VFO scans: the same bounds, skip list and wrap rules apply in the other direction.
+static void test_scan_reverse_engine(void)
+{
+	scan_t s;
+	memset(&s, 0, sizeof(s));
+	scan_cfg_t cfg = { .dwell_ms = 150, .probe_ms = 300, .delay_ms = 2000, .resume = SCAN_RESUME_CARRIER };
+	s.origin_pos = 1;
+	scan_begin(&s, SCAN_ZONE, &cfg, 0);
+	CHECK(s.direction == 1); // existing scans remain forward by default
+	s.direction = -1;
+	static const int reverse[] = { 0, 5, 4, 2, 1 };
+	for (unsigned i = 0; i < sizeof(reverse) / sizeof(reverse[0]); i++) {
+		CHECK(scan_next_pos(&s, 6, all_usable, NULL) == reverse[i]);
+	}
+	CHECK(scan_nuisance_pos(&s, 5));
+	CHECK(scan_next_pos(&s, 6, all_usable, NULL) == 0);
+	CHECK(scan_next_pos(&s, 6, all_usable, NULL) == 4); // skipped 5 and unusable 3
+
+	memset(&s, 0, sizeof(s));
+	s.lo_hz = 146000000;
+	s.hi_hz = 146100000;
+	scan_begin(&s, SCAN_VFO, &cfg, 0);
+	s.direction = -1;
+	CHECK(scan_next_hz(&s, 146100000, 25000) == 146075000);
+	CHECK(scan_next_hz(&s, 146000000, 25000) == 146100000); // wrap to the top
+	CHECK(scan_next_hz(&s, 146025000, 25000) == 146000000);
+	CHECK(scan_nuisance_hz(&s, 146075000));
+	CHECK(scan_next_hz(&s, 146100000, 25000) == 146050000); // skipped frequency
+}
+
 // The radio task's deadlines (radio_deadline.h): on time, the polls keep their cadence; a run of polls that each
 // outlast the period (a scan's slow retunes) still leaves a whole period idle after each one for the lower priority
 // tasks, instead of polling back to back; tick counts wrap
@@ -7559,6 +7589,7 @@ int main(void)
 #endif
 	test_radio_deadlines();
 	test_scan_engine();
+	test_scan_reverse_engine();
 	test_scan_step_reads();
 	test_scan_watch_engine();
 	test_battery_module();
