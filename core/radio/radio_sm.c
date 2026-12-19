@@ -10940,7 +10940,7 @@ static void detour_rescan(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->detour_scan && h->scan_kind == SCAN_DUAL) {
 		dual_start(sm, h->dual, h->dual_sel, now_ms);
 	} else if (sm->detour_scan && h->scan_kind != SCAN_OFF) {
-		scan_start(sm, h->scan_kind, h->scan_lo_hz, h->scan_hi_hz, now_ms);
+		scan_start(sm, h->scan_kind, h->scan_lo_hz, h->scan_hi_hz, 1, now_ms);
 	}
 #else
 	(void)now_ms;
