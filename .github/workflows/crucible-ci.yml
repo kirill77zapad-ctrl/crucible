@@ -10,7 +10,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, reverse-scan-v0.15.9]
   workflow_dispatch:   # the upstream sync starts it on its branch (a pull request a workflow opens starts nothing)
 
 permissions:
