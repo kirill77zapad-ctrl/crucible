@@ -7126,6 +7126,19 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 			scan_start(sm, sm->view.vfo ? SCAN_VFO : SCAN_ZONE, 0, 0, 1, now_ms);
 		}
 		break;
+	case RSCAN_UP:
+	case RSCAN_DOWN: {
+		int8_t direction = req->arg == RSCAN_UP ? 1 : -1;
+		if (dual_running(sm)) {
+			break;	// Dual Watch keeps its own two-channel order
+		}
+		if (scan_on(&sm->scan)) {
+			sm->scan.direction = direction;	// take effect at the next stop; don't retune the current one
+		} else {
+			scan_start(sm, sm->view.vfo ? SCAN_VFO : SCAN_ZONE, 0, 0, direction, now_ms);
+		}
+		break;
+	}
 	case RSCAN_NUISANCE:
 		if (scan_on(&sm->scan) && !dual_running(sm)) {	// dual watch: both channels were picked
 			bool ok = sm->scan.kind == SCAN_VFO ? scan_nuisance_hz(&sm->scan, sm->view.ch.rx_hz)
