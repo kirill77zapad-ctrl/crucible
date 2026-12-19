@@ -19,6 +19,7 @@ MCU_DEFS   += -DMD9600_REV_DEFAULT=MD9600_REV_$(shell echo $(MD9600_REV_DEFAULT)
 # The receiver probe at start-up (rev_probe in radio_md9600.c): off until its thresholds are measured on radios
 MD9600_REV_PROBE ?= 0
 MCU_DEFS   += -DMD9600_REV_PROBE=$(MD9600_REV_PROBE)
+MCU_DEFS   += -DMD9600_REVERSE_SCAN_KEYS=1	# Up/Down: forward / reverse scan on a long press
 # The board revision is a hardware option (hwopt_md9600.c, hal/hal_hwopt.h)
 BOARD_HWOPTS := y
 # Transmit power tuning from the factory PA rows (pa_tune_md9600.c, hal/hal_pa_tune.h)
