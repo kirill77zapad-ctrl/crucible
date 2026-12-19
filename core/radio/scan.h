@@ -58,6 +58,7 @@ typedef struct {
 
 typedef struct {
 	uint8_t kind;		// scan_kind_t
+	int8_t direction;	// +1: up (default); -1: down
 	uint8_t phase;		// scan_phase_t
 	uint32_t phase_ms;	// when the phase began
 	uint32_t tuned_ms;	// when the current stop was tuned
