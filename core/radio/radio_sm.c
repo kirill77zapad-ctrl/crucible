@@ -7108,7 +7108,7 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		scan_start(sm, SCAN_ZONE, 0, 0, 1, now_ms);
 		break;
 	case RSCAN_VFO:
-		scan_start(sm, SCAN_VFO, 0, 0, now_ms);
+		scan_start(sm, SCAN_VFO, 0, 0, 1, now_ms);
 		break;
 	case RSCAN_DUAL: {
 		// The current channel (selected) and position arg2 of the current zone
