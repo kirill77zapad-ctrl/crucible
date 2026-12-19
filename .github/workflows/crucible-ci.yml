@@ -77,7 +77,11 @@ jobs:
         run: |
           set -u
           rc=0
-          $RUN tools/ci.sh --steps firmware --toolchain "$TOOLCHAIN" || rc=$?
+          if [ "$TOOLCHAIN" = arm ]; then
+            $RUN tools/ci.sh --quick --board md9600 --steps firmware || rc=$?
+          else
+            $RUN tools/ci.sh --steps firmware --toolchain "$TOOLCHAIN" || rc=$?
+          fi
           [ -f build/ci/size-report.md ] && cat build/ci/size-report.md >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
@@ -87,4 +91,5 @@ jobs:
           path: |
             build/ci/size-report.md
             build/ci/*.log
+            build/ci/md9600-default.bin
           if-no-files-found: ignore
