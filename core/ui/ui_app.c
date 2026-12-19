@@ -1338,7 +1338,7 @@ void ui_scan_toggle(void)
 		TR(SCAN_TOAST_SCANNING_BAND, "Scanning the band") : TR(SCAN_TOAST_SCANNING_ZONE, "Scanning this zone"));
 }
 
-#if defined(MD9600_REVERSE_SCAN_KEYS)
+#if defined(MD9600_REVERSE_SCAN_KEYS) && CONFIG_SCAN
 static void ui_scan_direction(int direction)
 {
 	if (!ui_st.scanning && ui_scan_refused())
