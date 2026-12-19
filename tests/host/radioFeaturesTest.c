@@ -737,6 +737,19 @@ static void test_scan_reverse_engine(void)
 	CHECK(scan_next_hz(&s, 146100000, 25000) == 146050000); // skipped frequency
 }
 
+
+// Direction requests start a reverse scan and change an active scan without stopping it.
+static void test_scan_reverse_requests(void)
+{
+	start();
+	req(RREQ_SCAN, RSCAN_DOWN);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.scan.direction == -1);
+	req(RREQ_SCAN, RSCAN_UP);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.scan.direction == 1);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == SCAN_OFF);
+}
+
 // The radio task's deadlines (radio_deadline.h): on time, the polls keep their cadence; a run of polls that each
 // outlast the period (a scan's slow retunes) still leaves a whole period idle after each one for the lower priority
 // tasks, instead of polling back to back; tick counts wrap
@@ -7590,6 +7603,7 @@ int main(void)
 	test_radio_deadlines();
 	test_scan_engine();
 	test_scan_reverse_engine();
+	test_scan_reverse_requests();
 	test_scan_step_reads();
 	test_scan_watch_engine();
 	test_battery_module();
