@@ -448,6 +448,12 @@ bool ui_svc_scan(bool on)
 	return true;
 }
 
+bool ui_svc_scan_direction(int direction)
+{
+	radio_req_scan(direction >= 0 ? RSCAN_UP : RSCAN_DOWN);
+	return true;
+}
+
 bool ui_svc_scan_skip(void)
 {
 	radio_req_scan(RSCAN_NUISANCE);
