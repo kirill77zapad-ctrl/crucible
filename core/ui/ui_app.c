@@ -1692,7 +1692,7 @@ bool ui_home_key(const input_event_t *ev)
 				ui_scan_direction(nav_dir(ev));
 				return true;
 			}
-			if (ev->gesture == GESTURE_REPEAT)
+			if (ev->gesture == GESTURE_REPEAT && ui_st.scanning)
 				return true;
 			if (press && ui_st.scanning) {
 				ui_svc_scan(false);
