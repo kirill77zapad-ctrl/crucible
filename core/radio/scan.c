@@ -33,6 +33,7 @@ void scan_begin(scan_t *s, uint8_t kind, const scan_cfg_t *cfg, uint32_t now_ms)
 	s->priority_pos = origin_pos;
 	s->peek_from = SCAN_NO_PEEK;
 	s->kind = kind;
+	s->direction = 1;	// forward unless the caller asks for reverse
 	s->cfg = *cfg;
 	if (s->cfg.settle_ms == 0) {
 		s->cfg.settle_ms = SCAN_SETTLE_MS;
