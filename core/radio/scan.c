@@ -367,14 +367,28 @@ uint32_t scan_next_hz(const scan_t *s, uint32_t hz, uint32_t step)
 		return 0;
 	}
 	uint32_t n = (s->hi_hz - s->lo_hz) / step + 1;
-	for (uint32_t i = 0; i < n; i++) {
-		if (hz < s->lo_hz || hz > s->hi_hz || s->hi_hz - hz < step) {
-			hz = s->lo_hz;
-		} else {
-			hz += step;
+	if (s->direction < 0) {
+		uint32_t top = s->lo_hz + ((s->hi_hz - s->lo_hz) / step) * step;
+		for (uint32_t i = 0; i < n; i++) {
+			if (hz <= s->lo_hz || hz > s->hi_hz || hz - s->lo_hz < step) {
+				hz = top;
+			} else {
+				hz -= step;
+			}
+			if (!hz_skipped(s, hz, step)) {
+				return hz;
+			}
 		}
-		if (!hz_skipped(s, hz, step)) {
-			return hz;
+	} else {
+		for (uint32_t i = 0; i < n; i++) {
+			if (hz < s->lo_hz || hz > s->hi_hz || s->hi_hz - hz < step) {
+				hz = s->lo_hz;
+			} else {
+				hz += step;
+			}
+			if (!hz_skipped(s, hz, step)) {
+				return hz;
+			}
 		}
 	}
 	return 0;
