@@ -1338,6 +1338,23 @@ void ui_scan_toggle(void)
 		TR(SCAN_TOAST_SCANNING_BAND, "Scanning the band") : TR(SCAN_TOAST_SCANNING_ZONE, "Scanning this zone"));
 }
 
+#if defined(MD9600_REVERSE_SCAN_KEYS)
+static void ui_scan_direction(int direction)
+{
+	if (!ui_st.scanning && ui_scan_refused())
+		return;
+	if (!ui_svc_scan_direction(direction)) {
+		ui_toast(TR(WHY_SCAN_NOT_IN_BUILD, "Scan: not in this build"));
+		return;
+	}
+	if (!ui_st.scanning) {
+		ui_st.scanning = true;
+		ui_toast(view->vfo ? TR(SCAN_TOAST_SCANNING_BAND, "Scanning the band") :
+			 TR(SCAN_TOAST_SCANNING_ZONE, "Scanning this zone"));
+	}
+}
+#endif
+
 // A side key set to Scan skip: what the scan action's "Skip channel for now" does, without the menu. Nothing happens
 // (a toast says so) when no scan is running, so the key can't skip a channel of a radio that isn't scanning
 void ui_scan_skip(void)
