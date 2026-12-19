@@ -6561,7 +6561,7 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 	}
 }
 
-static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
+static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, int8_t direction, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
 	// No scan in All channels (ui.md): its channels are every channel, so no zone scan or dual watch starts there,
