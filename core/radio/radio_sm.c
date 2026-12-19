@@ -7123,7 +7123,7 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		if (scan_on(&sm->scan)) {
 			scan_stop_asked(sm, false, now_ms);
 		} else {
-			scan_start(sm, sm->view.vfo ? SCAN_VFO : SCAN_ZONE, 0, 0, now_ms);
+			scan_start(sm, sm->view.vfo ? SCAN_VFO : SCAN_ZONE, 0, 0, 1, now_ms);
 		}
 		break;
 	case RSCAN_NUISANCE:
