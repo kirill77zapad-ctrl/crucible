@@ -73,6 +73,11 @@ static int8_t knob_seen;		// the knob's last level (percent) the UI saw, -1 = no
 static int8_t knob_b_seen;		// the same for a second knob (side B's, radio_view_t.volume_b)
 #endif
 static bool dirty = true;
+#if defined(MD9600_REVERSE_SCAN_KEYS) && CONFIG_SCAN
+// The input engine sends repeats after a long press, but no release event for ordinary keys. Keep repeats
+// consumed until the next short press of that same arrow, even if the scan stops while the key is held.
+static uint8_t scan_long_keys;
+#endif
 static uint32_t draws;
 static bool has_quick_key, has_context_key;
 // Long QUICK or long Back unlocks the keys. A radio with neither (side keys only) is never locked by auto lock: only a
@@ -1688,17 +1693,25 @@ bool ui_home_key(const input_event_t *ev)
 		// MD-9600: long Up/Down starts or reverses the scan; a short press stops it while scanning.
 		// The input engine's repeats after LONG are consumed too, so they cannot step a channel.
 		if (arrows && sp == 0 && !ui_st.entry) {
+			uint8_t key = ev->action == ACT_NAV_UP ? 1u : ev->action == ACT_NAV_DOWN ? 2u : 0u;
 			if (ev->gesture == GESTURE_LONG) {
+				if (key)
+					scan_long_keys |= key;
 				ui_scan_direction(nav_dir(ev));
 				return true;
 			}
-			if (ev->gesture == GESTURE_REPEAT && ui_st.scanning)
+			if (ev->gesture == GESTURE_REPEAT &&
+			    (ui_st.scanning || (key && (scan_long_keys & key))))
 				return true;
-			if (press && ui_st.scanning) {
-				ui_svc_scan(false);
-				ui_st.scanning = false;
-				ui_toast(TR(SCAN_TOAST_STOPPED, "Scan stopped"));
-				return true;
+			if (press) {
+				if (key)
+					scan_long_keys &= (uint8_t)~key;
+				if (ui_st.scanning) {
+					ui_svc_scan(false);
+					ui_st.scanning = false;
+					ui_toast(TR(SCAN_TOAST_STOPPED, "Scan stopped"));
+					return true;
+				}
 			}
 		}
 #else
