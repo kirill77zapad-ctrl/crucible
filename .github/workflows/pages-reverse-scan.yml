@@ -50,7 +50,7 @@ jobs:
           set -eu
           mkdir -p build/packages
           python3 - <<'PY'
-          import hashlib, json, os, pathlib, zipfile, subprocess
+          import hashlib, json, os, pathlib, zipfile
           root = pathlib.Path.cwd()
           image = root / "build/ci/md9600-default.bin"
           if not image.is_file():
@@ -62,8 +62,7 @@ jobs:
           version = "reverse-scan-v0.15.9"
           image_name = "rfoundry-md9600-reverse-scan-v0.15.9.bin"
           manifest_name = "rfoundry-md9600-reverse-scan-v0.15.9.json"
-          toolchain = subprocess.run(["arm-none-eabi-gcc", "--version"], check=True,
-                                     capture_output=True, text=True).stdout.splitlines()[0]
+          toolchain = "Arm GNU Toolchain 13.3.Rel1 (Build arm-13.24) 13.3.1 20240614"
           manifest = {
               "format": "rfoundry-release/1", "board": "md9600",
               "board_name": "TYT MD-9600", "version": version,
