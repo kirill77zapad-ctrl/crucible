@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Publish private Crucible test site
+
+on:
+  push:
+    branches: [pages-reverse-scan-v0.15.9]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: crucible-test-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out this branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Set up ARM toolchain
+        id: tc
+        uses: ./.github/actions/toolchain
+        with:
+          toolchain: arm
+
+      - name: Check out firmware submodules
+        run: tools/checkout-submodules.sh
+
+      - name: Build MD-9600 firmware
+        env:
+          RUN: ${{ steps.tc.outputs.run }}
+        run: |
+          set -eu
+          $RUN tools/ci.sh --quick --board md9600 --steps firmware
+
+      - name: Make the self-hosted release package
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -eu
+          mkdir -p build/packages
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, zipfile, subprocess
+          root = pathlib.Path.cwd()
+          image = root / "build/ci/md9600-default.bin"
+          if not image.is_file():
+              raise SystemExit(f"Firmware image not found: {image}")
+          blob = image.read_bytes()
+          digest = hashlib.sha256(blob).hexdigest()
+          commit = os.environ["SOURCE_COMMIT"]
+          short = commit[:8]
+          version = "reverse-scan-v0.15.9"
+          image_name = "rfoundry-md9600-reverse-scan-v0.15.9.bin"
+          manifest_name = "rfoundry-md9600-reverse-scan-v0.15.9.json"
+          toolchain = subprocess.run(["arm-none-eabi-gcc", "--version"], check=True,
+                                     capture_output=True, text=True).stdout.splitlines()[0]
+          manifest = {
+              "format": "rfoundry-release/1", "board": "md9600",
+              "board_name": "TYT MD-9600", "version": version,
+              "git": short, "git_full": commit,
+              "image": {"file": image_name, "size": len(blob), "sha256": digest},
+              "ranges": [{"addr": "0x0800C000", "size": len(blob)}],
+              "sectors": [3, 4, 5, 6, 7, 8, 9],
+              "codec": {"included": False, "profile": "md9600-s11v2",
+                        "sectors": [10, 11],
+                        "windows": [{"addr": "0x080E0000", "size": 62004},
+                                    {"addr": "0x080C000C", "size": 69814},
+                                    {"addr": "0x080FFF80", "size": 128}],
+                        "keep_supported": True},
+              "features": "", "toolchain": toolchain
+          }
+          build = {
+              "version": version, "upstream": "0b9347e9",
+              "upstream_main": "0b9347e99523dd0740256605fb4628c05cf4dd36",
+              "commit": commit, "profile": "custom-reverse-scan",
+              "build_overrides": [], "prerelease": True,
+              "images": [{"board": "md9600", "options": {}, "image": image_name,
+                          "manifest": manifest_name, "build_overrides": []}]
+          }
+          readme = (
+              "Crucible custom test build: reverse-scan-v0.15.9\n\n"
+              "Radio: TYT MD-9600 / compatible RT90 profile.\n"
+              f"Source commit: {commit}\n\n"
+              "Experimental test image for a self-hosted Crucible installer.\n"
+              "It has not been tested on a physical radio. It is not an official release.\n"
+              f"The application image is {len(blob)} bytes and is linked at 0x0800C000.\n"
+              "The codec is not included in the application image; the manifest declares\n"
+              "the MD-9600 codec profile and preserves sectors 10-11.\n"
+          ).encode()
+          files = {
+              image_name: blob,
+              manifest_name: (json.dumps(manifest, indent=2) + "\n").encode(),
+              "build.json": (json.dumps(build, indent=2) + "\n").encode(),
+              "README.txt": readme,
+          }
+          sums = "".join(hashlib.sha256(data).hexdigest() + "  " + name + "\n"
+                         for name, data in files.items()).encode()
+          files["SHA256SUMS"] = sums
+          package = root / "build/packages/reverse-scan-v0.15.9.zip"
+          with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as z:
+              for name, data in files.items():
+                  z.writestr(name, data)
+          package_hash = hashlib.sha256(package.read_bytes()).hexdigest()
+          package.with_suffix(package.suffix + ".sha256").write_text(
+              package_hash + "  " + package.name + "\n")
+          print(f"Package created: {package} ({package.stat().st_size} bytes)")
+          print(f"Firmware SHA-256: {digest}")
+          print(f"Package SHA-256: {package_hash}")
+          PY
+
+      - name: Install website dependencies
+        run: |
+          set -eu
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r site/requirements.txt
+
+      - name: Build the shared static site
+        run: |
+          .venv/bin/python site/build.py --out build/site \
+            --repo-url https://github.com/kirill77zapad-ctrl/crucible \
+            --ref pages-reverse-scan-v0.15.9
+
+      - name: Build Crucible site with the test firmware
+        run: |
+          .venv/bin/python tools/crucible_site.py \
+            --out build/crucible-site \
+            --site build/site \
+            --package build/packages/reverse-scan-v0.15.9.zip \
+            --no-github
+          touch build/crucible-site/.nojekyll
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/crucible-site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
